@@ -915,6 +915,35 @@ def use_archive_free_startup(project):
         config.write("\nconfig ARCH_VENDOR_ARCHIVE_STARTUP_ONLY\n    bool\n    default y\n")
 
 
+def check_gd32e535_drivers(project, build_type):
+    board_source = project / "board/board.c"
+    source = board_source.read_text(encoding="utf-8")
+    device_header = '#include "gd32e53x_device.h"'
+    enable_irq = "    __enable_irq();"
+    if device_header not in source or enable_irq not in source:
+        raise RuntimeError("Update the GD32E535 GPIO integration test for the generated board source")
+    source = source.replace(
+        device_header, device_header + '\n#include <gd32e53x_gpio.h>\n#include <gd32e53x_rcu.h>',
+    ).replace(
+        enable_irq,
+        "    rcu_periph_clock_enable(RCU_GPIOA);\n"
+        "    gpio_mode_set(GPIOA, GPIO_MODE_INPUT, GPIO_PUPD_NONE, GPIO_PIN_0);\n"
+        + enable_irq,
+    )
+    board_source.write_text(source, encoding="utf-8")
+    with (project / "app/CMakeLists.txt").open("a", encoding="utf-8") as cmake:
+        cmake.write('''
+get_property(firmware TARGET arch-gd32e53x PROPERTY FLY_VENDOR_SOURCE_DIR)
+set(drivers "${firmware}/Firmware/GD32E53x_standard_peripheral")
+target_sources("${FLY_PACK_TARGET}" PRIVATE
+    "${drivers}/Source/gd32e53x_gpio.c"
+    "${drivers}/Source/gd32e53x_rcu.c"
+)
+''')
+    run(entrypoint(project, "build", "build", build_type, "-j", "2"), project)
+    print("GD32E535 official GPIO and RCU compile and link: PASS", flush=True)
+
+
 def check_board_build(sdk, workspace, board, template, build_type, *, startup_only_licensed=False):
     name = f"{board['id']}-{template}"
     project = workspace / name
@@ -925,6 +954,8 @@ def check_board_build(sdk, workspace, board, template, build_type, *, startup_on
     cache = check_build_outputs(sdk, project, host=board["target_kind"] == "host")
     if board["id"] == "gd32f103rc" and template == "baremetal":
         check_gd32f10x_variants(project)
+    if board["id"] == "gd32e535vet6" and template == "baremetal" and not startup_only_licensed:
+        check_gd32e535_drivers(project, build_type)
     if board["id"] == "stm32h750vb":
         check_h750_build(project, build_type, cache)
     print(f"{name}: {build_type} compile and link PASS", flush=True)

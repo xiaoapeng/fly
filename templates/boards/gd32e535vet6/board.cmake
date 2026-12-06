@@ -10,6 +10,7 @@ function(fly_configure_board target)
 
     target_sources(${target} PRIVATE "${FLY_BOARD_DIR}/board.c")
     target_include_directories(${target} PRIVATE "${FLY_BOARD_DIR}/include")
+    target_compile_definitions(${target} PRIVATE GD32E535)
     target_link_libraries(${target} arch-gd32e53x c m gcc)
     set(linker_script "${FLY_BOARD_DIR}/flash.ld")
     target_link_options(${target} PRIVATE "-T${linker_script}")

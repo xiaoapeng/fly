@@ -83,11 +83,18 @@ SDK 的 `PATCH_DIR` 和应用的 `patches/<依赖名>/` 各自先按文件名应
 
 生成的 GD32E535 工程随 FLY SDK 固定使用官方 **GD32E53x Firmware Library 1.0.0**。直接运行 `./build.sh build` 即可。第一次缺少缓存时，脚本在 CMake 配置前给出许可链接，用户确认后下载官网原包并校验 SHA-256。CMake 配置阶段再校验并解压内层 7z。两层归档按 SHA-256 缓存在 SDK 的 `dl/archives/`，多个工程可以离线复用。 [兆易创新官方下载](https://www.gd32mcu.com/cn/download?kw=GD32E53x)
 
-应用从芯片目标获取固件库源码目录，在 `app/CMakeLists.txt` 登记需要的驱动文件和头文件目录。
+芯片目标提供 `GD32E53X`、官方器件头、外设头和默认的 `gd32e53x_libopt.h`。GD32E535VET6 板卡向固件目标提供 `GD32E535`。应用在 `app/CMakeLists.txt` 登记实际用到的驱动源码。下面以 GPIO 和它所需的 RCU 驱动为例。
 
 ```cmake
-get_property(gd32e53x_firmware TARGET arch-gd32e53x PROPERTY FLY_VENDOR_SOURCE_DIR)
+get_property(firmware TARGET arch-gd32e53x PROPERTY FLY_VENDOR_SOURCE_DIR)
+set(drivers "${firmware}/Firmware/GD32E53x_standard_peripheral")
+target_sources("${FLY_PACK_TARGET}" PRIVATE
+    "${drivers}/Source/gd32e53x_gpio.c"
+    "${drivers}/Source/gd32e53x_rcu.c"
+)
 ```
+
+在调用驱动的源文件中包含 `<gd32e53x_gpio.h>` 和 `<gd32e53x_rcu.h>`。这两个头文件可和 `board/board.c` 中的 `gd32e53x_device.h` 一起使用。应用需要自定义库配置时，可在 `app/include/` 放置自己的 `gd32e53x_libopt.h`。
 
 ## 应用目录
 
