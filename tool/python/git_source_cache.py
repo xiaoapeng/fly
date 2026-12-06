@@ -183,21 +183,25 @@ class GitSourceCache:
             # selected for this application are fetched during checkout.
             packs = git_dir / "objects/pack"
             partial = bool(recipe["sparse_paths"]) or any(packs.glob("*.promisor"))
+            if recipe["sparse_paths"]:
+                _git(*args, "sparse-checkout", "set", "--cone", "--", *recipe["sparse_paths"])
+            checkout = (*args, "checkout", "--quiet", "--force", "--detach", recipe["commit"])
+            # A new variant may use blobs already present in the shared pool.
+            local_checkout = _git(*checkout, optional=partial) is not None
             if partial:
                 _git(*args, "config", "remote.origin.promisor", "true")
                 _git(*args, "config", "remote.origin.partialclonefilter", "blob:none")
-            if recipe["sparse_paths"]:
-                _git(*args, "sparse-checkout", "set", "--cone", "--", *recipe["sparse_paths"])
-            remotes = dict.fromkeys((mirror(repository) if partial and mirror else repository, repository))
-            for remote in remotes:
-                _git(*args, "remote", "set-url", "origin", remote)
-                try:
-                    _git(*args, "checkout", "--quiet", "--force", "--detach", recipe["commit"], allow_lazy=partial)
-                    break
-                except ValueError:
-                    if remote == repository:
-                        raise
-            _git(*args, "remote", "set-url", "origin", repository)
+            if not local_checkout:
+                remotes = dict.fromkeys((mirror(repository) if mirror else repository, repository))
+                for remote in remotes:
+                    _git(*args, "remote", "set-url", "origin", remote)
+                    try:
+                        _git(*checkout, allow_lazy=True)
+                        break
+                    except ValueError:
+                        if remote == repository:
+                            raise
+                _git(*args, "remote", "set-url", "origin", repository)
             if recipe.get("deep"):
                 tags = _git("--git-dir", git_dir, "for-each-ref", "--format=update %(refname) %(objectname)", "refs/tags/")
                 if tags:

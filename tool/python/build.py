@@ -314,34 +314,32 @@ def run_append_path_env(source_dir, env_path):
         json.dump(env_PATH_data, f, indent=4)
 
 def run_package_mirror(paths, list=False, enable=None, disable=None, update=False):
-    if not paths.mirror.is_file():
-        paths.mirror.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy(paths.sdk / GIT_MIRROR_SOURCE_JSON_FILE_PATH_INIT, paths.mirror)
-        print(f"Mirror source config initialized: {paths.mirror}")
+    from fetch_git_project import MirrorSourceManager, mirror_config_lock
+    from git_source_cache import write_if_changed
 
-    with paths.mirror.open(encoding='utf-8') as f:
-        mirror_sources = json.load(f)
+    with mirror_config_lock(paths.mirror):
+        if not paths.mirror.is_file():
+            source = paths.sdk / GIT_MIRROR_SOURCE_JSON_FILE_PATH_INIT
+            write_if_changed(paths.mirror, source.read_text(encoding='utf-8'))
+            print(f"Mirror source config initialized: {paths.mirror}")
 
-    for item in mirror_sources:
-        show = list
-        if item['name'] == enable:
-            item['enable'] = True
-            show = True
-        if item['name'] == disable:
-            item['enable'] = False
-            show = True
-        if show:
-            state = 'enable' if item['enable'] else 'disable'
-            print(f"{item['name']:<40} [{state:<7}]")
+        mirror_sources = json.loads(paths.mirror.read_text(encoding='utf-8'))
+        changed = False
+        for item in mirror_sources:
+            name = item['name']
+            toggled = name in (enable, disable)
+            if toggled:
+                item['enable'] = name != disable
+                changed = True
+            if list or toggled:
+                state = 'enable' if item['enable'] else 'disable'
+                print(f"{name:<40} [{state:<7}]")
 
-    with paths.mirror.open('w', encoding='utf-8') as f:
-        json.dump(mirror_sources, f, indent=4)
-
-    if update:
-        import fetch_git_project
-
-        manager = fetch_git_project.MirrorSourceManager(paths.mirror)
-        manager.find_best_mirror_source(force_update=True)
+        if changed:
+            write_if_changed(paths.mirror, json.dumps(mirror_sources, ensure_ascii=False, indent=4))
+        if update:
+            manager = MirrorSourceManager(paths.mirror)
+            manager.find_best_mirror_source(force_update=True)
 
 
 def load_env(source_dir):

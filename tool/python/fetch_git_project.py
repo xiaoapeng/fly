@@ -13,13 +13,20 @@ import urllib.parse
 
 import requests
 
+from file_lock import file_lock
 from git_source_cache import GitSourceCache, write_if_changed
+
+
+def mirror_config_lock(config_path):
+    path = Path(config_path)
+    return file_lock(path.parent / ".cache" / f"{path.name}.lock")
 
 
 class MirrorSourceManager:
     def __init__(self, json_file_path):
         """初始化镜像源管理器"""
         self.json_file_path = json_file_path
+        self._probed_domains = set()
         # 只有当文件存在时才加载数据，不存在时不打印信息
         self.mirror_data = []
         if os.path.exists(json_file_path):
@@ -36,8 +43,7 @@ class MirrorSourceManager:
     def _save_mirror_data(self):
         """保存镜像源JSON数据"""
         try:
-            with open(self.json_file_path, 'w', encoding='utf-8') as f:
-                json.dump(self.mirror_data, f, ensure_ascii=False, indent=4)
+            write_if_changed(Path(self.json_file_path), json.dumps(self.mirror_data, ensure_ascii=False, indent=4))
             return True
         except Exception:
             # 保存失败时不打印信息
@@ -160,8 +166,14 @@ class MirrorSourceManager:
         if not matched_config:
             return original_url
         
-        # 获取最佳镜像源
+        # GitSourceCache calls this only when it needs a remote.
         best_mirror = matched_config.get('mirror-best')
+        if not best_mirror and original_domain and original_domain not in self._probed_domains:
+            self._probed_domains.add(original_domain)
+            with mirror_config_lock(self.json_file_path):
+                # Another fetch may have chosen a mirror since we loaded this file.
+                self.mirror_data = self._load_mirror_data()
+                best_mirror = self.find_best_mirror_source(domain=original_domain)
         if not best_mirror:
             return original_url
         

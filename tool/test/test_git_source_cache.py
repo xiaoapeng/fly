@@ -1,12 +1,16 @@
+import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 
+from fetch_git_project import MirrorSourceManager
 from git_source_cache import GitSourceCache
 
 
@@ -114,7 +118,11 @@ class GitSourceCacheTests(unittest.TestCase):
         self.remote.rename(self.root / "disconnected")
         patch_root = self.root / "patches"
         self.patch(patch_root / self.first / "01-platform.patch", "offline custom")
-        second = self.fetch("app two", sparse_paths=["chip"], patch_dirs=[patch_root])
+
+        def reject_mirror(url):
+            self.fail(f"A sparse checkout of cached blobs unexpectedly selected a mirror for {url}")
+
+        second = self.fetch("app two", sparse_paths=["chip"], patch_dirs=[patch_root], mirror=reject_mirror)
         self.assertEqual((Path(second["source_dir"]) / "chip/part.c").read_text(), "offline custom\n")
         moved = self.root / "moved cache"
         self.cache.root.rename(moved)
@@ -129,6 +137,75 @@ class GitSourceCacheTests(unittest.TestCase):
         source = Path(result["source_dir"])
         self.assertEqual((source / "chip/part.c").read_text(), "old\n")
         self.assertEqual(self.git("-C", source, "config", "--get", "remote.origin.url"), absent)
+
+    def test_cold_fetch_selects_only_the_enabled_matching_mirror(self):
+        repository = "https://vendor.example.invalid/source.git"
+        selected = "https://fast.example.invalid/"
+        test_url = "https://vendor.example.invalid/test"
+        config = self.root / "mirrors.json"
+        config.write_text(json.dumps([
+            {"domain": "vendor.example.invalid", "enable": True, "test-url": test_url,
+             "mirror-source-list": ["https://slow.example.invalid/", selected]},
+            {"domain": "other.example.invalid", "enable": True, "test-url": "https://other.example.invalid/test",
+             "mirror-source-list": ["https://unrelated.example.invalid/"]},
+            {"domain": "disabled.example.invalid", "enable": False, "test-url": test_url,
+             "mirror-source-list": [selected]},
+        ]), encoding="utf-8")
+        manager = MirrorSourceManager(config)
+        waiting = MirrorSourceManager(config)
+        git_config = {
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": f"url.{self.remote.as_uri()}.insteadOf",
+            "GIT_CONFIG_VALUE_0": f"{selected}{repository}",
+            "GIT_ALLOW_PROTOCOL": "file",
+        }
+
+        def probe(url, target):
+            self.assertEqual(target, test_url)
+            return url, 0.01 if url == selected else 0.5
+
+        with patch.dict(os.environ, git_config), patch.object(manager, "_test_mirror_source", side_effect=probe) as probe_mock:
+            disabled = "https://disabled.example.invalid/source.git"
+            self.assertEqual(manager.wrap_url_with_mirror(disabled), disabled)
+            result = self.cache.fetch("vendor", repository, self.first, sparse_paths=["chip"],
+                                      result_file=self.root / "app one/source.json", mirror=manager.wrap_url_with_mirror)
+            self.assertEqual((Path(result["source_dir"]) / "chip/part.c").read_text(), "old\n")
+            self.assertEqual(probe_mock.call_count, 2)
+        saved, unrelated, disabled_data = json.loads(config.read_text(encoding="utf-8"))
+        self.assertEqual(saved["mirror-best"], selected)
+        self.assertNotIn("mirror-best", unrelated)
+        self.assertNotIn("mirror-best", disabled_data)
+        with patch.object(waiting, "_test_mirror_source") as probe_mock:
+            self.assertEqual(waiting.wrap_url_with_mirror(repository), f"{selected}{repository}")
+            probe_mock.assert_not_called()
+
+        self.remote.rename(self.root / "disconnected")
+        offline = MirrorSourceManager(config)
+        with patch.object(offline, "wrap_url_with_mirror", side_effect=AssertionError("cached source selected a mirror")):
+            self.assertEqual(self.cache.fetch("vendor", repository, self.first, sparse_paths=["chip"],
+                                             result_file=self.root / "app two/source.json",
+                                             mirror=offline.wrap_url_with_mirror), result)
+
+    def test_cached_mirror_failure_falls_back_to_origin(self):
+        repository = "https://vendor.example.invalid/source.git"
+        config = self.root / "mirrors.json"
+        config.write_text(json.dumps([{
+            "domain": "vendor.example.invalid", "enable": True, "test-url": repository,
+            "mirror-source-list": ["https://unreachable.example.invalid/"],
+            "mirror-best": "https://unreachable.example.invalid/",
+        }]), encoding="utf-8")
+        manager = MirrorSourceManager(config)
+        git_config = {
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": f"url.{self.remote.as_uri()}.insteadOf",
+            "GIT_CONFIG_VALUE_0": repository,
+            "GIT_ALLOW_PROTOCOL": "file",
+        }
+        with patch.dict(os.environ, git_config), patch.object(manager, "_test_mirror_source") as probe:
+            result = self.cache.fetch("vendor", repository, self.first, sparse_paths=["chip"],
+                                      result_file=self.root / "app/source.json", mirror=manager.wrap_url_with_mirror)
+            self.assertEqual((Path(result["source_dir"]) / "chip/part.c").read_text(), "old\n")
+            probe.assert_not_called()
 
     def test_two_repository_urls_can_publish_the_same_snapshot(self):
         def fetch(repository):
