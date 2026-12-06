@@ -1,0 +1,28 @@
+# GD32E53x Firmware Library V1.0.0, pinned to the published archive bytes.
+config ARCH_VENDOR_ARCHIVE_LABEL
+    string
+    default "GD32E53x Firmware Library 1.0.0"
+
+config ARCH_VENDOR_ARCHIVE_URL
+    string
+    default "https://www.gd32mcu.com/download/down/document_id/58/path_type/1"
+
+config ARCH_VENDOR_ARCHIVE_SHA256
+    string
+    default "78e68c5b14f64f23a60d44886913fd5f8d438077c9a110a42152f6a38a70de3d"
+
+config ARCH_VENDOR_ARCHIVE_LICENSE_URL
+    string
+    default "https://www.gd32mcu.com/download/agree/box_id/12/document_id/58/path_type/1"
+
+config ARCH_GD32E53X_FIRMWARE_INNER_ARCHIVE
+    string
+    default "GD32E53x_Firmware_Library_V1.0.0/GD32E53x_Firmware_Library_V1.0.0.7z"
+
+config ARCH_GD32E53X_FIRMWARE_INNER_SHA256
+    string
+    default "08cd51fdee84ddbd5a3331ec1c86ae7c1c2a24e14d373c753b0a7d0eca147f10"
+
+config ARCH_GD32E53X_FIRMWARE_SUBDIRECTORY
+    string
+    default "GD32E53x_Firmware_Library"

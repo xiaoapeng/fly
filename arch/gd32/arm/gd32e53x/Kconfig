@@ -1,0 +1,21 @@
+if ARCH_GD32E53X
+
+config ARCH_TRUSTZONE_MODE
+    string
+    default "unified"
+
+config ARCH_NVIC_PRIO_BITS
+    int
+    default 4
+
+config ARCH_VENDOR_ARCHIVE_STARTUP_ONLY
+    bool
+    help
+      Check the FLY startup and templates in a CI fixture without
+      downloading a licensed peripheral firmware archive.
+
+if !ARCH_VENDOR_ARCHIVE_STARTUP_ONLY
+rsource "Kconfig.firmware-releases"
+endif
+
+endif

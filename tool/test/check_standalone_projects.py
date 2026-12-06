@@ -910,10 +910,17 @@ def check_h750_build(project, build_type, cache):
     print("STM32H750 M7 compiler flags, ELF attributes and package: PASS", flush=True)
 
 
-def check_board_build(sdk, workspace, board, template, build_type):
+def use_archive_free_startup(project):
+    with (project / "Kconfig").open("a", encoding="utf-8") as config:
+        config.write("\nconfig ARCH_VENDOR_ARCHIVE_STARTUP_ONLY\n    bool\n    default y\n")
+
+
+def check_board_build(sdk, workspace, board, template, build_type, *, startup_only_licensed=False):
     name = f"{board['id']}-{template}"
     project = workspace / name
     generate(sdk, project, name, board["id"], template)
+    if startup_only_licensed:
+        use_archive_free_startup(project)
     run(entrypoint(project, "build", "build", build_type, "-j", "2"), project)
     cache = check_build_outputs(sdk, project, host=board["target_kind"] == "host")
     if board["id"] == "gd32f103rc" and template == "baremetal":
@@ -923,10 +930,12 @@ def check_board_build(sdk, workspace, board, template, build_type):
     print(f"{name}: {build_type} compile and link PASS", flush=True)
 
 
-def check_renode_project(sdk, workspace, board, template, build_type, renode):
+def check_renode_project(sdk, workspace, board, template, build_type, renode, *, startup_only_licensed=False):
     name = board
     project = workspace / f"{board}-{template}"
     generate(sdk, project, name, board, template, "--pack", "tool/renode")
+    if startup_only_licensed:
+        use_archive_free_startup(project)
     run(entrypoint(project, "build", "build", build_type, "-j", "2"), project)
     run(entrypoint(project, "build", "make_img"), project)
     package, manifest = current_package(project, build_type)
@@ -960,7 +969,7 @@ def check_renode_project(sdk, workspace, board, template, build_type, renode):
     print(f"{project.name}: Renode boot and {boot_markers[1]} PASS", flush=True)
 
 
-def check_renode_matrix(sdk, workspace, build_type, renode):
+def check_renode_matrix(sdk, workspace, build_type, renode, *, startup_only_licensed=False):
     registry = discover_packs(sdk / "templates")
     models = registry["tool/renode"].data["models"]
     cases = [(model["board"].split("/", 1)[1], app.split("/", 1)[1])
@@ -969,7 +978,8 @@ def check_renode_matrix(sdk, workspace, build_type, renode):
         raise RuntimeError("No Renode board and APP combinations declared")
     errors = []
     with ThreadPoolExecutor(max_workers=4) as pool:
-        futures = {pool.submit(check_renode_project, sdk, workspace, board, app, build_type, renode): (board, app)
+        futures = {pool.submit(check_renode_project, sdk, workspace, board, app, build_type, renode,
+                               startup_only_licensed=startup_only_licensed): (board, app)
                    for board, app in cases}
         for future, case in futures.items():
             try:
@@ -997,7 +1007,7 @@ def in_build_matrix(architecture, matrix):
     return architecture.host_system == platform.system()
 
 
-def check_matrix(sdk, workspace, matrix, build_type):
+def check_matrix(sdk, workspace, matrix, build_type, *, startup_only_licensed=False):
     registry = discover_packs(sdk / "templates")
     architectures = discover_architectures(sdk / "arch")
     boards = []
@@ -1028,7 +1038,8 @@ def check_matrix(sdk, workspace, matrix, build_type):
     for board in selected:
         for template in board["templates"]:
             if (board["id"], template) not in smoke_coverage:
-                check_board_build(sdk, workspace, board, template, build_type)
+                check_board_build(sdk, workspace, board, template, build_type,
+                                  startup_only_licensed=startup_only_licensed)
     if matrix == "host":
         check_registered_template(sdk, workspace, build_type=build_type)
 
@@ -1044,7 +1055,13 @@ def main():
                          help="Check configs, build Cortex-M or native host applications, or boot in Renode.")
     parser.add_argument("--build-type", choices=("Debug", "Release"), default="Debug")
     parser.add_argument("--renode", type=Path, help="Path to the Renode executable for the Renode matrix.")
+    parser.add_argument("--startup-only-licensed", action="store_true",
+                        help="Check startup and templates without licensed vendor archives in temporary projects.")
     args = parser.parse_args()
+    if args.startup_only_licensed:
+        if args.matrix not in ("arm", "renode"):
+            parser.error("--startup-only-licensed requires --matrix arm or --matrix renode")
+        print("Testing startup and templates without licensed vendor archives.", flush=True)
     sdk = Path(__file__).resolve().parents[2]
     sdk_outputs = [sdk / name for name in (".config", "auto-generate", "build", "image", ".vscode")]
     original = {path: path.stat().st_mtime_ns if path.exists() else None for path in sdk_outputs}
@@ -1055,9 +1072,11 @@ def main():
         elif args.sdk_setup_only:
             check_sdk_setup(sdk, workspace)
         elif args.matrix == "renode":
-            check_renode_matrix(sdk, workspace, args.build_type, args.renode)
+            check_renode_matrix(sdk, workspace, args.build_type, args.renode,
+                                startup_only_licensed=args.startup_only_licensed)
         elif args.matrix:
-            check_matrix(sdk, workspace, args.matrix, args.build_type)
+            check_matrix(sdk, workspace, args.matrix, args.build_type,
+                         startup_only_licensed=args.startup_only_licensed)
         else:
             check_frdm_templates(sdk, workspace, args.build_type)
     modified = [path.name for path, before in original.items()

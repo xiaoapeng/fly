@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "id": "gd32e53x",
+  "config": "CONFIG_ARCH_GD32E53X",
+  "isa": "arm",
+  "toolchain": "gcc-arm-none-eabi",
+  "cpu": "cortex-m33",
+  "fpu": "fpv5-sp-d16",
+  "float_abi": "hard"
+}
