@@ -1,6 +1,14 @@
 #ifndef FLY_GD32E53X_DEVICE_H
 #define FLY_GD32E53X_DEVICE_H
 
+#include <autoconf.h>
+
+#if !defined(CONFIG_ARCH_VENDOR_ARCHIVE_STARTUP_ONLY)
+#include <gd32e53x.h>
+/* The vendor calls this interrupt AES_IRQn and names its handler CAU_IRQHandler. */
+#define CAU_IRQn AES_IRQn
+#else
+
 typedef enum {
     NonMaskableInt_IRQn = -14,
     HardFault_IRQn = -13,
@@ -24,4 +32,6 @@ typedef enum {
 #define __VTOR_PRESENT 1U
 #include <core_cm33.h>
 
-#endif
+#endif /* CONFIG_ARCH_VENDOR_ARCHIVE_STARTUP_ONLY */
+
+#endif /* FLY_GD32E53X_DEVICE_H */

@@ -11,7 +11,7 @@ if(CONFIG_ARCH_VENDOR_ARCHIVE_STARTUP_ONLY)
         GIT_TAG 2b7495b8535bdcb306dac29b9ded4cfb679d7e5c
         SOURCE_DIR_VAR cmsis
     )
-    set(cmsis_include "${cmsis}/CMSIS/Core/Include")
+    target_include_directories(arch-gd32e53x SYSTEM PUBLIC "${cmsis}/CMSIS/Core/Include")
 else()
     include("${FLY_TOP_DIR}/cmake/fetch_source_archive.cmake")
     fly_fetch_source_archive(release_archive
@@ -24,8 +24,17 @@ else()
     if(NOT IS_DIRECTORY "${gd32e53x_firmware}/Firmware")
         message(FATAL_ERROR "GD32E53x: the pinned release is missing its Firmware directory.")
     endif()
-    set(cmsis_include "${gd32e53x_firmware}/Firmware/CMSIS")
+    set(firmware "${gd32e53x_firmware}/Firmware")
+    set(libopt_dir "${CMAKE_CURRENT_BINARY_DIR}/include")
+    configure_file("${gd32e53x_firmware}/Template/gd32e53x_libopt.h"
+        "${libopt_dir}/gd32e53x_libopt.h" COPYONLY)
+    target_compile_definitions(arch-gd32e53x PUBLIC GD32E53X)
+    target_include_directories(arch-gd32e53x SYSTEM PUBLIC
+        "${firmware}/CMSIS"
+        "${firmware}/CMSIS/GD/GD32E53x/Include"
+        "${firmware}/GD32E53x_standard_peripheral/Include"
+        "${libopt_dir}"
+    )
     set_property(TARGET arch-gd32e53x PROPERTY FLY_VENDOR_SOURCE_DIR "${gd32e53x_firmware}")
     message(STATUS "${CONFIG_ARCH_VENDOR_ARCHIVE_LABEL}: ${gd32e53x_firmware}")
 endif()
-target_include_directories(arch-gd32e53x SYSTEM PUBLIC "${cmsis_include}")
