@@ -238,12 +238,22 @@ Windows 使用 `build.bat setup` 和 `build.bat build Debug`。首次安装需�
 
 `build.sh`、`build.bat` 和 CMake 共用应用自己的 SDK 解析器，按 `FLY_ROOT`、应用根目录的 `fly/`、`.fly-root` 的顺序选择 SDK。直接配置 CMake 时，显式设置的 `FLY_SDK_DIR` 优先，实际选中的路径单独记录。有提交锁定时，版本不匹配会停止当前操作并提示如何处理。
 
-- `fly/` 由 `setup` 管理时，更新锁定提交后重新执行 `./build.sh setup` 或 `build.bat setup`，然后重新构建。如果更改了锁定的 Git 地址，先移开原有的 `fly/`，再执行 `setup`。
+- `fly/` 由 `setup` 管理时，先合并新版 SDK 所需的板级变更，再更新锁定提交，重新执行 `./build.sh setup` 或 `build.bat setup` 并构建。如果更改了锁定的 Git 地址，先移开原有的 `fly/`，再执行 `setup`。
 - 本地开发可以通过 `FLY_ROOT`、应用根目录下的 `fly/` 链接或 SDK 目录、`.fly-root` 路径文件来选择 SDK。直接运行 CMake 时也可传入 `-DFLY_SDK_DIR=/path/to/fly`。版本不匹配时，选择 `HEAD` 与锁文件一致的工作树，或者清除本地路径设置、移开手动放置的 `fly/` 后再运行 `setup`。用过 `-DFLY_SDK_DIR` 时，也要更新或清除 CMake 缓存里的该项。版本检查只读取当前选择。
 
 手动选择的 SDK 可以包含未提交改动，`fly.lock` 只锁定它的 `HEAD`。没有 `fly.lock` 或 `commit` 为 `null` 的工程可使用本地 SDK 开发。通过 `setup` 安装 SDK 需要在锁文件中提供 Git 地址和完整提交哈希。
 
 从旧版迁移时，如果构建缓存或 VS Code 配置里的 `FLY_SDK_DIR` 是旧工具自动写入的，清除该项后再配置。应用可继续通过 `-DFLY_SDK_DIR=/path/to/fly` 显式固定 CMake 使用的路径。
+
+升级早期生成的 GD32F103RC 或 STM32 工程时，先用当前 SDK 把要保留的构建配置存入 `defconfig`，并保存应用改动。用目标 SDK 在临时目录生成同板卡、同 APP 模板和同工具组合的新工程。对照新版工程合并 `board/` 和 `tool/packs/board/<板卡 ID>/pack.json` 的变更，保留原工程的 `app/`、板级引脚和时钟设置、链接布局及自定义配置。
+
+| 板卡 | 核对的迁移项 |
+|---|---|
+| `gd32f103rc` | `board/board.cmake` 改为链接 `arch-gd32f10x-hd`，器件宏 `GD32F10X_HD` 由该目标提供。 |
+| `stm32f030x8` 等 STM32 板卡 | 同步 `board/board.cmake` 和共享的 `board/stm32-board.cmake`。新版芯片目标提供器件头和系统初始化源码。 |
+| `stm32h750vb` | 同步 STM32 的 CMake 变更，并在 `tool/packs/board/stm32h750vb/pack.json` 的 `board` 对象中加入 `"arch_profile": "cm7"`。 |
+
+新版板卡清单如声明 `support/cortex-m-timebase`，还需同步 `tool/packs/support/cortex-m-timebase/pack.json`、`board/timebase.cmake`、`board/board_time.c` 和 `board/include/board_time.h`。合并完成后更新 `fly.lock`，按上文安装或切换到锁定的 SDK。然后在应用目录执行 `./build.sh distclean`、`./build.sh loadconfig defconfig` 和 `./build.sh build`，需要发布固件时再打包。
 
 应用使用 `#include "board.h"` 调用板级接口。随板卡生成的头文件位于 `board/include/`，CMake 从 `board/board.cmake` 加载板级构建设置。配置位于应用的 `build/config/`，打包产物位于应用根目录的 `image/`。板卡支持与组件的 Git 源码缓存于 FLY SDK 自己的 `dl/`，使用同一个 SDK 的多个应用可复用缓存。 [模板目录说明](templates/README.md)
 
