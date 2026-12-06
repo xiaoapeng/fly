@@ -36,6 +36,10 @@
       "destination": "tool/packs/tool/renode/models/gd32e230c8.repl"
     },
     {
+      "source": "models/gd32e535vet6.repl",
+      "destination": "tool/packs/tool/renode/models/gd32e535vet6.repl"
+    },
+    {
       "source": "models/gd32f103rc.repl",
       "destination": "tool/packs/tool/renode/models/gd32f103rc.repl"
     },
@@ -171,6 +175,21 @@
       "limitations": [
         "CPU、NVIC、Flash、SRAM 及启动所需的 RCU/FMC 寄存器",
         "时钟就绪及切换立即完成，外设行为未验证"
+      ]
+    },
+    {
+      "board": "board/gd32e535vet6",
+      "apps": [
+        "app/baremetal",
+        "app/baremetal-nanosig",
+        "app/freertos-nanosig"
+      ],
+      "path": "tool/packs/tool/renode/models/gd32e535vet6.repl",
+      "level": "startup-smoke",
+      "limitations": [
+        "Cortex-M33、8 MHz SysTick、Flash 启动别名和 SRAM",
+        "验证启动、CRC、RTT 和适用的心跳",
+        "未模拟 SRAM ECC、时钟切换和芯片外设"
       ]
     },
     {

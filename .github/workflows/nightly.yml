@@ -31,4 +31,6 @@ jobs:
           python3 -m venv .venv
           .venv/bin/python -m pip install kconfiglib requests
       - name: Build generated ARM projects and package FRDM templates
-        run: .venv/bin/python tool/test/check_standalone_projects.py --matrix arm --build-type Release
+        run: >-
+          .venv/bin/python tool/test/check_standalone_projects.py --matrix arm --build-type Release
+          --startup-only-licensed

@@ -1,0 +1,17 @@
+set(FLY_BOARD_DIR "${CMAKE_CURRENT_LIST_DIR}")
+include("${CMAKE_CURRENT_LIST_DIR}/timebase.cmake")
+set(FLY_FLASH_ADDRESS "0x08000000")
+set(FLY_FLASH_SIZE "0x00080000")
+
+function(fly_configure_board target)
+    if(NOT CONFIG_ARCH_GD32E53X)
+        message(FATAL_ERROR "This project requires the GD32E53x architecture. Load its defconfig.")
+    endif()
+
+    target_sources(${target} PRIVATE "${FLY_BOARD_DIR}/board.c")
+    target_include_directories(${target} PRIVATE "${FLY_BOARD_DIR}/include")
+    target_link_libraries(${target} arch-gd32e53x c m gcc)
+    set(linker_script "${FLY_BOARD_DIR}/flash.ld")
+    target_link_options(${target} PRIVATE "-T${linker_script}")
+    set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${linker_script}")
+endfunction()

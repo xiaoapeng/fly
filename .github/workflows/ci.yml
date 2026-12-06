@@ -49,7 +49,7 @@ jobs:
       - name: Validate action and firmware protocols
         run: .venv/bin/python -m unittest discover -s tool/test -p "test_*.py"
       - name: Build generated ARM projects and package FRDM templates
-        run: .venv/bin/python tool/test/check_standalone_projects.py --matrix arm
+        run: .venv/bin/python tool/test/check_standalone_projects.py --matrix arm --startup-only-licensed
 
   rv32-build:
     name: rv32-build

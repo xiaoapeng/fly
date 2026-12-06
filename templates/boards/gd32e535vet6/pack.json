@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "id": "board/gd32e535vet6",
+  "kind": "board",
+  "label": "GD32E535VET6 (8 MHz IRC8M)",
+  "files": [
+    {
+      "source": "board.c",
+      "destination": "board/board.c"
+    },
+    {
+      "source": "board.cmake",
+      "destination": "board/board.cmake"
+    },
+    {
+      "source": "flash.ld",
+      "destination": "board/flash.ld"
+    },
+    {
+      "source": "include/board.h",
+      "destination": "board/include/board.h"
+    }
+  ],
+  "dependencies": [
+    "support/cortex-m-timebase"
+  ],
+  "provides": [
+    "cpu/arm-cortex-m33",
+    "board/log-hook",
+    "board/timebase",
+    "board/freertos-clock"
+  ],
+  "cmake": "board/board.cmake",
+  "board": {
+    "target_kind": "mcu",
+    "chip": "GD32E535VET6",
+    "core": {
+      "id": "core0",
+      "architecture": "arm-cortex-m33"
+    },
+    "toolchain": "arm-none-eabi-gcc",
+    "clock_hz": 8000000,
+    "memories": [
+      {
+        "id": "app-flash",
+        "kind": "flash",
+        "address": 134217728,
+        "size": 524288
+      },
+      {
+        "id": "app-ram",
+        "kind": "ram",
+        "address": 536870912,
+        "size": 196608
+      }
+    ],
+    "arch": "gd32e53x"
+  }
+}

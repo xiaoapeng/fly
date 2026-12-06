@@ -51,7 +51,7 @@ Renode 默认持续运行并实时输出 RTT，按 `Ctrl+C` 停止。`--duration
 | FRDM-MCXN947 Core 0 | `frdm-mcxn947-core0` |
 | STM32 初始目标 | `stm32f030x8`、`stm32f103x6`、`stm32f401cb`、`stm32h750vb` |
 | STM32 开发板 | `stm32f072b-disco`、`stm32f407g-disc1`、`stm32f746g-disco`、`nucleo-f767zi`、`nucleo-h753zi`、`stm32h747i-disco-cm7` |
-| GD32 Cortex-M | `gd32f103rc`、`gd32e230c8` |
+| GD32 Cortex-M | `gd32f103rc`、`gd32e230c8`、`gd32e535vet6` |
 | Nordic nRF52840 | `nrf52840dk`、`arduino-nano-33-ble` |
 | TI CC2538 | `zolertia-firefly` |
 | ADI MAX32652 | `max32652-evkit` |
@@ -69,13 +69,25 @@ Renode 默认持续运行并实时输出 RTT，按 `Ctrl+C` 停止。`--duration
 
 架构和组件通过 `fly_fetch_git_project()` 声明 Git 仓库及版本。`SOURCE_DIR_VAR` 收到实际的 SDK 缓存目录，`SPARSE_PATHS` 可限定要检出的目录。编译和生成文件仍写到各应用自己的构建目录。固定提交的缓存命中可离线构建。
 
-`arch/` 保留 FLY 的构建配置和启动适配。GD32 的固件库及 CH58x 的驱动、启动代码与 ISP 库均从厂商 Git 仓库按固定提交获取。MCXN947 使用 MCUXpresso SDK 25.06.00 清单对应的器件、核心驱动、CMSIS 和 FreeRTOS 驱动适配提交。FLY 对厂商源码的定制通过对应提交的补丁应用。 [GD32F10x](https://github.com/GigaDevice-GD32-MCU/GD32F10x_Firmware_Library) · [GD32E23x](https://github.com/GigaDevice-GD32-MCU/GD32E23x_Firmware_Library) · [GD32VF103](https://github.com/GigaDevice-Semiconductor/GD32VF103_Firmware_Library) · [WCH CH583](https://github.com/openwch/ch583) · [NXP SDK 25.06.00](https://github.com/nxp-mcuxpresso/mcuxsdk-manifests/tree/v25.06.00)
+`arch/` 保留 FLY 的构建配置和启动适配。GD32F10x、GD32E23x、GD32VF103 的固件库及 CH58x 的驱动、启动代码与 ISP 库均从厂商 Git 仓库按固定提交获取。MCXN947 使用 MCUXpresso SDK 25.06.00 清单对应的器件、核心驱动、CMSIS 和 FreeRTOS 驱动适配提交。FLY 对厂商源码的定制通过对应提交的补丁应用。 [GD32F10x](https://github.com/GigaDevice-GD32-MCU/GD32F10x_Firmware_Library) · [GD32E23x](https://github.com/GigaDevice-GD32-MCU/GD32E23x_Firmware_Library) · [GD32VF103](https://github.com/GigaDevice-Semiconductor/GD32VF103_Firmware_Library) · [WCH CH583](https://github.com/openwch/ch583) · [NXP SDK 25.06.00](https://github.com/nxp-mcuxpresso/mcuxsdk-manifests/tree/v25.06.00)
+
+GD32E535VET6 使用 8 MHz IRC8M 复位时钟、从 `0x08000000` 开始的 512 KiB Flash，以及 192 KiB 主 SRAM。芯片启动和中断向量由 FLY 根据公开手册实现，CMSIS Core 使用兆易创新固件库自带的头文件。启动代码使用 32 位写入初始化 SRAM0 前 64 KiB 的 ECC。Renode 工具包支持启动、CRC、RTT 和心跳验证。J-Link 烧录尚未接入。 [GD32E53x 用户手册](https://www.gd32mcu.com/data/documents/userManual/GD32E53x_User_Manual_Rev1.0.pdf)
 
 MCXN947 应用直接引用 CMSIS Armv8-M MPU 头文件时，使用 `m-profile/armv8m_mpu.h`。
 
 SDK 的 `PATCH_DIR` 和应用的 `patches/<依赖名>/` 各自先按文件名应用根目录的补丁，再应用 `<完整提交>/` 下的补丁。SDK 补丁先于应用补丁。缓存目录以依赖名、提交和补丁内容区分，修改文件会选中新的目录。应用只需通过各组件现有的版本设置选择 commit。
 
 `dl/` 中的源码供多个构建复用。需要定制时把差异维护为补丁，避免其他应用同时读到手工更改。可用 `package_update -l` 核对实际使用的提交、补丁标识和路径。
+
+### GD32E53x 外设固件库
+
+生成的 GD32E535 工程随 FLY SDK 固定使用官方 **GD32E53x Firmware Library 1.0.0**。直接运行 `./build.sh build` 即可。第一次缺少缓存时，脚本在 CMake 配置前给出许可链接，用户确认后下载官网原包并校验 SHA-256。CMake 配置阶段再校验并解压内层 7z。两层归档按 SHA-256 缓存在 SDK 的 `dl/archives/`，多个工程可以离线复用。 [兆易创新官方下载](https://www.gd32mcu.com/cn/download?kw=GD32E53x)
+
+应用从芯片目标获取固件库源码目录，在 `app/CMakeLists.txt` 登记需要的驱动文件和头文件目录。
+
+```cmake
+get_property(gd32e53x_firmware TARGET arch-gd32e53x PROPERTY FLY_VENDOR_SOURCE_DIR)
+```
 
 ## 应用目录
 

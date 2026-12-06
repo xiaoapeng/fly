@@ -101,11 +101,22 @@ def run_loadconfig(paths, input_file):
     paths.config.parent.mkdir(parents=True, exist_ok=True)
     kconf.write_config(str(paths.config))
     write_generated_config(paths, kconf, architecture)
+    return kconf
 
 
 def refresh_config(paths):
     selected = paths.config if paths.config.is_file() else paths.project / 'defconfig'
-    run_loadconfig(paths, selected)
+    return run_loadconfig(paths, selected)
+
+
+def _prefetch_vendor_archive(paths, kconf):
+    fields = ('LABEL', 'URL', 'SHA256', 'LICENSE_URL')
+    symbols = (kconf.syms.get(f'ARCH_VENDOR_ARCHIVE_{field}') for field in fields)
+    archive = [sym.str_value if sym is not None else '' for sym in symbols]
+    if any(archive):
+        from fetch_source_archive import prefetch_licensed_archive
+
+        prefetch_licensed_archive(*archive, cache_dir=paths.sdk / 'dl/archives')
 
 
 def check_managed_sdk(paths):
@@ -192,7 +203,7 @@ def action_index_changed(paths):
 
 def configure_project(paths, build_type=None, *, force=False):
     require_cmake()
-    refresh_config(paths)
+    _prefetch_vendor_archive(paths, refresh_config(paths))
 
     previous_source = get_cmake_cache_value(paths.cmake, 'CMAKE_HOME_DIRECTORY')
     previous_type = get_cmake_cache_value(paths.cmake, 'CMAKE_BUILD_TYPE')
