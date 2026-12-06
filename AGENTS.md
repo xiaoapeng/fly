@@ -31,26 +31,7 @@ FLY 是一套嵌入式固件构建、打包、烧录和调试工具。固件使�
 
 ## 构建脚本子命令
 
-在应用根目录通过 `./build.sh` 或 `build.bat` 执行以下命令。省略子命令时，按上次使用的构建类型编译，首次默认使用 `Release`。
-
-| 命令 | 用途 | 示例 |
-|---|---|---|
-| `setup` | 安装 `fly.lock` 锁定的 SDK 版本 | `./build.sh setup` |
-| `menuconfig` | 打开应用和组件包的 Kconfig 终端配置菜单 | `./build.sh menuconfig` |
-| `loadconfig <file>` | 加载配置并重新生成 `build/config/` | `./build.sh loadconfig defconfig` |
-| `saveconfig [name]` | 将当前配置保存为应用的最小 defconfig | `./build.sh saveconfig` |
-| `build [type] [-j N]` | 配置并编译。`-j` 也可直接传给构建脚本，例如 `./build.sh -j 44` | `./build.sh build Debug -j 8` |
-| `capabilities [--json]` | 总览已启用的包、动作及工具状态 | `./build.sh capabilities` |
-| `vscode [type]` | 配置 CMake 并生成本地的 VS Code 和 clangd 设置 | `./build.sh vscode Debug` |
-| `clean` | 执行 `cmake --build build/cmake --target clean`，保留已生成的配置 | `./build.sh clean` |
-| `distclean` | 删除应用的 `build/`，保留 `image/` 下的固件包 | `./build.sh distclean` |
-| `make_img [target] [--via PROVIDER]` | 生成通用固件包，可另导出专用 ZIP | `./build.sh make_img` |
-| `flash-run [target] [--via PROVIDER]` | 通过选定包加载并启动已发布的固件 | `./build.sh flash-run --via jlink` |
-| `log [target] [--via PROVIDER]` | 读取实时或已保存的日志 | `./build.sh log --via renode` |
-| `debug [target] [--via PROVIDER]` | 启动 GDB 调试会话 | `./build.sh debug --list` |
-| `package_update [name] [-l]` | 执行 `build/cmake/` 中的组件更新目标。`-l` 列出组件包 | `./build.sh package_update -l` |
-| `package_mirror -l/-d/-e/-u` | 列出、禁用、启用镜像或重新测速 | `./build.sh package_mirror -l` |
-| `add_path_env <path>` | 将工具链或调试器的 `bin/` 目录加到 FLY 的 PATH 最前面，记录到由 Git 忽略的 `.PATH.env.json` | `./build.sh add_path_env /opt/gcc-arm/bin` |
+在应用根目录运行 `./build.sh` 或 `build.bat`。改动公开命令时，同步更新[命令参考](docs/reference/cli.md)及受影响的使用示例。
 
 ## 固件打包与烧录目标
 
@@ -64,7 +45,7 @@ FLY 是一套嵌入式固件构建、打包、烧录和调试工具。固件使�
 
 ## 构建环境与工具链
 
-- `build.sh` 按 `$FLY_PYTHON`、`.venv/bin/python`、`python3`、`python` 的顺序选择 Python。`build.bat` 对应的顺序为 `%FLY_PYTHON%`、`.venv\Scripts\python.exe`、`python3`、`python`。
+- 应用启动脚本先用 `FLY_PYTHON`、PATH 中的 Python 或 SDK 虚拟环境启动。解析 SDK 后，优先用 `FLY_PYTHON` 或所选 SDK 的 `.venv` 运行构建工具。
 - 缺少 `kconfiglib` 或 `requests` 时，Python 构建入口会在应用的 `build/.venv` 中安装这两个依赖。设置 `FLY_AUTO_SETUP_PY=0` 可以关闭自动安装。
 - Windows 上使用 `menuconfig` 还需在虚拟环境中安装 `windows-curses`。
 - 构建脚本自动查找 CMake 的构建工具，优先使用 `ninja`，其次使用 `make`（Windows 下也从 PATH 查找）。两者都找不到时会报错。
@@ -115,4 +96,4 @@ FLY 是一套嵌入式固件构建、打包、烧录和调试工具。固件使�
 
 ## 文档
 
-`README.md` 是用户教程，`AGENTS.md` 记录仓库协作规范。`docs/` 面向贡献者和审阅者，包含移植设计、迁移方案和参考资料。 [贡献者文档索引](docs/README.md)
+`README.md` 提供快速开始，`AGENTS.md` 记录仓库协作规范。`docs/` 收录应用指南、贡献步骤、设计和参考资料。板卡和组件的实现细节随源码维护。 [文档索引](docs/README.md)

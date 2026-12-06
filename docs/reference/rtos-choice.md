@@ -19,7 +19,7 @@ choice PACKAGE_SCHEDULER
 
 ## 2. 生成模板的配置
 
-工程生成器把对应模板的 `defconfig` 与板卡的架构标识写入应用。应用根目录的 `Kconfig` 引入 SDK 的架构和组件配置。构建从应用的 `CMakeLists.txt` 进入，生成的 Kconfig 文件位于 `build/config/`。
+工程生成器从包清单的默认配置和板卡数据生成应用的 `defconfig`。应用根目录的 `Kconfig` 引入 SDK 的架构和组件配置。构建从应用的 `CMakeLists.txt` 进入，生成的 Kconfig 文件位于 `build/config/`。
 
 | 模板 | 调度器 | 组件 |
 |---|---|---|
@@ -40,54 +40,21 @@ choice PACKAGE_SCHEDULER
 
 ## 4. FreeRTOS 链接与中断
 
-`freertos-config` 是 `INTERFACE` 目标，提供配置头文件、内核头文件和编译定义。`freertos-heap`、`freertos-kernel`、`freertos-port` 和 `freertos-assert` 是通过 `fly_register_package_library()` 注册的 `OBJECT` 目标。应用调用 `fly_link_package_libraries()` 加入这些目标，并沿 `PUBLIC` 依赖获得配置。 [FreeRTOS 构建定义](../../package/scheduler/freertos/CMakeLists.txt)
+应用通过 `fly_link_package_libraries()` 链接 FreeRTOS 对象库，并沿 `PUBLIC` 依赖获得配置头文件和编译定义。构建目标、端口选择和断言处理见包内说明。 [FreeRTOS 包说明](../../package/scheduler/freertos/README.md)
 
 FRDM-MCXN947 的裸机 nanosig 模板把板卡的 SysTick 时基加入构建。FreeRTOS 模板由 FreeRTOS port 接管 SysTick。 [裸机时基配置](../../templates/apps/baremetal-nanosig/app/configure.cmake)
 
 ## 5. 历史迁移名册
 
-> 本节记录 SDK 仍包含 `project/` 目录时的迁移。当前模板和测试入口见上文。
+<a name="当时的两步迁移"></a>
+<a name="依赖型外部包"></a>
+<a name="当时新增的-freertos-示例"></a>
+<a name="当时的中断及组件边界"></a>
 
-### 当时的两步迁移
-
-注：`gd32f103-demo` 与 `gd32e230-demo` 未启用任何 OS 包，依赖 choice 默认值 `NONE`，defconfig 无需 pin。
-
-| 项目 Kconfig | defconfig 改动 |
-|---|---|
-| `project/gd32f10x/Kconfig:23` | `project/gd32f10x/gd32f105-demo/defconfig` 加 `CONFIG_PACKAGE_SCHEDULER_EVENTHUB_OS=y` |
-| `project/stm32f0xx/Kconfig:17` | `project/stm32f0xx/stm32f030x8-demo/defconfig` 加同上 |
-| `project/stm32f1xx/Kconfig:17` | `project/stm32f1xx/stm32f103c6-demo/defconfig` 加同上 |
-| `project/stm32f4xx/Kconfig:17` | `project/stm32f4xx/stm32f401cb-demo/defconfig` 加同上 |
-| `project/stm32h7xx/Kconfig:17` | `project/stm32h7xx/stm32h750vb-demo/defconfig` 加同上 |
-| `project/gd32vf103x/Kconfig:17` | `project/gd32vf103x/gd32vf103c-demo/defconfig` 加同上 |
-| `project/mcxn947/Kconfig:17,24` | `project/mcxn947/mcxn947-demo/defconfig`、`mcxn947-eth-demo/defconfig` 加同上 |
-| `project/macos/Kconfig:17` | `project/macos/ehip-test/defconfig` 加同上 |
-| `project/linux/Kconfig:17` | `project/linux/ehip-test/defconfig` 加同上 |
-| `project/windows/Kconfig:15,24` | `project/windows/ehip-test/defconfig`、`windows/co-ctx-test/defconfig` 加同上 |
-| `project/ch58x/Kconfig:17`（注释） | `project/ch58x/ch582-demo/defconfig` 加 `CONFIG_PACKAGE_SCHEDULER_NONE=y` |
-
-Kconfig 改动：`select PACKAGE_EVENTHUB_OS` → `select PACKAGE_SCHEDULER_EVENTHUB_OS`（当时是 no-op），
-现已改为 `select PACKAGE_SCHEDULER_REQUIRE_EVENTHUB_OS`（生效）。
-
-### 依赖型外部包
-
-`ehip` / `ehshell` / `argparse` / `ehip-tools` 四个 Kconfig 把 `depends on PACKAGE_EVENTHUB_OS` 改为 `depends on PACKAGE_SCHEDULER_EVENTHUB_OS`。等价变换，但语义更清晰。
-
-### 当时新增的 FreeRTOS 示例
-
-- `project/mcxn947/freertos-demo/`：`select PACKAGE_SCHEDULER_REQUIRE_FREERTOS`（项目 Kconfig select 的是请求位，不是 choice 成员）。
-
-### 当时的中断及组件边界
-
-| 项 | 内容 |
-|---|---|
-| `mcxn947-demo/board/clock_cnt.c:21` | 含 `SysTick_Handler` 强符号，freertos-demo 不可复用 |
-| `target_include_directories(eventhub PUBLIC "app/inc")` | FreeRTOS demo 不包含 eventhub target，因此不应添加此配置 |
-| 启动文件 `startup_MCXN947_cm33_core0.S` | 含 weak spin-loop；FreeRTOS port.c 强符号自动覆盖，**不动启动文件** |
+早期 `project/` 工程的 defconfig 和 Kconfig 变更见 [迁移名册](../plans/scheduler-os-merge.md#历史迁移名册)。
 
 ## 6. 相关文档
 
 - [Kconfig 硬性规则](kconfig-rules.md)
 - [FreeRTOS 首次移植设计](../design/freertos-port.md)
 - [FreeRTOS queue-set 后端](../design/queueset-backend.md)
-- [OS 包并入 scheduler/ 的迁移方案](../plans/scheduler-os-merge.md)

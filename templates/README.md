@@ -53,10 +53,10 @@ Renode 默认持续运行并实时输出 RTT，按 `Ctrl+C` 停止。`--duration
 | STM32 开发板 | `stm32f072b-disco`、`stm32f407g-disc1`、`stm32f746g-disco`、`nucleo-f767zi`、`nucleo-h753zi`、`stm32h747i-disco-cm7` |
 | GD32 Cortex-M | `gd32f103rc`、`gd32e230c8`、`gd32e535vet6` |
 | Nordic nRF52840 | `nrf52840dk`、`arduino-nano-33-ble` |
-| TI CC2538 | `zolertia-firefly` |
+| TI CC2538 | [`zolertia-firefly`](boards/zolertia-firefly/README.md) |
 | ADI MAX32652 | `max32652-evkit` |
 | QuickLogic EOS S3 | `qomu`、`quickfeather` |
-| Renesas RA | `renesas-ek-ra2e1`、`arduino-uno-r4-minima` |
+| Renesas RA | `renesas-ek-ra2e1`、[`arduino-uno-r4-minima`](boards/arduino-uno-r4-minima/README.md) |
 | Silicon Labs EFR32MG26 | `silabs-brd4116a`、`silabs-brd4117a`、`silabs-brd4118a`、`silabs-brd4120a`、`silabs-brd4121a` |
 | Nuvoton NPCX9 | `npcx9m6fb-evb` |
 | 宿主平台 | `host-linux-x64`、`host-macos-arm64`、`host-windows-x64` |
@@ -64,6 +64,12 @@ Renode 默认持续运行并实时输出 RTT，按 `Ctrl+C` 停止。`--duration
 宿主配置使用原生工具链构建最小程序。CI 的覆盖范围和本地执行方法见 [CI 流程](../docs/CI.md)。
 
 三个嵌入式模板默认启用 `CONFIG_FACTORY_DATA_SUPPORTED`。共用的 `app/mid/firmware_info.c` 按板卡提供的 `FLY_FLASH_ADDRESS` 和 `FLY_FLASH_SIZE` 查找打包时追加的尾部。这两个值对应链接脚本中用于存放 APP 镜像的区域。固件打包默认以板卡声明的 Flash 为边界。如果板卡需要从 SRAM 直接加载 APP，将对应的 RAM 区域声明为 `loadable: true`。J-Link 烧录和导出要求目标分区位于 Flash。宿主配置默认关闭尾部读取。
+
+## 新增板卡或模板
+
+1. **板卡。** 参考 [FRDM-MCXN947 清单](boards/frdm-mcxn947-core0/pack.json) 和 [板级 CMake](boards/frdm-mcxn947-core0/board.cmake)，在 `boards/<板卡>/` 登记 `pack.json`、板级初始化、头文件和链接脚本。`board.arch` 引用已有架构 ID，架构含多个配置时选定 `board.arch_profile`。核对芯片型号、时钟、内存区域、链接布局及 APP 分区边界，并在 `provides` 声明板级实现实际提供的能力。
+2. **APP 模板。** 参考 [裸机清单](apps/baremetal/pack.json) 和 [FreeRTOS + nanosig 清单](apps/freertos-nanosig/pack.json)，在 `apps/<模板>/` 登记 `app/main.c`、`app.config_defaults` 和 `app.expected_log`。用 `requires` 声明所需的板卡能力，用 `dependencies` 引入共享实现，需要读取板卡数据时添加 `app.board_bindings`。`files` 中的目标路径相对于生成工程根目录。
+3. **验证组合。** 在 SDK 根目录用 `./fly.sh packs --board <板卡ID> --template <模板ID>` 核对兼容组合和工具包，再用 `./fly.sh new` 在 SDK 目录之外生成应用，核对 `defconfig` 和 `fly.project.json`。运行 `python3 tool/test/check_standalone_projects.py --matrix config`，再做适用的构建、打包和运行验证。新增工具支持时，在 [J-Link 清单](tools/jlink/pack.json) 或 [Renode 清单](tools/renode/pack.json) 中登记适用的器件或模型。 [回归命令](../tool/test/README.md)
 
 ## Git 源码与补丁
 

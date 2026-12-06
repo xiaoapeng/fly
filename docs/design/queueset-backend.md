@@ -28,13 +28,13 @@ queue set 里可能仍有已注销成员的就绪通知。后端在等待时跳�
 
 `NANOSIG_FREERTOS_WAITSET_CAP` 默认是 32 个就绪通知槽。添加成员时，后端检查 **成员容量总和 + 最大成员容量** 是否超过该上限，超出时返回 `NS_E_TOO_MANY_HANDLES`。容量按队列深度或信号量最大计数计算，二值信号量占 1。给 broker 估算容量时也要计入它的内部唤醒信号量。最大成员容量这一项为残留通知预留空间。 [容量校验](https://github.com/xiaoapeng/nanosig/blob/3110cf3e3d529097a531ee259eb84d7fa4ed98f8/platform/freertos/port.c#L564-L586)
 
-调整上限时，编译 nanosig 和使用其平台类型的目标必须使用相同的值，因为它决定了公开 waitset 类型里数组的大小。评估内存时分别考虑 FreeRTOS heap 中的队列与信号量、waitset 本身，以及清理残留通知时的临时栈空间。FLY 的 heap 大小通过 `CONFIG_PACKAGE_FREERTOS_TOTAL_HEAP_SIZE` 配置。 [FreeRTOS 包配置](../../package/scheduler/freertos/Kconfig) · [FreeRTOS 模板默认配置](../../templates/apps/freertos-nanosig/defconfig)
+调整上限时，编译 nanosig 和使用其平台类型的目标必须使用相同的值，因为它决定了公开 waitset 类型里数组的大小。评估内存时分别考虑 FreeRTOS heap 中的队列与信号量、waitset 本身，以及清理残留通知时的临时栈空间。FLY 的 heap 大小通过 `CONFIG_PACKAGE_FREERTOS_TOTAL_HEAP_SIZE` 配置。 [FreeRTOS 包配置](../../package/scheduler/freertos/Kconfig) · [声明默认配置的 FreeRTOS 模板清单](../../templates/apps/freertos-nanosig/pack.json)
 
 ## FLY 模板与验证
 
 - FLY 的 [FreeRTOS 配置](../../package/scheduler/freertos/inc/FreeRTOSConfig.h) 默认启用 queue set、动态分配和互斥量，满足 nanosig FreeRTOS 后端的编译要求。
-- nanosig 模板在 [应用运行时](../../templates/apps/common/nanosig/app/runtime.c) 把日志输出接到 RTT 通道 0。FreeRTOS 使用 `platform_stdout_write()`。默认日志级别由 [nanosig 的 Kconfig](../../package/nanosig/Kconfig) 控制，也可在运行时用 `ns_dbg_set_level()` 调整。单模块的编译期日志等级用 `NS_DBG_MODULE_LEVEL_<MOD>` 设置。
-- [FLY 回归](../CI.md) 验证从模板生成、编译和打包固件。模板的 [心跳业务](../../templates/apps/common/nanosig/app/biz/heartbeat.c) 演示周期定时器。应用接入自定义 watcher 时，应单独验证队列满载、停止生产后排空和注销。目标板上的 ISR 触发和时序需要在相应板卡上验证。
+- FreeRTOS 模板的 `platform_stdout_write()` 把 nanosig 日志交给应用日志接口。启用 RTT 时，日志写入通道 0。默认日志级别由 nanosig 的 Kconfig 控制，也可在运行时用 `ns_dbg_set_level()` 调整。单模块的编译期日志等级用 `NS_DBG_MODULE_LEVEL_<MOD>` 设置。 [应用运行时](../../templates/apps/shared/nanosig/app/runtime.c) · [nanosig 的 Kconfig](../../package/nanosig/Kconfig)
+- FLY 回归验证从模板生成、编译和打包固件。模板中的心跳业务演示周期定时器。应用接入自定义 watcher 时，应单独验证队列满载、停止生产后排空和注销。目标板上的 ISR 触发和时序需要在相应板卡上验证。 [FLY 回归](../CI.md) · [心跳业务](../../templates/apps/shared/nanosig/app/biz/heartbeat.c)
 
 ## 迁移背景
 

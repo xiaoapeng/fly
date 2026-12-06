@@ -1,26 +1,37 @@
-# 贡献者文档
+<a name="贡献者文档"></a>
 
-从 [用户教程](../README.md) 开始生成和构建应用。这里记录板卡移植、SDK 设计和回归检查，供维护者和移植贡献者参考。
+# FLY 文档
 
-## 结构
+从仓库首页的[快速开始](../README.md#快速开始)新建应用或构建已有应用。
 
-| 目录 | 职责 |
-|---|---|
-| `design/` | 移植/适配的设计文档（Kconfig 选路、port glue、handler 安装） |
-| `plans/` | 已归档的迁移与变更方案；执行前请先确认方案仍适用 |
-| `reference/` | 当前模板的配置规则、RTOS 选择和组件加载方式 |
+<a name="索引"></a>
+<a name="结构"></a>
 
-## 索引
+## 应用开发
 
-- [工程模板和板卡](../templates/README.md) — 应用目录结构、CMake 入口和板卡配置
-- [Renode 1.17.0 板级平台清单](renode-board-inventory.md) — 固定版本的 80 份描述、芯片对应关系和 FLY 接入情况
-- [CI 流程](CI.md) — 从模板生成 ARM 和宿主平台应用，覆盖 PR 必需检查、夜间 Release 以及本地复现命令
-- [回归脚本](../tool/test/README.md) — 应用配置、构建、SDK 安装及固件打包的校验入口
-- [Kconfig 硬性规则](reference/kconfig-rules.md) — choice、请求位、默认选项和应用到 SDK 组件的依赖方向
-- [RTOS 选择语义](reference/rtos-choice.md) — 生成模板如何选择调度器，以及 `package/scheduler/` 下的子包如何加载
-- [FreeRTOS queue-set 后端](design/queueset-backend.md) — watcher 注册和注销、退出前排空队列、容量校验及 ISR 通知
+- [配置、构建、打包和运行应用](guides/application-workflow.md)涵盖环境安装、选包、实板烧录和 Renode 仿真。
+- [SDK 安装与升级](guides/sdk-setup-upgrade.md)涵盖 `fly.lock`、本地 SDK、工程共享和旧板卡迁移。
+- [VS Code 构建和调试](guides/vscode-debugging.md)涵盖任务、GDB 和 clangd。
+- [命令参考](reference/cli.md)列出 SDK 与应用目录中的命令和参数。
+- [板卡与宿主平台](../templates/README.md#板卡与宿主平台)列出可生成的工程目标。
+
+## 贡献 SDK
+
+- [新增板卡或模板](../templates/README.md#新增板卡或模板)说明清单、兼容性、CMake 接入和生成验证。
+- [新增 SDK 组件](contributing/add-sdk-package.md)演示注册组件并从独立应用验证它。
+- [本地跑回归](../tool/test/README.md)涵盖生成配置、ARM 和宿主构建、SDK 安装、仿真和打包。
+- [CI 流程](CI.md)说明 PR 必需检查、夜间构建及分支保护。
+- [仓库协作规范](../AGENTS.md)说明代码约定、审阅验证与 PR 交付要求。
+
+## 设计与参考
+
+- [工程模板和板卡](../templates/README.md)说明工程骨架、生成器与模板包的职责。
+- [Kconfig 硬性规则](reference/kconfig-rules.md)说明 choice、请求位、默认选项和依赖方向。
+- [RTOS 选择](reference/rtos-choice.md)说明调度器选择与组件加载。
+- [FreeRTOS queue-set 后端](design/queueset-backend.md)说明 watcher 的生命周期、队列容量及 ISR 通知。
+- [Renode 1.17.0 板级平台清单](renode-board-inventory.md)记录该版本的上游模型、芯片与 FLY 接入情况。
 
 ## 历史记录
 
-- [FreeRTOS 首次移植设计](design/freertos-port.md) — 初期 MCXN947 适配及验证记录
-- [OS 包迁移到 scheduler/ 的方案](plans/scheduler-os-merge.md) — 已实施的包目录迁移和 scheduler choice 改动
+- [FreeRTOS 首次移植设计](design/freertos-port.md)记录初期 MCXN947 适配及验证。
+- [OS 包迁移到 scheduler/ 的方案](plans/scheduler-os-merge.md)记录已实施的包目录和调度器配置迁移。

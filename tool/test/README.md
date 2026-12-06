@@ -1,34 +1,57 @@
 # FLY 项目回归检查
 
-`check_standalone_projects.py` 通过公开的生成器和应用启动脚本，在临时目录中验证独立工程。工程所用的板卡和模板来自 `templates/`。
+`check_standalone_projects.py` 通过公开的生成器和应用启动脚本，在临时目录中验证独立工程。以下命令均从 SDK 根目录运行。在 Windows 使用所选 Python 环境的 `python`，例如 `.\.venv\Scripts\python.exe`。
 
-| 参数 | 覆盖 |
-|---|---|
-| 无 | FRDM-MCXN947 三个模板的生成、SDK 锁定安装、CMake 入口、编译、VS Code 配置和固件包 |
-| `--matrix config` | 校验生成配置、架构与调度器，以及包清单发现和工具菜单的默认提供者规则 |
-| `--matrix arm` | 构建所有 ARM 板卡与 APP 的兼容组合，并对三个 FRDM-MCXN947 模板执行完整检查 |
-| `--matrix host` | 生成并构建当前宿主平台的最小工程 |
-| `--matrix renode` | 为工具包声明的板卡与模板生成工程，编译打包并在真实 Renode 进程中验证最终 BIN、固件 CRC、RTT 启动日志与适用的连续心跳 |
-| `--build-type Release` | 矩阵和模板构建使用 Release，默认使用 Debug |
-| `--sdk-setup-only` | 验证独立 Git 工程的 SDK 安装、版本更新和应用启动脚本 |
-| `--image-links-only` | 验证现有镜像链接辅助函数 |
+## 选择检查
 
-需要 Git、Python 3、`kconfiglib` 和 `requests`。构建检查还需要 CMake 和对应工具链。
+准备 Git、Python 3，并在运行脚本的 Python 环境中安装 `kconfiglib` 和 `requests`。构建项目还需要 CMake 3.21 或更新版本、Ninja 或 Make，以及对应工具链。
 
-仿真矩阵需要 Renode 1.17.0。可以用 `--renode /path/to/renode` 指定可执行文件。
+| 参数 | 覆盖 | 额外要求 |
+| --- | --- | --- |
+| `--matrix config` | 校验生成配置、架构与调度器，以及包清单发现和工具菜单的默认提供者规则 | 无 |
+| `--matrix arm` | 构建 ARM 板卡与 APP 的兼容组合，并对三个 FRDM-MCXN947 模板执行完整检查 | `arm-none-eabi` 工具链，包括 binutils 和 newlib |
+| `--matrix host` | 生成并构建当前宿主平台的最小工程 | Linux 用原生 GCC，macOS 用 Apple Clang，Windows 用 MinGW-w64 GCC |
+| `--matrix renode` | 编译和打包工具包声明的板卡与模板组合，在真实 Renode 进程中验证最终 BIN、固件 CRC、RTT 启动日志与适用的连续心跳 | ARM 工具链和 Renode 1.17.0，可用 `--renode /path/to/renode` 指定可执行文件 |
+| 无参数 | 验证三个 FRDM-MCXN947 模板的生成、SDK 锁定安装、CMake 入口、编译、VS Code 配置和固件包 | ARM 工具链 |
+| `--sdk-setup-only` | 验证独立 Git 工程的 SDK 安装、版本更新和应用启动脚本 | 无 |
+| `--image-links-only` | 验证固件包目录的符号链接或 Windows 目录联接 | 无 |
+
+构建矩阵和 FRDM 模板检查默认使用 Debug，可传 `--build-type Release`。用 `--startup-only-licensed` 运行 ARM 或 Renode 矩阵时，临时工程会跳过需要人工确认许可的厂商归档，仍检查启动代码和模板。这个选项可复现 PR 和夜间 ARM 作业的归档设置。 [CI 流程](../../docs/CI.md)
 
 ```sh
 python3 tool/test/check_standalone_projects.py --matrix config
-python3 tool/test/check_standalone_projects.py --matrix arm
+python3 tool/test/check_standalone_projects.py --matrix arm --startup-only-licensed
+python3 tool/test/check_standalone_projects.py --matrix arm --build-type Release --startup-only-licensed
 python3 tool/test/check_standalone_projects.py --matrix host
+python3 tool/test/check_standalone_projects.py --matrix renode --build-type Release --startup-only-licensed
+python3 tool/test/check_standalone_projects.py
+```
+
+新增板卡时，在 `templates/boards/` 中登记板卡包。回归脚本用生成器的包解析器发现兼容的板卡与 APP，并通过架构清单确定 ISA 和宿主平台。配置矩阵逐个校验兼容组合的 `defconfig` 和架构配置，并验证生成器能发现新登记的模板。 [模板和板卡](../../templates/README.md) · [Kconfig 规则](../../docs/reference/kconfig-rules.md)
+
+## GD32E535 官方外设库
+
+在 GD32E535 应用目录运行 `./build.sh build`，按提示确认许可并下载官方库到同一 SDK 的缓存。然后在 SDK 根目录运行普通 ARM 矩阵。该矩阵还会让 GD32E535 裸机工程的板级初始化调用官方 GPIO 和 RCU 驱动，检查编译和链接。普通 Renode 矩阵验证使用官方库构建的默认固件。
+
+```sh
+python3 tool/test/check_standalone_projects.py --matrix arm
 python3 tool/test/check_standalone_projects.py --matrix renode --build-type Release
 ```
 
-CH582 回归使用 WCH RISC-V GCC 15.2.0、CMake 和 Ninja。将工具链的 `bin/` 加入 `PATH` 后，执行 `python3 tool/test/check_ch582.py`。它在临时目录中编译和打包 RV32 裸机程序，并检查 ELF、APP 分区地址及固件尾部 CRC。
+## CH582 RV32
 
-动作协议、打包边界和缓存回归可单独运行。实板 J-Link 及 VS Code 调试验证在对应运行环境中执行。
+CH582 回归使用 WCH RISC-V GCC 15.2.0、CMake 和 Ninja。将工具链的 `bin/` 加入 `PATH` 后运行以下命令。在临时目录中编译和打包 RV32 裸机程序，并检查 ELF、APP 分区地址及固件尾部 CRC。 [CI 工具链来源](../../docs/CI.md#rv32-构建检查)
+
+```sh
+python3 tool/test/check_ch582.py
+```
+
+## 单元测试与实板验证
+
+动作协议、打包边界和 Git 源码缓存回归可单独运行。实板 J-Link 及 VS Code 调试验证在对应运行环境中执行。
 
 ```sh
 python3 -m unittest discover -s tool/test -p 'test_project_actions.py'
 python3 -m unittest discover -s tool/test -p 'test_image_payload.py'
+python3 -m unittest discover -s tool/test -p 'test_git_source_cache.py'
 ```

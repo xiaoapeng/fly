@@ -167,3 +167,44 @@ Target Packages
 2. `distclean`。
 3. 跑 `tool/test/check_freertos_config.py` 验证。
 4. 检查 docs/ 是否需要同步回滚。
+
+## 历史迁移名册
+
+> 本节记录 SDK 仍包含 `project/` 目录时的迁移。当前配置见 [RTOS 选择快速参考](../reference/rtos-choice.md)。
+
+### 当时的两步迁移
+
+注：`gd32f103-demo` 与 `gd32e230-demo` 未启用任何 OS 包，依赖 choice 默认值 `NONE`，defconfig 无需 pin。
+
+| 项目 Kconfig | defconfig 改动 |
+|---|---|
+| `project/gd32f10x/Kconfig:23` | `project/gd32f10x/gd32f105-demo/defconfig` 加 `CONFIG_PACKAGE_SCHEDULER_EVENTHUB_OS=y` |
+| `project/stm32f0xx/Kconfig:17` | `project/stm32f0xx/stm32f030x8-demo/defconfig` 加同上 |
+| `project/stm32f1xx/Kconfig:17` | `project/stm32f1xx/stm32f103c6-demo/defconfig` 加同上 |
+| `project/stm32f4xx/Kconfig:17` | `project/stm32f4xx/stm32f401cb-demo/defconfig` 加同上 |
+| `project/stm32h7xx/Kconfig:17` | `project/stm32h7xx/stm32h750vb-demo/defconfig` 加同上 |
+| `project/gd32vf103x/Kconfig:17` | `project/gd32vf103x/gd32vf103c-demo/defconfig` 加同上 |
+| `project/mcxn947/Kconfig:17,24` | `project/mcxn947/mcxn947-demo/defconfig`、`mcxn947-eth-demo/defconfig` 加同上 |
+| `project/macos/Kconfig:17` | `project/macos/ehip-test/defconfig` 加同上 |
+| `project/linux/Kconfig:17` | `project/linux/ehip-test/defconfig` 加同上 |
+| `project/windows/Kconfig:15,24` | `project/windows/ehip-test/defconfig`、`windows/co-ctx-test/defconfig` 加同上 |
+| `project/ch58x/Kconfig:17`（注释） | `project/ch58x/ch582-demo/defconfig` 加 `CONFIG_PACKAGE_SCHEDULER_NONE=y` |
+
+Kconfig 改动：`select PACKAGE_EVENTHUB_OS` → `select PACKAGE_SCHEDULER_EVENTHUB_OS`（当时是 no-op），
+现已改为 `select PACKAGE_SCHEDULER_REQUIRE_EVENTHUB_OS`（生效）。
+
+### 依赖型外部包
+
+`ehip` / `ehshell` / `argparse` / `ehip-tools` 四个 Kconfig 把 `depends on PACKAGE_EVENTHUB_OS` 改为 `depends on PACKAGE_SCHEDULER_EVENTHUB_OS`。等价变换，但语义更清晰。
+
+### 当时新增的 FreeRTOS 示例
+
+- `project/mcxn947/freertos-demo/`：`select PACKAGE_SCHEDULER_REQUIRE_FREERTOS`（项目 Kconfig select 的是请求位，不是 choice 成员）。
+
+### 当时的中断及组件边界
+
+| 项 | 内容 |
+|---|---|
+| `mcxn947-demo/board/clock_cnt.c:21` | 含 `SysTick_Handler` 强符号，freertos-demo 不可复用 |
+| `target_include_directories(eventhub PUBLIC "app/inc")` | FreeRTOS demo 不包含 eventhub target，因此不应添加此配置 |
+| 启动文件 `startup_MCXN947_cm33_core0.S` | 含 weak spin-loop；FreeRTOS port.c 强符号自动覆盖，**不动启动文件** |
