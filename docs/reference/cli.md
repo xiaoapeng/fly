@@ -1,0 +1,61 @@
+# FLY 命令参考
+
+在 SDK 根目录运行 `./fly.sh`，在生成的应用根目录运行 `./build.sh`。Windows 使用 `fly.bat` 和 `build.bat`，子命令和参数相同。生成器和应用构建器均支持 `<命令> --help`。
+
+## SDK 命令
+
+| 命令 | 用途 |
+| --- | --- |
+| `new` | 在终端打开生成菜单，选择新工程路径、板卡、APP 模板和工具包。 |
+| `new <name> --board BOARD --template TEMPLATE` | 用指定组合生成独立应用，默认写入 SDK 同级的 `fly-project/<name>/`。可用 `--output PATH` 指定目标目录。 |
+| `packs [--board BOARD] [--template TEMPLATE]` | 列出包、能力、依赖和工具动作。传入板卡或模板可筛选兼容组合。 |
+
+命令行生成时，使用可重复的 `--pack ID` 加入工具包，或用 `--no-tools` 明确只选板卡和 APP。用 `--default ACTION=PROVIDER` 为动作选择默认提供者，每个动作可设置一次。
+
+```sh
+./fly.sh packs --board frdm-mcxn947-core0 --template baremetal-nanosig
+./fly.sh new sensor-lab --board frdm-mcxn947-core0 --template baremetal-nanosig \
+  --pack tool/jlink --pack tool/renode --default log=renode
+```
+
+## 应用命令
+
+| 命令 | 用途 |
+| --- | --- |
+| `setup` | 按 `fly.lock` 安装或更新 SDK。若使用本地 SDK 覆盖，检查所选版本。 |
+| `build [type] [-j N]` | 配置并编译应用，`-j` 或 `--jobs` 指定并行作业数。 |
+| `menuconfig` | 打开终端 Kconfig 菜单。Windows 的 Python 环境需要 `windows-curses`。 |
+| `loadconfig <file>` | 加载配置文件并重新生成 `build/config/`。 |
+| `saveconfig [name]` | 保存最小配置。文件路径相对于应用目录，默认为 `defconfig`。 |
+| `clean` | 通过 CMake 的 `clean` 目标清理编译产物，保留配置。 |
+| `distclean` | 清除 `build/` 及其中的生成配置，保留 `image/`。 |
+| `capabilities [--json]` | 查看应用所选包及依赖、能力、动作和工具状态。用 `--json` 输出机器可读的报告。 |
+| `make_img [target] [--via PROVIDER]` | 生成通用固件包，也可调用指定提供者导出专用包。 |
+| `flash-run [target] [--via PROVIDER]` | 用选定提供者加载并运行已发布的固件。 |
+| `log [target] [--via PROVIDER]` | 用指定提供者读取实时或已保存的日志。 |
+| `debug [target] [--via PROVIDER]` | 根据所选调试配置启动 GDB 会话。可用 `--profile PROFILE` 指定配置。 |
+| `vscode [type]` | 配置 CMake 并生成本地 VS Code 和 clangd 设置。可用 `--artifact PATH` 绑定已有归档，或用 `--endpoint HOST:PORT` 配置外部 GDB 服务。 |
+| `package_update [name] [-l]` | 更新组件包的源码依赖。省略包名时更新全部，`-l` 或 `--list` 列出可更新的包。先构建应用以配置 CMake。 |
+| `package_mirror` | 用 `-l` 或 `--list` 查看镜像。用 `-e NAME` 或 `-d NAME` 启用或禁用镜像，用 `-u` 或 `--update` 重新测速。 |
+| `add_path_env <path>` | 在 SDK 的 `.PATH.env.json` 中追加工具路径。构建脚本会把记录的路径放在原有 `PATH` 前面。 |
+
+直接运行 `./build.sh` 等同于省略构建类型的 `./build.sh build`，沿用上次配置的构建类型，首次默认 `Release`。可以直接运行 `./build.sh -j 8` 指定作业数。
+
+```sh
+./build.sh build Debug -j 8
+./build.sh capabilities --json
+./build.sh make_img
+```
+
+CMake 配置过程用 `prepare` 生成 Kconfig 输出并获取构建使用的 Python 路径。旧的 `rttlog` 已弃用，请用 `log`。
+
+## 固件动作参数
+
+- `make_img`、`flash-run`、`log` 和 `debug` 都支持 `--list`，可查询已启用的提供者和工具状态。`flash-run`、`log` 和 `debug` 未指定 `--via` 时使用已配置的默认提供者，或在仅有一个候选时自动选择。
+- `[target]` 默认为 `default`。用 `--build-type TYPE` 指定构建类型，省略时读取当前 CMake 配置，首次默认 `Release`。
+- `--artifact PATH` 选取已有固件包的 `manifest.json`。例如 `make_img --via jlink --artifact PATH` 可导出已有固件。运行、日志或调试动作能否使用归档取决于选定的提供者和配置。
+- `--tool ID=PATH` 可覆盖本次命令使用的工具路径，可以重复传入。用 `capabilities --target TARGET --build-type TYPE` 查看对应目标和构建类型的工具状态，用 `--endpoint HOST:PORT` 指定外部调试服务的地址。
+- Renode 的 `flash-run` 支持 `--duration-ms N`，可指定 1 到 60000 毫秒的虚拟运行时间。
+- 调试多分区固件归档时，用 `debug --artifact PATH --partition PARTITION` 选择分区。外部 GDB 服务使用支持该模式的调试配置，并用 `--endpoint HOST:PORT` 指定地址。
+
+`make_img` 默认只生成通用固件包。用 `make_img --via PROVIDER` 同时生成提供者的专用包。

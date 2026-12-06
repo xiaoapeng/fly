@@ -1,0 +1,55 @@
+# 安装、切换与升级 SDK
+
+应用仓库通过 `fly.lock` 记录 SDK 的 Git 地址和完整提交哈希。SDK 远端分支继续更新时，应用仍使用锁定的提交。
+
+## 安装锁定的 SDK
+
+克隆应用后，装好 Git 和 Python 3.8 或更新版本，在应用根目录运行下面的命令。构建前还需准备 CMake 和目标工具链。 [构建环境](application-workflow.md#准备环境)
+
+```sh
+./build.sh setup
+./build.sh build Debug
+```
+
+Windows 运行 `build.bat setup` 和 `build.bat build Debug`。`setup` 将锁定的 SDK 安装在应用的 `fly/` 目录下，版本库忽略该目录。安装完成后也可从应用根目录直接运行 CMake。 [直接运行 CMake](application-workflow.md#直接运行-cmake)
+
+## 使用本地 SDK
+
+应用的构建脚本和 CMake 共用 SDK 解析器，依次查找 `FLY_ROOT`、应用根目录的 `fly/` 目录或链接、`.fly-root` 路径文件。直接运行 CMake 时，显式传入的 `-DFLY_SDK_DIR=/path/to/fly` 优先。CMake 分开记录显式路径设置和实际解析出的 SDK 路径。
+
+有提交锁定时，SDK 的 `HEAD` 必须和 `fly.lock` 一致。版本检查是只读的。手动选择的工作树可以包含本地改动，锁定值仍取该工作树的 `HEAD`。没有 `fly.lock` 或 `commit` 为 `null` 的应用也可使用本地 SDK。用 `setup` 从远端安装需要 Git 地址和完整提交哈希。
+
+遇到版本不匹配时，可以切换到与锁文件一致的本地工作树，或清除 `FLY_ROOT` 和 `.fly-root` 等本地路径设置，移开手动放置的 `fly/` 后重新运行 `setup`。如果直接配置 CMake 时使用过 `FLY_SDK_DIR`，也应更新或清除缓存中的这一项。
+
+## 升级 SDK
+
+1. 用当前 SDK 将需要保留的构建配置存入 `defconfig`，保存应用改动。
+2. 合并新版 SDK 所需的板级变更。早期生成的 GD32F103RC 或 STM32 工程见下文。 [迁移早期板卡工程](#迁移早期板卡工程)
+3. 更新 `fly.lock` 中的锁定提交。若 `fly/` 由 `setup` 管理，重新运行 `./build.sh setup` 或 `build.bat setup`。如果锁文件中的 Git 地址变了，先移开原有的 `fly/`。使用本地 SDK 的应用则切换到锁定的提交。
+4. 重新构建应用，并在需要发布固件时重新打包。 [构建](application-workflow.md#配置并构建) · [打包](application-workflow.md#打包固件)
+
+旧版工具可能在 CMake 缓存或 VS Code 配置中自动写入 `FLY_SDK_DIR`。迁移后，清除这类自动生成的设置再配置。显式使用 `-DFLY_SDK_DIR=/path/to/fly` 的应用可用该参数继续指定所需 SDK。
+
+### 迁移早期板卡工程
+
+用目标 SDK 在临时目录生成同板卡、同 APP 模板和同工具组合的新工程。对照生成结果合并原应用的 `board/` 和 `tool/packs/board/<板卡 ID>/pack.json`，保留原有 `app/`、板级引脚和时钟设置、链接布局以及自定义配置。
+
+| 板卡 | 核对项 |
+| --- | --- |
+| `gd32f103rc` | `board/board.cmake` 链接 `arch-gd32f10x-hd`，该目标提供器件宏 `GD32F10X_HD`。 |
+| `stm32f030x8` 等 STM32 板卡 | 同步 `board/board.cmake` 和共享的 `board/stm32-board.cmake`。新版芯片目标提供器件头和系统初始化源码。 |
+| `stm32h750vb` | 同步 STM32 的 CMake 变更，并在 `tool/packs/board/stm32h750vb/pack.json` 的 `board` 对象中加入 `"arch_profile": "cm7"`。 |
+
+若新版板卡清单声明了 `support/cortex-m-timebase`，还需同步 `tool/packs/support/cortex-m-timebase/pack.json`、`board/timebase.cmake`、`board/board_time.c` 和 `board/include/board_time.h`。
+
+合并后更新 `fly.lock`，安装或切换到锁定的 SDK，然后在应用根目录清理旧构建并重新加载配置。需要发布固件时，再运行 `./build.sh make_img`。
+
+```sh
+./build.sh distclean
+./build.sh loadconfig defconfig
+./build.sh build
+```
+
+## 分享应用
+
+把 `fly.lock` 随应用一起提交，并确保锁定的 SDK 提交可以从锁文件中的 Git 地址获取。加入了自定义 SDK 组件的应用应锁定包含该组件的提交。分享前，从干净的应用克隆中清除本地 SDK 覆盖，再验证 `setup`、构建和适用的打包目标。 [添加 SDK 组件](../contributing/add-sdk-package.md)

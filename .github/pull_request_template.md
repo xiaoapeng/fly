@@ -23,7 +23,7 @@
 
 - [ ] Kconfig 改动与 defconfig 同步（含 `saveconfig` 重新生成的文件）
 - [ ] 新增模板或板卡已加入生成与构建回归
-- [ ] 新增工程所需的宿主依赖和工具链已在 `docs/CI.md` 说明
+- [ ] 新增工程所需的宿主依赖和工具链已在 `tool/test/README.md` 说明
 
 ## 备注
 

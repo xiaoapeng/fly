@@ -1,6 +1,6 @@
 # package/scheduler/freertos — FreeRTOS-Kernel v1 integration
 
-This sub-package (living under `package/scheduler/freertos/`) fetches [FreeRTOS-Kernel](https://github.com/FreeRTOS/FreeRTOS-Kernel) into `dl/freertos-kernel-src/`, builds the curated `V11.1.0` tag by default, and exposes a 4-target split that links into the application via `fly_link_package_libraries()`. It is gated by `if(CONFIG_PACKAGE_SCHEDULER_FREERTOS)` in its own `CMakeLists.txt` and is only loaded by the scheduler choice at the Kconfig layer.
+When the scheduler choice selects FreeRTOS, this package fetches FreeRTOS-Kernel into the SDK's `dl/` cache and builds `V11.1.0` by default. Applications link the registered libraries through `fly_link_package_libraries()`. [FreeRTOS-Kernel](https://github.com/FreeRTOS/FreeRTOS-Kernel) · [RTOS selection](../../../docs/reference/rtos-choice.md)
 
 ## Package boundary
 
@@ -10,9 +10,11 @@ The package deliberately contains **no** knowledge of:
 - the eventhub-os scheduler or its `PACKAGE_SCHEDULER_EVENTHUB_OS` choice member
 - FreeRTOS-specific architecture capability symbols
 
-It depends only on the generic fact `ARCH_CPU_FAMILY_CORTEX_M`. Generic architecture facts (`ARCH_CORE`, `ARCH_TRUSTZONE_MODE`, `ARCH_HAS_HARD_FPU`, `ARCH_FLOAT_ABI`, `ARCH_NVIC_PRIO_BITS`, ...) flow from `arch/<arch>/Kconfig` through `auto-generate/autoconf.h`. Mutual exclusion with eventhub-os is enforced by the `PACKAGE_SCHEDULER` choice in `package/scheduler/Kconfig`, not by this package.
+The package uses generic Cortex-M architecture settings such as `ARCH_CORE`, `ARCH_TRUSTZONE_MODE`, `ARCH_HAS_HARD_FPU`, `ARCH_FLOAT_ABI` and `ARCH_NVIC_PRIO_BITS`. FLY exports these settings to C and CMake through `build/config/autoconf.h` and `build/config/.config.cmake`. The `PACKAGE_SCHEDULER` choice controls mutual exclusion with eventhub-os.
 
-## 4-target split
+<a name="4-target-split"></a>
+
+## Build targets
 
 | target | type | role |
 |---|---|---|
@@ -20,8 +22,9 @@ It depends only on the generic fact `ARCH_CPU_FAMILY_CORTEX_M`. Generic architec
 | `freertos-heap` | OBJECT | `portable/MemMang/<heap>.c` (heap_4 default) |
 | `freertos-kernel` | OBJECT | `tasks.c` `queue.c` `list.c` `event_groups.c` `stream_buffer.c` (+ `timers.c` if `PACKAGE_FREERTOS_USE_TIMERS=y`) |
 | `freertos-port` | OBJECT | GCC portable sources selected for the Cortex-M profile |
+| `freertos-assert` | OBJECT | Weak default implementation of `vAssertCalled()` |
 
-PUBLIC link chain: `freertos-port → freertos-kernel → freertos-heap → freertos-config`. The executable reaches `freertos-config` through this chain.
+The four object libraries are registered with FLY. Each links to `freertos-config` with `PUBLIC` visibility so the application inherits the include directories and definitions. [Build definitions](CMakeLists.txt)
 
 ## Why `freertos-config` is not registered
 
@@ -29,7 +32,7 @@ PUBLIC link chain: `freertos-port → freertos-kernel → freertos-heap → free
 
 ## Configuration bridge
 
-No standalone renderer script. `tool/python/build.py` already writes `auto-generate/autoconf.h` via `kconfiglib.write_autoconf()` during `menuconfig` / `saveconfig` / `loadconfig`; this package's CMakeLists additionally refreshes it inline at plain-`build` time.
+The SDK's Python build entry point writes `build/config/autoconf.h` when generating Kconfig output. Direct CMake configuration calls the same entry point through `cmake/fly-configure.cmake`. [Build script](../../../tool/python/build.py) · [CMake configuration](../../../cmake/fly-configure.cmake)
 
 `inc/FreeRTOSConfig.h` is the **single authoritative template**:
 
@@ -57,7 +60,7 @@ The template lives only in `package/scheduler/freertos/inc/`. Projects must not 
 
 ## Assertion policy
 
-`configASSERT` is armed in the packaged `FreeRTOSConfig.h` and routes to `vAssertCalled()`. The package provides a **weak** default implementation (`freertos_assert.c`) that parks with interrupts masked and no output — the package has no knowledge of any debug backend (Segger RTT, UART, ...). Projects that want the assert location printed should define their own **strong** `vAssertCalled(const char *pcFile, unsigned long ulLine)` and route it to whatever output they already use (the freertos-demo prints it over RTT).
+`configASSERT` in the packaged `FreeRTOSConfig.h` calls `vAssertCalled()`. The weak default implementation masks interrupts and loops indefinitely. Applications can define a strong `vAssertCalled(const char *pcFile, unsigned long ulLine)` to report the assertion through their existing log output. [Default handler](freertos_assert.c)
 
 ## Generic-fact → port mapping
 
@@ -82,4 +85,4 @@ Users do **not** select a port. Architecture Kconfig only declares generic hardw
 
 ## Version selection
 
-`PACKAGE_FREERTOS_VERSION` → `PACKAGE_FREERTOS_GIT_TAG` → `fly_fetch_git_project(GIT_TAG)`. Default tag is `V11.1.0`. Switch with `./build.sh package_update freertos-kernel` (forces re-fetch) or `./build.sh menuconfig` + rebuild (re-pulls the new tag). Re-verify the chosen tag exists with `git ls-remote --tags https://github.com/FreeRTOS/FreeRTOS-Kernel.git` before pinning.
+The `PACKAGE_FREERTOS_VERSION` choice supplies `PACKAGE_FREERTOS_GIT_TAG` to `fly_fetch_git_project()`. The available choice is `V11.1.0`. Use `./build.sh package_update freertos-kernel` from the application directory to refresh the configured Git reference. [Version choices](Kconfig)
