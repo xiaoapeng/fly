@@ -1,8 +1,10 @@
 """Contract and round-trip tests for the common firmware artifact."""
 
+from hashlib import sha256
 import json
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -14,6 +16,10 @@ import zlib
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 
 import firmware_payload as payload
+
+
+ARM_GCC = shutil.which("arm-none-eabi-gcc")
+ARM_OBJCOPY = shutil.which("arm-none-eabi-objcopy")
 
 
 class PayloadTests(unittest.TestCase):
@@ -56,6 +62,73 @@ class PayloadTests(unittest.TestCase):
             end = trailer["offset"] + trailer["size"]
             self.assertEqual(zlib.crc32(final[:position] + b"\xff" * 4 + final[position + 4:end]),
                              int(trailer["crc32"], 16))
+
+    def test_trailer_layout_at_eight_and_sixteen_byte_boundaries(self):
+        for raw_size, trailer_offset, final_size in (
+            (1, 8, 144), (7, 8, 144), (8, 8, 144), (9, 16, 160),
+            (15, 16, 160), (16, 16, 160), (17, 24, 160),
+        ):
+            with self.subTest(raw_size=raw_size):
+                raw = bytes(range(raw_size))
+                self.raw.write_bytes(raw)
+                spec = f"APP:1.2.3:0x1000:{final_size}:{self.raw}"
+                result = self.package(spec)
+                path = Path(result["manifest_path"])
+                part, = payload.load_artifact(path)["partitions"]
+                binary = payload.manifest_file(path, part["bin"]).read_bytes()
+                trailer = part["trailer"]
+                end = trailer_offset + 132
+                self.assertEqual(trailer["offset"], trailer_offset)
+                self.assertEqual(trailer["size"], 132)
+                self.assertEqual(len(binary), final_size)
+                self.assertEqual(binary[:trailer_offset], raw + b"\xff" * (trailer_offset - raw_size))
+                self.assertEqual(binary[end:], b"\xff" * (final_size - end))
+                magic_a, magic_b, offset, length, crc, version = struct.unpack_from("<6I", binary, trailer_offset)
+                self.assertEqual((magic_a, magic_b, offset, length, version),
+                                 (0xAA5555AA, 0x88777788, trailer_offset, 132, 0x030201))
+                crc_field = trailer_offset + 16
+                expected = zlib.crc32(binary[:crc_field] + b"\xff" * 4 + binary[crc_field + 4:end])
+                self.assertEqual(crc, expected)
+                self.assertEqual(trailer["crc32"], f"0x{crc:08x}")
+
+    def test_consumer_rechecks_trailer_when_manifest_matches_changed_bin(self):
+        created = self.package()
+        path = Path(created["manifest_path"])
+        manifest = payload.load_artifact(path)
+        part, = manifest["partitions"]
+        binary_path = payload.manifest_file(path, part["bin"])
+        original = binary_path.read_bytes()
+        offset = part["trailer"]["offset"]
+        end = offset + part["trailer"]["size"]
+        for position, diagnostic in (
+            (part["raw"]["size"], "trailer alignment or padding"),
+            (offset, "trailer header"),
+            (offset + 16, "trailer CRC"),
+            (end, "trailer alignment or padding"),
+        ):
+            with self.subTest(position=position):
+                updated = bytearray(original)
+                updated[position] ^= 1
+                binary_path.write_bytes(updated)
+                part["bin"]["sha256"] = sha256(updated).hexdigest()
+                manifest["artifact_id"] = payload._artifact_id(manifest)
+                path.write_text(json.dumps(manifest), encoding="utf-8")
+                with self.assertRaisesRegex(payload.ArtifactError, diagnostic):
+                    payload.load_artifact(path)
+
+    def test_firmware_name_uses_the_full_utf8_byte_field(self):
+        name = "飞" * 10 + "01"
+        result = self.package(firmware_name=name)
+        path = Path(result["manifest_path"])
+        manifest = payload.load_artifact(path)
+        part, = manifest["partitions"]
+        binary = payload.manifest_file(path, part["bin"]).read_bytes()
+        name_offset = part["trailer"]["offset"] + 24 + 12
+        self.assertEqual(binary[name_offset:name_offset + 32], name.encode("utf-8"))
+        self.assertEqual(manifest["firmware_name"], name)
+        with self.assertRaisesRegex(payload.ArtifactError, "firmware name must fit in 32 UTF-8 bytes"):
+            self.package(firmware_name="飞" * 11)
+        self.assertEqual(payload.find_artifact(self.project, "default", "Release"), path)
 
     def test_existing_artifact_survives_invalid_size_overlap_and_failed_publication(self):
         initial = self.package()
@@ -114,6 +187,26 @@ class PayloadTests(unittest.TestCase):
         with self.assertRaisesRegex(payload.ArtifactError, "exceeds board flash"):
             payload.load_artifact(other["manifest_path"], memories=regions)
 
+    def test_adjacent_partitions_fit_exactly_within_one_flash_region(self):
+        regions = [{"kind": "flash", "address": 0x1000, "size": 320}]
+        app = self.part(address="0x1000")
+        boot = self.part("BOOT", "0x10a0")
+        result = self.package(boot, app, memories=regions)
+        path = Path(result["manifest_path"])
+        manifest = payload.load_artifact(path, memories=regions)
+        bounds = [(int(part["address"], 16), part["capacity"]) for part in manifest["partitions"]]
+        self.assertCountEqual(bounds, [(0x1000, 160), (0x10A0, 160)])
+
+        for changed_app, changed_boot, diagnostic in (
+            (self.part(address="0xfff"), boot, "exceeds board flash"),
+            (app, self.part("BOOT", "0x10a1"), "exceeds board flash"),
+            (app, self.part("BOOT", "0x109f"), "overlap"),
+        ):
+            with self.subTest(app=changed_app, boot=changed_boot):
+                with self.assertRaisesRegex(payload.ArtifactError, diagnostic):
+                    self.package(changed_boot, changed_app, memories=regions)
+        self.assertEqual(payload.find_artifact(self.project, "default", "Release"), path)
+
     def test_ram_image_requires_explicit_loadable_region(self):
         ram = {"kind": "ram", "address": 0x1000, "size": 160}
         with self.assertRaisesRegex(payload.ArtifactError, "loadable RAM"):
@@ -151,10 +244,7 @@ class PayloadTests(unittest.TestCase):
         current = payload.find_artifact(self.project, "default", "Release")
         self.assertEqual(len(list(current.parent.parent.glob("*.zip"))), 1)
 
-    @unittest.skipUnless(all(shutil.which(tool) for tool in ("arm-none-eabi-gcc", "arm-none-eabi-objcopy")),
-                         "ARM GNU toolchain unavailable")
-    def test_real_elf_pairs_raw_image_on_both_ends_and_uses_flash_lma(self):
-        objcopy = shutil.which("arm-none-eabi-objcopy")
+    def build_arm_elf(self):
         source = self.project / "firmware.c"
         source.write_text("volatile unsigned initialized = 123;\n"
                           "void entry(void) {for (;;) { initialized++; }}\n", encoding="utf-8")
@@ -165,15 +255,20 @@ class PayloadTests(unittest.TestCase):
         elf = self.project / "firmware.elf"
         debug = self.project / "firmware.debug"
         commands = [
-            ["arm-none-eabi-gcc", "-mcpu=cortex-m3", "-mthumb", "-g", "-nostdlib", "-T", linker, source, "-o", elf],
-            [objcopy, "--only-keep-debug", elf, debug],
-            [objcopy, "--strip-debug", elf],
-            [objcopy, f"--add-gnu-debuglink={debug}", elf],
-            [objcopy, *payload.OBJCOPY_ARGS, elf, self.raw],
+            [ARM_GCC, "-mcpu=cortex-m3", "-mthumb", "-g", "-nostdlib", "-T", linker, source, "-o", elf],
+            [ARM_OBJCOPY, "--only-keep-debug", elf, debug],
+            [ARM_OBJCOPY, "--strip-debug", elf],
+            [ARM_OBJCOPY, f"--add-gnu-debuglink={debug}", elf],
+            [ARM_OBJCOPY, *payload.OBJCOPY_ARGS, elf, self.raw],
         ]
         for command in commands:
             subprocess.run(command, check=True, capture_output=True, text=True)
-        kwargs = {"symbols": {"APP": (elf, debug)}, "objcopy": objcopy}
+        return elf, debug
+
+    @unittest.skipUnless(ARM_GCC and ARM_OBJCOPY, "ARM GNU toolchain unavailable")
+    def test_real_elf_pairs_raw_image_on_both_ends_and_uses_flash_lma(self):
+        elf, debug = self.build_arm_elf()
+        kwargs = {"symbols": {"APP": (elf, debug)}, "objcopy": ARM_OBJCOPY}
         original = self.package(self.part(capacity=2048), **kwargs)
         with self.assertRaisesRegex(payload.ArtifactError, "load address 0x1000 differs from partition address 0x4000"):
             self.package(self.part(address="0x4000", capacity=2048), **kwargs)
@@ -194,6 +289,32 @@ class PayloadTests(unittest.TestCase):
             payload.load_artifact(path)
         self.assertEqual(mismatch.exception.code, "ARTIFACT_MISMATCH")
         self.assertIn("0x1000", str(mismatch.exception))
+
+    @unittest.skipUnless(ARM_GCC and ARM_OBJCOPY, "ARM GNU toolchain unavailable")
+    def test_elf_debuglink_rejects_replaced_symbols_even_with_updated_manifest_hash(self):
+        elf, debug = self.build_arm_elf()
+        kwargs = {"symbols": {"APP": (elf, debug)}, "objcopy": ARM_OBJCOPY}
+        spec = self.part(capacity=2048)
+        result = self.package(spec, **kwargs)
+        path = Path(result["manifest_path"])
+        manifest = payload.load_artifact(path)
+        part, = manifest["partitions"]
+
+        replaced = debug.read_bytes() + b"changed after linking"
+        debug.write_bytes(replaced)
+        with self.assertRaisesRegex(payload.ArtifactError, r"debug CRC.*\.gnu_debuglink") as producer:
+            self.package(spec, **kwargs)
+        self.assertEqual(producer.exception.code, "ARTIFACT_MISMATCH")
+        self.assertEqual(payload.find_artifact(self.project, "default", "Release"), path)
+
+        record = part["symbols"]["debug_file"]
+        payload.manifest_file(path, record).write_bytes(replaced)
+        record.update(size=len(replaced), sha256=sha256(replaced).hexdigest())
+        manifest["artifact_id"] = payload._artifact_id(manifest)
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+        with self.assertRaisesRegex(payload.ArtifactError, r"debug CRC.*\.gnu_debuglink") as consumer:
+            payload.load_artifact(path)
+        self.assertEqual(consumer.exception.code, "ARTIFACT_MISMATCH")
 
 
 if __name__ == "__main__":

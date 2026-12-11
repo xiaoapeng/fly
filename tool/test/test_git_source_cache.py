@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -47,11 +48,11 @@ class GitSourceCacheTests(unittest.TestCase):
         return self.cache.fetch("vendor", self.remote.as_uri(), ref or self.first,
                                 result_file=self.root / app / "source.json", **options)
 
-    def patch(self, path, replacement):
+    def patch(self, path, replacement, *, original="old"):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("diff --git a/chip/part.c b/chip/part.c\n"
                         "--- a/chip/part.c\n+++ b/chip/part.c\n"
-                        f"@@ -1 +1 @@\n-old\n+{replacement}\n", encoding="utf-8")
+                        f"@@ -1 +1 @@\n-{original}\n+{replacement}\n", encoding="utf-8")
 
     def test_parallel_apps_share_clean_commit_and_keep_patch_variants_isolated(self):
         downloads = []
@@ -93,6 +94,93 @@ class GitSourceCacheTests(unittest.TestCase):
             self.fetch("app one", patch_dirs=[patch_root])
         self.assertEqual(result_file.read_bytes(), before)
         self.assertEqual(sorted(self.cache.root.glob("vendor-*")), directories)
+
+    def test_retry_after_a_later_patch_fails_keeps_the_previous_source(self):
+        original = Path(self.fetch("app")["source_dir"])
+        result_file = self.root / "app/source.json"
+        before = result_file.read_bytes()
+        patch_root = self.root / "board patches"
+        first = patch_root / self.first / "10-platform.patch"
+        second = patch_root / self.first / "20-platform.patch"
+        self.patch(second, "complete", original="unexpected")
+        self.patch(first, "intermediate")
+        self.remote.rename(self.root / "disconnected")
+
+        with self.assertRaisesRegex(ValueError, "20-platform.patch does not apply to"):
+            self.fetch("app", patch_dirs=[patch_root])
+        self.assertEqual(result_file.read_bytes(), before)
+        self.assertEqual(list(self.cache.root.glob("vendor-*")), [original])
+        self.assertEqual(list(self.cache.root.glob(".checkout-*")), [])
+
+        self.patch(second, "complete", original="intermediate")
+        result = self.fetch("app", patch_dirs=[patch_root])
+        self.assertEqual((Path(result["source_dir"]) / "chip/part.c").read_text(), "complete\n")
+        self.assertEqual((original / "chip/part.c").read_text(), "old\n")
+        self.assertEqual(json.loads(result_file.read_text(encoding="utf-8")), result)
+
+    @unittest.skipUnless(shutil.which("cmake") and shutil.which("ninja"), "CMake and Ninja are required")
+    def test_cmake_reconfigures_when_sdk_and_application_patches_change(self):
+        fly = Path(__file__).resolve().parents[2]
+        sdk = self.root / "sdk fixture"
+        app = self.root / "application"
+        build = self.root / "build"
+        app.mkdir()
+        shutil.copytree(fly / "tool/python", sdk / "tool/python",
+                        ignore=shutil.ignore_patterns("__pycache__"))
+        sdk_patches = sdk / "board patches"
+        (app / "CMakeLists.txt").write_text(f'''cmake_minimum_required(VERSION 3.21)
+project(GitPatchProbe NONE)
+set(FLY_TOP_DIR "{sdk.as_posix()}")
+set(FLY_WORKSPACE_DIR "${{CMAKE_CURRENT_SOURCE_DIR}}")
+set(FLY_MIRROR_SOURCE_JSON_FILE "${{FLY_TOP_DIR}}/mirrors.json")
+set(Python3_EXECUTABLE "{Path(sys.executable).as_posix()}")
+include("{(fly / "cmake/fetch_git_project.cmake").as_posix()}")
+fly_fetch_git_project(vendor
+    GIT_REPOSITORY "{self.remote.as_uri()}"
+    GIT_TAG "{self.first}"
+    PATCH_DIR "{sdk_patches.as_posix()}"
+    SOURCE_DIR_VAR vendor_source)
+add_custom_target(observe ALL
+    COMMAND "${{CMAKE_COMMAND}}" -E copy_if_different
+        "${{vendor_source}}/chip/part.c" "${{CMAKE_CURRENT_BINARY_DIR}}/observed.c"
+    VERBATIM)
+''', encoding="utf-8")
+
+        def cmake(*args):
+            result = subprocess.run(["cmake", *map(str, args)], text=True, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stdout)
+
+        def observed(expected):
+            cmake("--build", build)
+            self.assertEqual((build / "observed.c").read_text(), expected + "\n")
+            result_file = build / "package_build/vendor/git-source.json"
+            return json.loads(result_file.read_text(encoding="utf-8"))
+
+        cmake("-S", app, "-B", build, "-G", "Ninja")
+        clean = observed("old")
+        self.remote.rename(self.root / "disconnected")
+
+        sdk_root_patch = sdk_patches / "20-base.patch"
+        sdk_commit_patch = sdk_patches / self.first / "10-platform.patch"
+        self.patch(sdk_commit_patch, "board", original="base")
+        self.patch(sdk_root_patch, "base")
+        board = observed("board")
+        self.assertNotEqual(board["source_dir"], clean["source_dir"])
+
+        app_patch = app / "patches/vendor" / self.first / "10-local.patch"
+        self.patch(app_patch, "application", original="board")
+        application = observed("application")
+        self.patch(app_patch, "application revised", original="board")
+        revised = observed("application revised")
+        self.assertNotEqual(revised["source_dir"], application["source_dir"])
+        self.assertEqual((Path(application["source_dir"]) / "chip/part.c").read_text(), "application\n")
+
+        app_patch.unlink()
+        self.assertEqual(observed("board"), board)
+        sdk_commit_patch.unlink()
+        sdk_root_patch.unlink()
+        self.assertEqual(observed("old"), clean)
 
     def test_branch_refresh_is_application_local_and_annotated_tag_pins_commit(self):
         initial = self.fetch("app one", "main")

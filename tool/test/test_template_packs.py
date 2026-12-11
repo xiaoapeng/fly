@@ -1,0 +1,241 @@
+"""Regression tests for template composition and project generation."""
+
+from argparse import Namespace
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
+import json
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+SDK = Path(__file__).resolve().parents[2]
+SCAFFOLD = SDK / "templates/scaffold"
+sys.path.insert(0, str(SDK / "tool/python"))
+
+from project_new import project_inputs, project_name_from_path, run
+from template_packs import discover, from_registry, load_project, read_pack
+
+
+class TemplateCompositionTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory(prefix="fly template packs ")
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name).resolve()
+        self.registry = {}
+        self.selection = ["board/fixture", "app/fixture"]
+        self.board = {
+            "target_kind": "host", "chip": None,
+            "core": {"id": "native", "architecture": "fixture"},
+            "arch": "fixture", "toolchain": "fixture", "clock_hz": None, "memories": [],
+        }
+        self.app = {"firmware_target": "fly_app", "config_defaults": [], "expected_log": []}
+        self.make_pack("board/fixture", board=self.board)
+        self.make_pack("app/fixture", app=self.app)
+
+    def make_pack(self, pack_id, destinations=(), **metadata):
+        kind, name = pack_id.split("/")
+        path = self.root / "packs" / pack_id / "pack.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        files = []
+        for index, destination in enumerate(destinations):
+            source = f"file-{index}.txt"
+            (path.parent / source).write_text(f"{pack_id} {destination}\n", encoding="utf-8")
+            files.append({"source": source, "destination": destination})
+        path.write_text(json.dumps({
+            "schema_version": 1, "id": pack_id, "kind": kind, "label": name, "files": files, **metadata,
+        }), encoding="utf-8")
+        self.registry[pack_id] = read_pack(path)
+
+    def test_shared_dependency_is_resolved_once_in_stable_order(self):
+        shared, feature, tool = "support/shared", "support/feature", "tool/fixture"
+        symbol = "CONFIG_FIXTURE_REQUIRED"
+        self.make_pack(shared, ["app/shared.c"], config_requires=[symbol])
+        self.make_pack(feature, dependencies=[shared], config_requires=[symbol])
+        self.make_pack("app/fixture", app=self.app, dependencies=[feature, shared])
+        self.make_pack(tool, dependencies=[shared])
+        selection = [*self.selection, tool]
+
+        original = from_registry(self.registry, selection, {})
+        reordered = from_registry(self.registry, selection[::-1], {})
+        order = [pack.id for pack in original.packs]
+
+        self.assertEqual(order, [pack.id for pack in reordered.packs])
+        self.assertEqual(order.count(shared), 1)
+        self.assertLess(order.index(shared), order.index(feature))
+        self.assertLess(order.index(feature), order.index("app/fixture"))
+        self.assertLess(order.index(shared), order.index(tool))
+        self.assertEqual(original.config_requirements, {symbol: (shared, feature)})
+        copies, defconfig = project_inputs(SCAFFOLD, original)
+        self.assertEqual(list(copies), ["app/shared.c"])
+        self.assertEqual(defconfig.splitlines(), [f"{symbol}=y"])
+        self.assertEqual(project_inputs(SCAFFOLD, reordered), (copies, defconfig))
+
+    def test_cmake_file_must_belong_to_a_direct_dependency(self):
+        shared, intermediate = "support/shared", "support/intermediate"
+        cmake = "app/shared.cmake"
+        self.make_pack(shared, [cmake])
+        self.make_pack(intermediate, dependencies=[shared])
+        self.make_pack("app/fixture", app=self.app, cmake=cmake, dependencies=[intermediate])
+
+        with self.assertRaisesRegex(ValueError, "must belong to this pack or an explicit dependency"):
+            from_registry(self.registry, self.selection, {})
+
+        self.make_pack("app/fixture", app=self.app, cmake=cmake, dependencies=[intermediate, shared])
+        composition = from_registry(self.registry, self.selection, {})
+        copies, _ = project_inputs(SCAFFOLD, composition)
+        self.assertEqual(copies[cmake].parent, self.registry[shared].path.parent)
+
+    def test_cmake_dependency_cannot_run_in_a_later_stage(self):
+        tool = "tool/fixture"
+        self.make_pack(tool, ["tool/fixture.cmake"], cmake="tool/fixture.cmake")
+        self.make_pack("app/fixture", ["app/fixture.cmake"],
+                       app=self.app, cmake="app/fixture.cmake", dependencies=[tool])
+
+        with self.assertRaisesRegex(ValueError, f"CMake entry of app/fixture depends on later stage {tool}"):
+            from_registry(self.registry, self.selection, {})
+
+    def test_conflicting_support_defaults_are_rejected(self):
+        first, second = "support/first", "support/second"
+        self.make_pack(first, config_defaults=["CONFIG_FIXTURE=y"])
+        self.make_pack(second, config_defaults=["CONFIG_FIXTURE=y"])
+        self.make_pack("app/fixture", app=self.app, dependencies=[first, second])
+        composition = from_registry(self.registry, self.selection, {})
+        _, defconfig = project_inputs(SCAFFOLD, composition)
+        self.assertEqual(defconfig.splitlines(), ["CONFIG_FIXTURE=y"])
+
+        self.make_pack(second, config_defaults=["# CONFIG_FIXTURE is not set"])
+        composition = from_registry(self.registry, self.selection, {})
+        with self.assertRaisesRegex(ValueError, "Conflicting support defaults for CONFIG_FIXTURE"):
+            project_inputs(SCAFFOLD, composition)
+
+    def test_file_destination_collisions_leave_no_project(self):
+        collisions = (
+            ("app/shared.c", "app/Shared.c", "File destination conflict"),
+            ("app/Fixture-Assets", "app/fixture-assets/log.c", "Destination would overwrite"),
+            ("app/fixture-assets/log.c", "app/fixture-assets", "Destination would overwrite"),
+        )
+        for index, (first, second, diagnostic) in enumerate(collisions):
+            with self.subTest(first=first, second=second):
+                self.make_pack("app/fixture", [first], app=self.app)
+                self.make_pack("tool/fixture", [second])
+                output = self.root / f"projects-{index}" / "fixture"
+                args = Namespace(name="fixture", board="fixture", template="fixture", pack=["tool/fixture"],
+                                 no_tools=False, default=[], output=output)
+                errors = StringIO()
+                with redirect_stderr(errors):
+                    self.assertEqual(run(SDK, self.registry, args), 1)
+                self.assertIn(diagnostic, errors.getvalue())
+                self.assertIn(second, errors.getvalue())
+                self.assertFalse(output.parent.exists())
+
+    def test_max_length_project_name_is_preserved_with_long_output_directory(self):
+        name = "a" * 32
+        output = self.root / ("directory-" + "b" * 32)
+        args = Namespace(name=name, board="fixture", template="fixture", pack=None,
+                         no_tools=True, default=[], output=output)
+        errors = StringIO()
+        with redirect_stdout(StringIO()), redirect_stderr(errors):
+            self.assertEqual(run(SDK, self.registry, args), 0, errors.getvalue())
+        cmake = (output / "CMakeLists.txt").read_text(encoding="utf-8")
+        self.assertIn(f'project("{name}" LANGUAGES', cmake)
+        self.assertIn(f'set(FLY_FIRMWARE_NAME "{name}")', cmake)
+
+    def test_project_name_over_firmware_field_limit_leaves_no_project(self):
+        output = self.root / "projects" / "fixture"
+        args = Namespace(name="a" * 33, board="fixture", template="fixture", pack=None,
+                         no_tools=True, default=[], output=output)
+        errors = StringIO()
+        with redirect_stdout(StringIO()), redirect_stderr(errors):
+            self.assertEqual(run(SDK, self.registry, args), 1, errors.getvalue())
+        self.assertRegex(errors.getvalue(), r"\b32\b[^\n]*bytes")
+        self.assertFalse(output.parent.exists())
+
+    def test_menu_project_name_is_shortened_to_firmware_field_limit(self):
+        name = "a" * 32
+        self.assertEqual(project_name_from_path(self.root / (name + "b")), name)
+
+    def test_failed_copy_cleans_partial_project_and_a_retry_can_generate(self):
+        first, second = "app/shared.c", "app/mid/log.c"
+        self.make_pack("app/fixture", [first, second], app=self.app)
+        output = self.root / "fixture"
+        args = Namespace(name="fixture", board="fixture", template="fixture", pack=None,
+                         no_tools=True, default=[], output=output)
+        copy_file = shutil.copy2
+
+        def fail_second_copy(source, destination, **kwargs):
+            if destination == output / second:
+                self.assertTrue((output / first).is_file())
+                raise OSError("injected pack copy failure")
+            return copy_file(source, destination, **kwargs)
+
+        errors = StringIO()
+        with patch("project_new.shutil.copy2", side_effect=fail_second_copy), redirect_stderr(errors):
+            self.assertEqual(run(SDK, self.registry, args), 1)
+        self.assertIn("injected pack copy failure", errors.getvalue())
+        self.assertFalse(output.exists())
+
+        with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+            self.assertEqual(run(SDK, self.registry, args), 0)
+        self.assertEqual(load_project(output).app.id, "app/fixture")
+        self.assertTrue((output / second).is_file())
+
+        sentinel = output / "local-notes.txt"
+        sentinel.write_text("local changes\n", encoding="utf-8")
+        errors = StringIO()
+        with redirect_stderr(errors):
+            self.assertEqual(run(SDK, self.registry, args), 1)
+        self.assertIn("a path already exists", errors.getvalue())
+        self.assertEqual(sentinel.read_text(encoding="utf-8"), "local changes\n")
+
+
+class NanosigTemplateInstallationTests(unittest.TestCase):
+    def test_shared_support_files_and_requirements_survive_generation(self):
+        registry = discover(SDK / "templates")
+        shared = registry["support/nanosig-app"]
+        installed_files = ("app/biz/heartbeat.c", "app/mid/nanosig_log.c")
+        board = "frdm-mcxn947-core0"
+
+        with tempfile.TemporaryDirectory(prefix="fly nanosig templates ") as directory:
+            for template, scheduler in (
+                ("baremetal", "CONFIG_PACKAGE_SCHEDULER_NONE"),
+                ("baremetal-nanosig", "CONFIG_PACKAGE_SCHEDULER_NONE"),
+                ("freertos-nanosig", "CONFIG_PACKAGE_SCHEDULER_FREERTOS"),
+            ):
+                with self.subTest(template=template):
+                    output = Path(directory) / template
+                    args = Namespace(name=template, board=board, template=template, pack=None,
+                                     no_tools=True, default=[], output=output)
+                    diagnostics = StringIO()
+                    with redirect_stdout(StringIO()), redirect_stderr(diagnostics):
+                        status = run(SDK, registry, args)
+                    self.assertEqual(status, 0, diagnostics.getvalue())
+
+                    installed = load_project(output)
+                    selection = json.loads((output / "fly.project.json").read_text(encoding="utf-8"))["packs"]
+                    self.assertEqual(selection, [f"board/{board}", f"app/{template}"])
+                    self.assertEqual(installed.config_requirements[scheduler], (f"app/{template}",))
+                    config = (output / "defconfig").read_text(encoding="utf-8").splitlines()
+                    self.assertIn(f"{scheduler}=y", config)
+                    if template == "baremetal":
+                        self.assertNotIn(shared.id, {pack.id for pack in installed.packs})
+                        self.assertNotIn("CONFIG_PACKAGE_NANOSIG", installed.config_requirements)
+                        for destination in installed_files:
+                            self.assertFalse((output / destination).exists())
+                        continue
+
+                    self.assertEqual(installed.config_requirements["CONFIG_PACKAGE_NANOSIG"], (shared.id,))
+                    self.assertIn("CONFIG_PACKAGE_NANOSIG=y", config)
+                    sources = {item["destination"]: item["source"] for item in shared.data["files"]}
+                    for destination in installed_files:
+                        self.assertEqual((output / destination).read_bytes(),
+                                         (shared.path.parent / sources[destination]).read_bytes())
+                    (output / installed_files[-1]).unlink()
+                    with self.assertRaisesRegex(ValueError, "Installed file is missing: app/mid/nanosig_log.c"):
+                        load_project(output)
+
+
+if __name__ == "__main__":
+    unittest.main()

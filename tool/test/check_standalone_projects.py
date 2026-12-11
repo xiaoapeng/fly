@@ -45,9 +45,9 @@ def entrypoint(directory, name, *args):
     return [str(directory / f"{name}.sh"), *args]
 
 
-def run(command, cwd, env=None):
+def run(command, cwd, env=None, *, timeout=900):
     result = subprocess.run(command, cwd=cwd, stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, text=True, timeout=900, env=env)
+                            stderr=subprocess.STDOUT, text=True, timeout=timeout, env=env)
     if result.returncode:
         raise RuntimeError(f"{command} in {cwd} failed:\n{result.stdout[-6000:]}")
     return result.stdout
@@ -1118,7 +1118,8 @@ def check_board_build(sdk, workspace, board, template, build_type, *, startup_on
     if startup_only_licensed:
         use_archive_free_startup(project)
     run(entrypoint(project, "build", "build", build_type, "-j", "2"), project)
-    cache = check_build_outputs(sdk, project, host=board["target_kind"] == "host")
+    host = board["target_kind"] == "host"
+    cache = check_build_outputs(sdk, project, host=host)
     if board["id"] == "gd32f103rc" and template == "baremetal":
         check_gd32f10x_variants(project)
     if board["id"] == "gd32e535vet6" and template == "baremetal" and not startup_only_licensed:
@@ -1126,6 +1127,44 @@ def check_board_build(sdk, workspace, board, template, build_type, *, startup_on
     if board["id"] == "stm32h750vb":
         check_h750_build(project, build_type, cache)
     print(f"{name}: {build_type} compile and link PASS", flush=True)
+    if host:
+        executable = project / "build/cmake" / ("fly_app.exe" if os.name == "nt" else "fly_app")
+        output = run([str(executable)], project, timeout=15)
+        expected_log = template_manifest(sdk, template)["app"]["expected_log"]
+        lines = output.splitlines()
+        if any(message not in lines for message in expected_log):
+            raise RuntimeError(f"{name} did not emit its expected startup log {expected_log!r}:\n{output}")
+        print(f"{name}: native executable startup PASS", flush=True)
+
+
+def check_nanosig_rollback(sdk, project, build_type, options, original_artifact_id):
+    app_source = project / "app"
+    fixture = sdk / "tool/test/fixtures/nanosig_rollback.c"
+    shutil.copyfile(fixture, app_source / fixture.name)
+    with (app_source / "CMakeLists.txt").open("a", encoding="utf-8") as cmake:
+        cmake.write(f'\ntarget_sources("${{FLY_PACK_TARGET}}" PRIVATE {fixture.name})\n')
+
+    run(entrypoint(project, "build", "build", build_type, "-j", "2"), project)
+    run(entrypoint(project, "build", "make_img"), project)
+    _, manifest = current_package(project, build_type)
+    if manifest["artifact_id"] == original_artifact_id:
+        raise RuntimeError(f"{project.name} reused its firmware package after adding a failing module")
+
+    output = run(entrypoint(project, "build", "flash-run", "--via", "renode",
+                            "--duration-ms", "2200", *options), project)
+    failure = "nanosig application failed"
+    events = [line for line in output.splitlines() if line.startswith("lifecycle:") or line == failure]
+    expected = [
+        "lifecycle: driver init",
+        "lifecycle: middle init",
+        "lifecycle: business init failed",
+        "lifecycle: middle deinit",
+        "lifecycle: driver deinit",
+        failure,
+    ]
+    if events != expected or "heartbeat" in output or "cleanup failed" in output:
+        raise RuntimeError(f"{project.name} did not roll back initialized modules in order:\n{output}")
+    print(f"{project.name}: Renode module initialization failure and rollback PASS", flush=True)
 
 
 def check_renode_project(sdk, workspace, board, template, build_type, renode, *, startup_only_licensed=False):
@@ -1166,6 +1205,8 @@ def check_renode_project(sdk, workspace, board, template, build_type, renode, *,
                                           for time, next_time in zip(times, times[1:])):
             raise RuntimeError(f"{project.name} did not emit consecutive one-second heartbeats in {duration} ms:\n{rtt}")
     print(f"{project.name}: Renode boot and {boot_markers[1]} PASS", flush=True)
+    if board == FRDM_BOARD and template in FRDM_NANOSIG_SMOKES:
+        check_nanosig_rollback(sdk, project, build_type, options, manifest["artifact_id"])
 
 
 def check_renode_matrix(sdk, workspace, build_type, renode, *, startup_only_licensed=False):
