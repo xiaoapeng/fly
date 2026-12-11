@@ -35,7 +35,8 @@ def add_target_options(parser, registry):
 
 def add_parser(subparsers, registry):
     parser = subparsers.add_parser("new", help="Generate an independent FLY project.")
-    parser.add_argument("name", nargs="?", help="Project name. Omit all selections to open the project menu.")
+    parser.add_argument("name", nargs="?", help=f"Project name (up to {FC_FIRMWARE_NAME_MAX_SIZE} bytes). "
+                        "Omit all selections to open the project menu.")
     add_target_options(parser, registry)
     tools = parser.add_mutually_exclusive_group()
     tools.add_argument("--pack", action="append", choices=[p.id for p in registry.values() if p.kind == "tool"],
@@ -451,6 +452,9 @@ def run(sdk_dir, registry, args):
             name = args.name
             if not PROJECT_NAME.fullmatch(name) or WINDOWS_RESERVED.fullmatch(name):
                 raise ValueError("Use a portable project name with letters, digits, '-' or '_', starting with a letter or digit.")
+            if len(name.encode("utf-8")) > FC_FIRMWARE_NAME_MAX_SIZE:
+                raise ValueError(f"Project name must fit in {FC_FIRMWARE_NAME_MAX_SIZE} bytes because it is used "
+                                 "as the firmware name. Use a shorter name and set the directory with --output.")
             output = args.output if args.output is not None else sdk_dir.parent / "fly-project" / name
             destination = project_destination(output)
             board, app = f"board/{args.board}", f"app/{args.template}"

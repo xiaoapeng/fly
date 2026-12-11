@@ -1129,7 +1129,8 @@ def check_board_build(sdk, workspace, board, template, build_type, *, startup_on
 
 
 def check_renode_project(sdk, workspace, board, template, build_type, renode, *, startup_only_licensed=False):
-    name = board
+    # Exercise the factory trailer's entire 32-byte name field on one boot case.
+    name = f"{board}-name-boundary" if board == FRDM_BOARD and template == "baremetal" else board
     project = workspace / f"{board}-{template}"
     generate(sdk, project, name, board, template, "--pack", "tool/renode")
     if startup_only_licensed:
