@@ -15,7 +15,7 @@ cd fly
 
 首次打开生成菜单或配置、构建应用时，FLY 会在所选 SDK 目录的 `.venv` 中准备 `kconfiglib` 和 `requests`。指向同一个 SDK 目录的多个应用共用这份环境，应用执行 `distclean` 后仍可复用。各自安装 SDK 的应用使用各自的 `.venv`。
 
-设置 `FLY_AUTO_SETUP_PY=0` 可关闭自动安装。此时可以复用已有的 SDK 环境，也可以用已装齐依赖的 Python 启动。Windows 的生成菜单和 `menuconfig` 还需要在实际使用的环境中安装 `windows-curses`。
+SDK 环境创建或安装失败时，如果启动用的 Python 已装齐依赖，FLY 会提示并继续使用它。设置 `FLY_AUTO_SETUP_PY=0` 可跳过自动安装，直接使用已有的 SDK 环境或已装齐依赖的启动解释器。Windows 的生成菜单和 `menuconfig` 还需要在实际使用的环境中安装 `windows-curses`。
 
 Windows 安装 CMake 后，将其加入 `PATH` 并重新打开终端。Debian 和 Ubuntu 可运行 `sudo apt install cmake`，macOS 可运行 `brew install cmake`。安装后用 `cmake --version` 检查版本，并按平台准备 Ninja 或 Make。 [CMake 下载](https://cmake.org/download/)
 

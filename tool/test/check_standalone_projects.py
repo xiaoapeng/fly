@@ -103,10 +103,10 @@ def check_template_requirements(sdk, project, template):
     check_conflicting_import(project, app, fixed_scheduler, {incompatible_scheduler: "y", fixed_scheduler: None})
 
     kconf.load_config(str(project / "build/config/.config"))
-    member = kconf.syms[fixed_scheduler.removeprefix("CONFIG_")]
+    member = kconf.syms[fixed_scheduler[len("CONFIG_"):]]
     if member.choice.selection is not member or any(other.visibility for other in member.choice.syms if other is not member):
         raise RuntimeError(f"{project.name} exposed an incompatible scheduler in menuconfig")
-    nanosig = kconf.syms[NANOSIG.removeprefix("CONFIG_")]
+    nanosig = kconf.syms[NANOSIG[len("CONFIG_"):]]
     if template in FRDM_NANOSIG_SMOKES:
         if nanosig.str_value != "y" or 0 in nanosig.assignable:
             raise RuntimeError(f"{project.name} let menuconfig turn off its required nanosig library")
@@ -386,11 +386,27 @@ app_add_sdk_check(app_target)
     reused = app / "build/cmake"
     reconfigure = [*command, "-B", str(reused)]
     venv = local_sdk / ".venv"
-    run([sys.executable, "-I", "-m", "venv", "--without-pip", str(venv)], app)
     sdk_python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    run([*reconfigure, f"-DPython3_EXECUTABLE:FILEPATH={sdk_python.as_posix()}"], app, env_a)
-    cache = reused / "CMakeCache.txt"
+    use_sdk_python = [*reconfigure, f"-DPython3_EXECUTABLE:FILEPATH={sdk_python.as_posix()}"]
     build = ["cmake", "--build", str(reused), "--target", "app_target"]
+
+    # Configure with the old scaffold, then apply the documented upgrade to the
+    # same build directory after its cached SDK interpreter has disappeared.
+    app_sdk = app / "tool/cmake/app-sdk.cmake"
+    current_scaffold = app_sdk.read_bytes()
+    shutil.copyfile(sdk / "tool/test/fixtures/legacy_app_sdk.cmake", app_sdk)
+    run([sys.executable, "-I", "-m", "venv", "--without-pip", str(venv)], app)
+    run(use_sdk_python, app, env_a)
+    run(build, app, env_a)
+    shutil.rmtree(venv)
+    app_sdk.write_bytes(current_scaffold)
+    run(["cmake", "-S", str(app), "-B", str(reused)], app, env_a)
+    run(build, app, env_a)
+    print("Upgraded CMake scaffold recovers an existing build after SDK venv removal: PASS", flush=True)
+
+    run([sys.executable, "-I", "-m", "venv", "--without-pip", str(venv)], app)
+    run(use_sdk_python, app, env_a)
+    cache = reused / "CMakeCache.txt"
     if f"Python3_EXECUTABLE:FILEPATH={sdk_python.as_posix()}" not in cache.read_text(encoding="utf-8"):
         raise RuntimeError("Native CMake did not cache the SDK interpreter")
     shutil.rmtree(venv)
@@ -554,7 +570,7 @@ def check_vscode(project):
     expected_database_arg = f"--compile-commands-dir={database_dir.resolve().as_posix()}"
     gcc = settings["cmake.configureSettings"]["CMAKE_C_COMPILER"]
     clangd_args = settings["clangd.arguments"]
-    drivers = next(arg.removeprefix("--query-driver=").split(",") for arg in clangd_args
+    drivers = next(arg[len("--query-driver="):].split(",") for arg in clangd_args
                    if arg.startswith("--query-driver="))
     if expected_database_arg not in clangd_args or gcc not in drivers:
         raise RuntimeError("clangd must use the application's database and CMake's cross-compiler")

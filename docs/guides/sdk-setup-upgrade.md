@@ -24,11 +24,17 @@ Windows 运行 `build.bat setup` 和 `build.bat build Debug`。`setup` 将锁定
 ## 升级 SDK
 
 1. 用当前 SDK 将需要保留的构建配置存入 `defconfig`，保存应用改动。
-2. 合并新版 SDK 所需的板级变更。早期生成的 GD32F103RC 或 STM32 工程见下文。 [迁移早期板卡工程](#迁移早期板卡工程)
+2. 合并新版 SDK 所需的板级和工程骨架变更。 [同步 CMake 工程骨架](#同步-cmake-工程骨架) · [迁移早期板卡工程](#迁移早期板卡工程)
 3. 更新 `fly.lock` 中的锁定提交。若 `fly/` 由 `setup` 管理，重新运行 `./build.sh setup` 或 `build.bat setup`。如果锁文件中的 Git 地址变了，先移开原有的 `fly/`。使用本地 SDK 的应用则切换到锁定的提交。
 4. 重新构建应用，并在需要发布固件时重新打包。 [构建](application-workflow.md#配置并构建) · [打包](application-workflow.md#打包固件)
 
 旧版工具可能在 CMake 缓存或 VS Code 配置中自动写入 `FLY_SDK_DIR`。迁移后，清除这类自动生成的设置再配置。显式使用 `-DFLY_SDK_DIR=/path/to/fly` 的应用可用该参数继续指定所需 SDK。
+
+### 同步 CMake 工程骨架
+
+从共享 `.venv` 恢复逻辑引入前的版本升级时，用目标 SDK 在临时目录生成同板卡、同 APP 模板和同工具组合的新工程。将新工程的 `tool/cmake/app-sdk.cmake` 同步到原应用，合并应用在该文件里的自定义改动。该文件随应用保存，更新 `fly.lock` 时需完成这一步。
+
+升级后在应用根目录运行 `cmake -S . -B build/cmake`，让已有构建目录使用新版 SDK 解析逻辑。即使 SDK 的 `.venv` 已移走，该步骤也会清除属于该 SDK 的失效解释器缓存，重新选择可用 Python。之后可继续运行 `cmake --build build/cmake`。
 
 ### 迁移早期板卡工程
 
