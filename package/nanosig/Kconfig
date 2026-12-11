@@ -1,8 +1,11 @@
 menu "nanosig"
 
+comment "nanosig is required by the selected template packages"
+    depends on "$(FLY_REQUIRED_CONFIG_PACKAGE_NANOSIG)" = "y"
+
 config PACKAGE_NANOSIG
-    bool "Enable nanosig signal/slot library"
-    default n
+    bool "Enable nanosig signal/slot library" if "$(FLY_REQUIRED_CONFIG_PACKAGE_NANOSIG)" != "y"
+    default y if "$(FLY_REQUIRED_CONFIG_PACKAGE_NANOSIG)" = "y"
     depends on PACKAGE_SCHEDULER_NONE || PACKAGE_SCHEDULER_FREERTOS
     help
         C11 signal/slot library (github.com/xiaoapeng/nanosig).

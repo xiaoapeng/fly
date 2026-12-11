@@ -359,6 +359,11 @@ def render_defconfig(composition, files):
             resolved[symbol] = line
         elif line.strip() and not line.startswith("#"):
             raise ValueError(f"Invalid board defconfig entry: {line}")
+    for symbol, owners in composition.config_requirements.items():
+        required = f"{symbol}=y"
+        require(resolved.get(symbol, required) == required, ", ".join(owners),
+                f"Required {required} conflicts with the default {resolved.get(symbol)}")
+        resolved[symbol] = required
     return "\n".join(resolved.values()) + "\n"
 
 

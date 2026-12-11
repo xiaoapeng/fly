@@ -8,6 +8,7 @@ import sys
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from action_protocol import ActionError, write_json
 from arch_registry import for_board, validate_choice
@@ -19,6 +20,7 @@ from template_packs import load_project
 ENV_PATH_CONFIG_JSON_FILE_PATH = '.PATH.env.json'
 GIT_MIRROR_SOURCE_JSON_FILE_PATH = '.git.mirror-source.json'
 GIT_MIRROR_SOURCE_JSON_FILE_PATH_INIT = 'resource/git.mirror-source.json'
+REQUIRED_CONFIG_ENV_PREFIX = 'FLY_REQUIRED_CONFIG_'
 
 
 @dataclass(frozen=True)
@@ -53,10 +55,23 @@ class BuildPaths:
     def kconfig(self):
         import kconfiglib
 
-        board = load_project(self.project).board
+        composition = load_project(self.project)
+        board = composition.board
         architecture = for_board(self.sdk / 'arch', board.id, board.data['board'])
         os.environ.update(architecture.kconfig_environment())
-        return kconfiglib.Kconfig(str(self.project / 'Kconfig')), architecture
+        requirements = composition.config_requirements
+        required_env = {REQUIRED_CONFIG_ENV_PREFIX + key.removeprefix('CONFIG_'): 'y'
+                        for key in requirements}
+        previous = {key: os.environ.pop(key) for key in tuple(os.environ)
+                    if key.startswith(REQUIRED_CONFIG_ENV_PREFIX)}
+        os.environ.update(required_env)
+        try:
+            kconf = kconfiglib.Kconfig(str(self.project / 'Kconfig'))
+        finally:
+            for key in required_env:
+                os.environ.pop(key, None)
+            os.environ.update(previous)
+        return kconf, architecture, requirements
 
 
 def get_cmake_cache_value(build_dir, key):
@@ -86,8 +101,26 @@ def write_generated_config(paths, kconf, architecture):
         config.write_text(content, encoding='utf-8')
 
 
-def _validate_project_config(kconf, architecture):
+def _validate_project_config(kconf, architecture, requirements):
+    from kconfiglib import BOOL, TRI_TO_STR
+
     validate_choice(kconf, architecture)
+    for key, owners in requirements.items():
+        requirement = f'Pack {", ".join(owners)} requires {key}=y'
+        symbol = kconf.syms.get(key.removeprefix('CONFIG_'))
+        if symbol is None or symbol.orig_type != BOOL:
+            raise ValueError(f'{requirement}, but {key} is not a defined boolean Kconfig symbol.')
+        if symbol.user_value not in (None, 2):
+            requested = TRI_TO_STR[symbol.user_value]
+            raise ValueError(f'{requirement}, but the configuration requests {key}={requested}.')
+        if symbol.choice is not None:
+            other = next((member for member in symbol.choice.syms
+                          if member is not symbol and member.user_value == 2), None)
+            if other is not None:
+                raise ValueError(f'{requirement}, but the configuration requests CONFIG_{other.name}=y.')
+        if symbol.str_value != 'y':
+            raise ValueError(f'{requirement}, but {key} resolves to {symbol.str_value} '
+                             f'for {architecture.id}/{architecture.profile}.')
     for symbol in kconf.unique_defined_syms:
         if symbol.choice is not None and symbol.choice.visibility and symbol.user_value == 2 and not symbol.visibility:
             raise ValueError(f'CONFIG_{symbol.name}=y is unavailable for the selected configuration '
@@ -95,9 +128,9 @@ def _validate_project_config(kconf, architecture):
 
 
 def run_loadconfig(paths, input_file):
-    kconf, architecture = paths.kconfig()
+    kconf, architecture, requirements = paths.kconfig()
     kconf.load_config(str(input_file))
-    _validate_project_config(kconf, architecture)
+    _validate_project_config(kconf, architecture, requirements)
     paths.config.parent.mkdir(parents=True, exist_ok=True)
     kconf.write_config(str(paths.config))
     write_generated_config(paths, kconf, architecture)
@@ -138,14 +171,29 @@ def run_menuconfig(paths):
         ) from error
 
     refresh_config(paths)
-    os.environ['KCONFIG_CONFIG'] = str(paths.config)
-    kconf, architecture = paths.kconfig()
-    menuconfig.menuconfig(kconf)
-    # Use the saved .config, including when the user exits without saving.
-    if paths.config.is_file():
-        kconf.load_config(str(paths.config))
-        _validate_project_config(kconf, architecture)
-        write_generated_config(paths, kconf, architecture)
+    kconf, _, _ = paths.kconfig()
+    # menuconfig writes directly to its input file. Validate the saved copy before
+    # replacing the active configuration and its generated outputs.
+    with TemporaryDirectory(prefix='menuconfig-', dir=paths.generated) as directory:
+        selected = Path(directory) / '.config'
+        original_config = paths.config.read_bytes()
+        selected.write_bytes(original_config)
+        previous = os.environ.get('KCONFIG_CONFIG')
+        os.environ['KCONFIG_CONFIG'] = str(selected)
+        try:
+            menuconfig.menuconfig(kconf)
+        finally:
+            if previous is None:
+                os.environ.pop('KCONFIG_CONFIG', None)
+            else:
+                os.environ['KCONFIG_CONFIG'] = previous
+            # The menu's Save dialog also accepts an explicit output path.
+            saved = paths.config.read_bytes() if paths.config.is_file() else None
+            if saved != original_config:
+                paths.config.write_bytes(original_config)
+                if saved is not None:
+                    selected.write_bytes(saved)
+        run_loadconfig(paths, selected)
 
 
 def run_saveconfig(paths, output_file):
@@ -153,9 +201,9 @@ def run_saveconfig(paths, output_file):
         raise ValueError('Use a path relative to the project for saveconfig.')
     if not paths.config.is_file():
         refresh_config(paths)
-    kconf, architecture = paths.kconfig()
+    kconf, architecture, requirements = paths.kconfig()
     kconf.load_config(str(paths.config))
-    _validate_project_config(kconf, architecture)
+    _validate_project_config(kconf, architecture, requirements)
     config_file = paths.project / output_file
     kconf.write_min_config(str(config_file))
     print(f'Defconfig saved to: {config_file}')

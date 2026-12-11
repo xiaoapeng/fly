@@ -25,12 +25,13 @@
     "board/log-hook",
     "board/freertos-clock"
   ],
+  "config_requires": [
+    "CONFIG_PACKAGE_SCHEDULER_FREERTOS"
+  ],
   "app": {
     "config_defaults": [
-      "CONFIG_PACKAGE_SCHEDULER_FREERTOS=y",
       "CONFIG_PACKAGE_FREERTOS_TOTAL_HEAP_SIZE=4352",
       "CONFIG_PACKAGE_FREERTOS_SYSTICK_CLOCK_HZ=@BOARD_CLOCK_HZ@",
-      "CONFIG_PACKAGE_NANOSIG=y",
       "CONFIG_PACKAGE_NANOSIG_FREERTOS_BROKER_STACK_BYTES=1024"
     ],
     "firmware_target": "fly_app",

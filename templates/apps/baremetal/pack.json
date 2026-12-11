@@ -20,10 +20,11 @@
   "provides": [
     "app/baremetal"
   ],
+  "config_requires": [
+    "CONFIG_PACKAGE_SCHEDULER_NONE"
+  ],
   "app": {
-    "config_defaults": [
-      "CONFIG_PACKAGE_SCHEDULER_NONE=y"
-    ],
+    "config_defaults": [],
     "firmware_target": "fly_app",
     "expected_log": [
       "boot ok"

@@ -49,6 +49,14 @@ class Composition:
     actions: dict[tuple[str, str], dict]
     defaults: dict[str, str]
 
+    @property
+    def config_requirements(self) -> dict[str, tuple[str, ...]]:
+        owners: dict[str, list[str]] = {}
+        for pack in self.packs:
+            for symbol in pack.data.get("config_requires", []):
+                owners.setdefault(symbol, []).append(pack.id)
+        return {symbol: tuple(pack_ids) for symbol, pack_ids in owners.items()}
+
 
 class MissingCapabilities(ValueError):
     def __init__(self, missing, diagnostics):
@@ -260,14 +268,15 @@ def read_pack(path):
     require(isinstance(kind, str) and kind in category, path, "Unknown pack kind")
     required, optional = category[kind]
     fields(data, path, "pack", ("schema_version", "id", "kind", "label", "files", *required),
-           ("cmake", "requires", "provides", "dependencies", "conflicts", "compatibility", "actions", *optional))
+           ("cmake", "requires", "provides", "dependencies", "conflicts", "compatibility", "actions",
+            "config_requires", *optional))
     version(data["schema_version"], path)
     require(matches(PACKAGE_ID, data["id"]) and data["id"].startswith(f"{kind}/"),
             path, "Pack ID namespace must match its kind")
     require(valid_relpath(data["id"]), path, "Pack ID must use a portable path")
     require(text(data["label"]), path, "Pack label must be nonempty")
     for key, pattern in (("requires", CAPABILITY), ("provides", CAPABILITY), ("dependencies", PACKAGE_ID),
-                         ("conflicts", PACKAGE_ID)):
+                         ("conflicts", PACKAGE_ID), ("config_requires", SYMBOL)):
         array(data.get(key, []), path, key, lambda value: matches(pattern, value), unique=True)
     for capability in data.get("provides", []):
         namespace = capability.split("/", 1)[0]

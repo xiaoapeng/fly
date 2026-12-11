@@ -23,6 +23,7 @@ from zlib import crc32
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 
 from arch_registry import discover as discover_architectures, resolve_board
+from build import BuildPaths, run_menuconfig
 from project_new import select_interactively, write_menu
 from template_packs import discover as discover_packs, from_registry
 
@@ -30,6 +31,9 @@ from template_packs import discover as discover_packs, from_registry
 FRDM_BOARD = "frdm-mcxn947-core0"
 FRDM_NANOSIG_SMOKES = ("baremetal-nanosig", "freertos-nanosig")
 FRDM_SMOKES = ("baremetal", *FRDM_NANOSIG_SMOKES)
+NANOSIG = "CONFIG_PACKAGE_NANOSIG"
+BAREMETAL = "CONFIG_PACKAGE_SCHEDULER_NONE"
+FREERTOS = "CONFIG_PACKAGE_SCHEDULER_FREERTOS"
 FACTORY_DATA_ENABLED = "CONFIG_FACTORY_DATA_SUPPORTED=y"
 FACTORY_DATA_DISABLED = "# CONFIG_FACTORY_DATA_SUPPORTED is not set"
 
@@ -47,6 +51,126 @@ def run(command, cwd, env=None):
     if result.returncode:
         raise RuntimeError(f"{command} in {cwd} failed:\n{result.stdout[-6000:]}")
     return result.stdout
+
+
+def configured_files(project):
+    directory = project / "build/config"
+    return {name: (directory / name).read_bytes() for name in (".config", ".config.cmake", "autoconf.h")}
+
+
+def change_config(config, requests):
+    lines = [line for line in config.splitlines()
+             if not any(line.startswith(f"{symbol}=") or line == f"# {symbol} is not set"
+                        for symbol in requests)]
+    for symbol, value in requests.items():
+        if value is not None:
+            lines.append(f"# {symbol} is not set" if value == "n" else f"{symbol}={value}")
+    return "\n".join(lines) + "\n"
+
+
+def expect_config_rejection(project, command, owner, required, requested):
+    result = subprocess.run(command, cwd=project, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            text=True, timeout=30)
+    if not result.returncode or any(detail not in result.stdout for detail in (owner, required, requested)):
+        raise RuntimeError(f"{project.name} did not reject the configuration {requested} in {command}:\n"
+                           f"{result.stdout}")
+
+
+def check_conflicting_import(project, owner, symbol, requests):
+    previous = configured_files(project)
+    candidate = project / "build/conflicting.config"
+    candidate.write_text(change_config(previous[".config"].decode(), requests), encoding="utf-8")
+    requested, value = next(iter(requests.items()))
+    expect_config_rejection(project, entrypoint(project, "build", "loadconfig", str(candidate)),
+                            owner, f"{symbol}=y", f"{requested}={value}")
+    if configured_files(project) != previous:
+        raise RuntimeError(f"{project.name} changed its active configuration after a rejected import")
+
+
+def check_template_requirements(sdk, project, template):
+    fixed_scheduler, incompatible_scheduler = ((FREERTOS, BAREMETAL) if template == "freertos-nanosig"
+                                               else (BAREMETAL, FREERTOS))
+    app = f"app/{template}"
+    expected = {fixed_scheduler: (app,)}
+    if template in FRDM_NANOSIG_SMOKES:
+        expected[NANOSIG] = ("support/nanosig-app",)
+    with patch.dict(os.environ, {"FLY_SDK_DIR": sdk.as_posix()}):
+        kconf, _, requirements = BuildPaths(sdk, project).kconfig()
+    for symbol, owners in expected.items():
+        if requirements.get(symbol) != owners:
+            raise RuntimeError(f"{project.name} did not record its required configuration {symbol}=y in {owners}")
+        check_conflicting_import(project, owners[0], symbol, {symbol: "n"})
+    check_conflicting_import(project, app, fixed_scheduler, {incompatible_scheduler: "y", fixed_scheduler: None})
+
+    kconf.load_config(str(project / "build/config/.config"))
+    member = kconf.syms[fixed_scheduler.removeprefix("CONFIG_")]
+    if member.choice.selection is not member or any(other.visibility for other in member.choice.syms if other is not member):
+        raise RuntimeError(f"{project.name} exposed an incompatible scheduler in menuconfig")
+    nanosig = kconf.syms[NANOSIG.removeprefix("CONFIG_")]
+    if template in FRDM_NANOSIG_SMOKES:
+        if nanosig.str_value != "y" or 0 in nanosig.assignable:
+            raise RuntimeError(f"{project.name} let menuconfig turn off its required nanosig library")
+        if not kconf.syms["PACKAGE_NANOSIG_LOG_LEVEL_SYS"].visibility:
+            raise RuntimeError(f"{project.name} hid the nanosig logging level in menuconfig")
+    elif 0 not in nanosig.assignable:
+        raise RuntimeError(f"{project.name} locked the optional nanosig library in menuconfig")
+    print(f"{project.name}: menu constraints, required configuration and import rollback PASS", flush=True)
+
+
+def check_fixture_menu_saves(sdk, project):
+    previous = configured_files(project)
+    symbol = "CONFIG_FIXTURE_REQUIRED"
+    candidate = change_config(previous[".config"].decode(), {symbol: "n"})
+    active = project / "build/config/.config"
+
+    def save_in_menu(contents, *, explicit=False):
+        def write_config(_):
+            destination = active if explicit else Path(os.environ["KCONFIG_CONFIG"])
+            destination.write_text(contents, encoding="utf-8")
+
+        menu = SimpleNamespace(menuconfig=write_config)
+        with patch.dict(os.environ, {"FLY_SDK_DIR": sdk.as_posix()}), patch.dict(sys.modules, {"menuconfig": menu}):
+            run_menuconfig(BuildPaths(sdk, project))
+
+    for explicit in (False, True):
+        try:
+            save_in_menu(candidate, explicit=explicit)
+        except ValueError as error:
+            if any(detail not in str(error) for detail in ("support/fixture-board-shared", f"{symbol}=y", f"{symbol}=n")):
+                raise RuntimeError(f"menuconfig rejected the save for an unexpected reason: {error}") from error
+        else:
+            raise RuntimeError(f"menuconfig accepted a saved configuration with {symbol}=n")
+        if configured_files(project) != previous:
+            raise RuntimeError("menuconfig changed its active configuration after a rejected save")
+
+    valid = change_config(previous[".config"].decode(), {"CONFIG_FIXTURE_NUMBER": "6200"})
+    save_in_menu(valid, explicit=True)
+    saved = configured_files(project)
+    expected = {".config": b"CONFIG_FIXTURE_NUMBER=6200", ".config.cmake": b"set(CONFIG_FIXTURE_NUMBER 6200)",
+                "autoconf.h": b"#define CONFIG_FIXTURE_NUMBER 6200"}
+    if any(entry not in saved[name].splitlines() for name, entry in expected.items()):
+        raise RuntimeError("menuconfig did not apply an explicit save to the active configuration")
+    run(entrypoint(project, "build", "loadconfig", "defconfig"), project)
+    if configured_files(project) != previous:
+        raise RuntimeError("The fixture did not recover its original configuration after the menu save")
+
+
+def check_native_config_rejection(project, build_type):
+    previous = configured_files(project)
+    active = project / "build/config/.config"
+    cmake_dir = project / "build/cmake"
+    invalid = change_config(previous[".config"].decode(), {NANOSIG: "n"})
+    active.write_text(invalid, encoding="utf-8")
+    try:
+        for command in (["cmake", "--build", str(cmake_dir)], ["cmake", "-S", str(project), "-B", str(cmake_dir)]):
+            expect_config_rejection(project, command, "support/nanosig-app", f"{NANOSIG}=y", f"{NANOSIG}=n")
+        current = configured_files(project)
+        if any(current[name] != previous[name] for name in (".config.cmake", "autoconf.h")):
+            raise RuntimeError(f"{project.name} generated build files from an invalid configuration")
+    finally:
+        active.write_bytes(previous[".config"])
+    run(entrypoint(project, "build", "build", build_type, "-j", "2"), project)
+    print(f"{project.name}: direct CMake configuration rejection and recovery PASS", flush=True)
 
 
 def commit(repo, message, *, allow_empty=False):
@@ -552,6 +676,8 @@ def check_frdm_project(sdk, workspace, template, build_type):
         settings_path.write_text(previous, encoding="utf-8")
     run(entrypoint(project, "build", "build", build_type, "-j", "2"), project)
     check_build_outputs(sdk, project)
+    if template == "baremetal-nanosig":
+        check_native_config_rejection(project, build_type)
     check_firmware_info_messages(project, enabled=True)
     for expected_log in template_manifest(sdk, template)["app"]["expected_log"]:
         binary = (project / "build/cmake/fly_app.bin").read_bytes()
@@ -612,6 +738,8 @@ def check_generated_config(sdk, workspace, board, template):
     for assignment in expected:
         if assignment not in config:
             raise RuntimeError(f"{name} is missing Kconfig line {assignment!r}")
+    if board["id"] == FRDM_BOARD and template in FRDM_SMOKES:
+        check_template_requirements(sdk, project, template)
     print(f"{name}: Kconfig PASS", flush=True)
 
 
@@ -648,8 +776,13 @@ def check_registered_template(sdk, workspace, *, build_type=None):
     (arch_dir / "CMakeLists.txt").write_text("add_library(fixture_arch INTERFACE)\n", encoding="utf-8")
     (arch_dir / "Kconfig").write_text("config ARCH_FIXTURE_CAPABILITY\n    bool\n    default y\n", encoding="utf-8")
     (fixture / "package").mkdir()
-    (fixture / "package/Kconfig").write_text("config FIXTURE_NUMBER\n    int \"Fixture number\"\n",
-                                            encoding="utf-8")
+    (fixture / "package/Kconfig").write_text('''config FIXTURE_NUMBER
+    int "Fixture number"
+
+config FIXTURE_REQUIRED
+    bool "Fixture feature" if "$(FLY_REQUIRED_CONFIG_FIXTURE_REQUIRED)" != "y"
+    default y if "$(FLY_REQUIRED_CONFIG_FIXTURE_REQUIRED)" = "y"
+''', encoding="utf-8")
     (fixture / "package/CMakeLists.txt").write_text('include("${FLY_TOP_DIR}/cmake/package.cmake")\n',
                                                    encoding="utf-8")
     def pack(kind, name, files, *, source_dir=None, **metadata):
@@ -674,7 +807,7 @@ def check_registered_template(sdk, workspace, *, build_type=None):
     support_path, support = pack("support", "fixture-board-shared", {
         "init.c": ("board/init.c", "/* shared init */\n"),
         "include/fixture.h": ("board/include/fixture.h", "/* shared header */\n"),
-    }, source_dir="boards/shared/custom/family")
+    }, source_dir="boards/shared/custom/family", config_requires=["CONFIG_FIXTURE_REQUIRED"])
     board_path, board = pack("board", "fixture-board", {
         "board.cmake": ("board/board.cmake",
                         ("set(FLY_BOARD_HOST TRUE)\n" if build_type else "") +
@@ -810,8 +943,8 @@ def check_registered_template(sdk, workspace, *, build_type=None):
     if (project / "board/init.c").read_text(encoding="utf-8") != "/* shared init */\n":
         raise RuntimeError("The board file dependency was not copied")
     config = (project / "defconfig").read_text(encoding="utf-8").splitlines()
-    if config != ["CONFIG_FIXTURE_NUMBER=6100"]:
-        raise RuntimeError("The generator did not render the pack's board binding")
+    if config != ["CONFIG_FIXTURE_NUMBER=6100", "CONFIG_FIXTURE_REQUIRED=y"]:
+        raise RuntimeError("The generator did not render the pack's board binding and required configuration")
     selected = json.loads((project / "fly.project.json").read_text(encoding="utf-8"))
     if selected["defaults"] != {"flash-run": "fixture-flash"} or flash_id not in selected["packs"]:
         raise RuntimeError("The arbitrary tool pack and default were not recorded")
@@ -828,8 +961,12 @@ def check_registered_template(sdk, workspace, *, build_type=None):
     config_path = project / "build/config/.config"
     config = config_path.read_text(encoding="utf-8")
     if not all(line in config for line in (
-            'CONFIG_ARCH="fixture-arch"', "CONFIG_ARCH_FIXTURE=y", "CONFIG_ARCH_FIXTURE_CAPABILITY=y")):
+            'CONFIG_ARCH="fixture-arch"', "CONFIG_ARCH_FIXTURE=y", "CONFIG_ARCH_FIXTURE_CAPABILITY=y",
+            "CONFIG_FIXTURE_REQUIRED=y")):
         raise RuntimeError(f"The discovered architecture was not activated:\n{config}")
+    check_conflicting_import(project, "support/fixture-board-shared", "CONFIG_FIXTURE_REQUIRED",
+                             {"CONFIG_FIXTURE_REQUIRED": "n"})
+    check_fixture_menu_saves(fixture, project)
     if build_type:
         run(entrypoint(project, "build", "build", build_type), project)
     moved_arch = fixture / "arch/relocated/fixture"
@@ -864,6 +1001,10 @@ def check_registered_template(sdk, workspace, *, build_type=None):
         raise RuntimeError(f"Incompatible architecture configuration was accepted:\n{result.stdout}")
     reject(board_path, {**board, "dependencies": ["support/absent"]}, "Unknown pack")
     board_path.write_text(json.dumps(board), encoding="utf-8")
+    reject(support_path, {**support, "config_requires": ["FIXTURE_REQUIRED"]},
+           "config_requires contains an invalid value")
+    reject(support_path, {**support, "config_defaults": ["# CONFIG_FIXTURE_REQUIRED is not set"]},
+           "conflicts with the default")
     reject(support_path, {**support, "dependencies": ["board/fixture-board"]}, "Dependency cycle")
     reject(support_path, {**support, "files": [{"source": "../outside", "destination": "board/init.c"}]},
            "Invalid file source")
@@ -874,7 +1015,7 @@ def check_registered_template(sdk, workspace, *, build_type=None):
     duplicate_path.parent.mkdir()
     reject(duplicate_path, support, "Duplicate pack ID")
     reject(duplicate_path, {**support, "id": "support/con"}, "Pack ID must use a portable path")
-    print("Arbitrary pack registration, shared files, board binding and invalid combinations: PASS", flush=True)
+    print("Arbitrary pack registration, shared files, board binding and configuration requirements: PASS", flush=True)
 
 
 def check_gd32f10x_variants(project):

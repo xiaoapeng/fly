@@ -4,6 +4,9 @@
   "kind": "support",
   "label": "Shared nanosig application runtime",
   "cmake": "app/size.cmake",
+  "config_requires": [
+    "CONFIG_PACKAGE_NANOSIG"
+  ],
   "files": [
     {
       "source": "app/size.cmake",

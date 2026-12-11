@@ -47,7 +47,11 @@ set(Python3_EXECUTABLE "${fly_python}")
 
 include("${FLY_CONFIG_DIR}/.config.cmake")
 set(FLY_SELECTED_ARCH_DIR "${FLY_TOP_DIR}/arch/${FLY_ARCH_RELATIVE_DIR}")
+file(GLOB_RECURSE fly_project_pack_manifests LIST_DIRECTORIES false
+    "${FLY_WORKSPACE_DIR}/tool/packs/pack.json")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${FLY_WORKSPACE_DIR}/Kconfig" "${FLY_WORKSPACE_DIR}/defconfig"
+    "${FLY_CONFIG_DIR}/.config" ${fly_project_pack_manifests}
     "${FLY_TOP_DIR}/arch/Kconfig" "${FLY_SELECTED_ARCH_DIR}/arch.json")
 if(EXISTS "${FLY_SELECTED_ARCH_DIR}/Kconfig")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${FLY_SELECTED_ARCH_DIR}/Kconfig")

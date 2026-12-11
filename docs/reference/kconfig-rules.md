@@ -22,7 +22,7 @@ the choice symbol X is selected by the following symbols, but select/imply has n
 - 检测：`./build.sh loadconfig ...` / `menuconfig` 输出**不得**出现 `no effect on choice symbols`
 - 设计原因：choice 的不变量是「恰好一个成员为 y」；若 `select` 有效，两个项目符号同时被选中就会把两个成员拉成 y
 
-## R2 跨模块表达选择：请求位 + 条件 default
+## R2 跨模块表达默认选择：请求位 + 条件 default
 
 包定义**无 prompt 的内部 bool**（请求位），需要它的模块 `select` 这个 bool，choice 再用条件 `default` 把请求转成支路：
 
@@ -63,13 +63,14 @@ config APP_USE_FREERTOS
 - **无条件回退（如 `default PACKAGE_SCHEDULER_NONE`）必须放最后一行**，否则上面的条件 default 永远不生效
 - 目标成员必须 visible（其 `depends on` 满足）才可能被选中；不可见时自动落到下一个 default
 
-## R5 优先级：defconfig pin > 条件 default
+## R5 区分初始配置和必需配置
 
-成员取值的第一来源是 `user_selection`（`.config` / `menuconfig` 里的赋值），条件 default 只在其后。
+- 可调整的组件和调度器使用 `config_defaults` 提供初始值。未锁定的调度器优先采用 `.config` 或 `menuconfig` 的显式选择，再采用请求位提供的条件默认值。
+- 模板源码依赖的组件或调度器由所属包使用清单中的 `config_requires` 声明。配置入口在解析 Kconfig 时为每个必需符号提供 `FLY_REQUIRED_CONFIG_<符号名>`，符号名省略 `CONFIG_` 前缀。
+- 普通布尔项可以在必需时隐藏开关并默认启用，同时保留 `depends on`。调度器保留 choice 的菜单入口，通过成员依赖隐藏其他选项。隐藏整个 choice 会使所有成员不可选。
+- 对必需项，配置入口同时校验显式请求和 Kconfig 的解析结果。不兼容的输入应在配置阶段被拒绝，并指出声明约束的包。
 
-- 生成的应用可在自己的 defconfig 明确指定运行方式。应用 Kconfig 有请求位时，对应的 default 会为未显式选择的配置提供默认值。
-- `./build.sh saveconfig` 会把解析后的 `CONFIG_PACKAGE_SCHEDULER_*=y` 写回 defconfig，这是冗余但无害的
-- 矛盾 pin **不会**报错：dual-pin 被归一为声明靠后的成员；「工程要求 A、defconfig 显式 pin B」会在下游 CMake 阶段炸（例如 freertos-demo + eventhub pin 找不到 freertos target）。不要写矛盾 pin
+目前 [nanosig 开关](../../package/nanosig/Kconfig)和[调度器选择](../../package/scheduler/Kconfig)已接入这些菜单约束。新增必需组件时，在组件的 Kconfig 中使用对应的输入实现菜单约束。
 
 ## R6 新增应用配置
 
