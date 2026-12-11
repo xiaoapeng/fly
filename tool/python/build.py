@@ -60,7 +60,7 @@ class BuildPaths:
         architecture = for_board(self.sdk / 'arch', board.id, board.data['board'])
         os.environ.update(architecture.kconfig_environment())
         requirements = composition.config_requirements
-        required_env = {REQUIRED_CONFIG_ENV_PREFIX + key.removeprefix('CONFIG_'): 'y'
+        required_env = {REQUIRED_CONFIG_ENV_PREFIX + key[len('CONFIG_'):]: 'y'
                         for key in requirements}
         previous = {key: os.environ.pop(key) for key in tuple(os.environ)
                     if key.startswith(REQUIRED_CONFIG_ENV_PREFIX)}
@@ -107,7 +107,7 @@ def _validate_project_config(kconf, architecture, requirements):
     validate_choice(kconf, architecture)
     for key, owners in requirements.items():
         requirement = f'Pack {", ".join(owners)} requires {key}=y'
-        symbol = kconf.syms.get(key.removeprefix('CONFIG_'))
+        symbol = kconf.syms.get(key[len('CONFIG_'):])
         if symbol is None or symbol.orig_type != BOOL:
             raise ValueError(f'{requirement}, but {key} is not a defined boolean Kconfig symbol.')
         if symbol.user_value not in (None, 2):

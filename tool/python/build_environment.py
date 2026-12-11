@@ -49,24 +49,31 @@ def prepare_python(sdk_dir, *, output=None):
             f'Enable automatic setup or install them with "{sys.executable}" -m pip install {packages}.'
         )
 
-    with file_lock(sdk_dir / ".cache/python-venv.lock"):
-        # Another application may have finished provisioning the environment while we waited.
-        if _check_python(python, dependencies=True):
-            return selected
-        if not python.is_file():
-            print(f"Creating Python virtual environment at {venv}", file=output, flush=True)
-            subprocess.run([sys.executable, "-I", "-m", "venv", str(venv)], stdout=output, check=True)
-        elif not _check_python(python):
-            raise ValueError(f"The SDK environment at {venv} needs Python 3.8 or later. Move it aside and rerun FLY.")
-        elif subprocess.run([str(python), "-I", "-m", "pip", "--version"], stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL).returncode != 0:
-            subprocess.run([str(python), "-I", "-m", "ensurepip", "--upgrade"], stdout=output, check=True)
+    try:
+        with file_lock(sdk_dir / ".cache/python-venv.lock"):
+            # Another application may have finished provisioning the environment while we waited.
+            if _check_python(python, dependencies=True):
+                return selected
+            if not python.is_file():
+                print(f"Creating Python virtual environment at {venv}", file=output, flush=True)
+                subprocess.run([sys.executable, "-I", "-m", "venv", str(venv)], stdout=output, check=True)
+            elif not _check_python(python):
+                raise ValueError(f"The SDK environment at {venv} needs Python 3.8 or later. Move it aside and rerun FLY.")
+            elif subprocess.run([str(python), "-I", "-m", "pip", "--version"], stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL).returncode != 0:
+                subprocess.run([str(python), "-I", "-m", "ensurepip", "--upgrade"], stdout=output, check=True)
 
-        print(f"Installing Python dependencies in {venv}", file=output, flush=True)
-        subprocess.run(
-            [str(python), "-I", "-m", "pip", "install", "--disable-pip-version-check", *DEPENDENCIES],
-            stdout=output, check=True,
-        )
-        if not _check_python(python, dependencies=True):
-            raise ValueError(f"Could not load FLY Python dependencies from {venv}.")
+            print(f"Installing Python dependencies in {venv}", file=output, flush=True)
+            subprocess.run(
+                [str(python), "-I", "-m", "pip", "install", "--disable-pip-version-check", *DEPENDENCIES],
+                stdout=output, check=True,
+            )
+            if not _check_python(python, dependencies=True):
+                raise ValueError(f"Could not load FLY Python dependencies from {venv}.")
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        if selected is None or not _check_python(Path(sys.executable), dependencies=True, isolated=False):
+            raise
+        print(f"Could not prepare the SDK Python environment. Using {sys.executable}.\n{error}",
+              file=sys.stderr, flush=True)
+        return None
     return python

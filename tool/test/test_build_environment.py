@@ -4,7 +4,7 @@ import sys
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack
+from contextlib import ExitStack, redirect_stderr
 from io import StringIO
 from pathlib import Path
 from threading import Barrier
@@ -25,9 +25,12 @@ class SharedPythonEnvironmentTests(unittest.TestCase):
         self.python = self.venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         self.current_ready = False
         self.sdk_supported = True
+        self.has_pip = True
         self.installed = False
         self.install_failure = False
+        self.install_missing_modules = False
         self.creations = []
+        self.pip_repairs = []
         self.installations = []
         self.status = StringIO()
         patches = ExitStack()
@@ -45,12 +48,17 @@ class SharedPythonEnvironmentTests(unittest.TestCase):
         if command[1:3] == ["-m", "venv"]:
             self.creations.append(Path(command[-1]))
             self.make_interpreter()
+        elif command[1:4] == ["-m", "pip", "--version"]:
+            code = int(not self.has_pip)
+        elif command[1:4] == ["-m", "ensurepip", "--upgrade"]:
+            self.pip_repairs.append(Path(command[0]))
+            self.has_pip = True
         elif command[1:4] == ["-m", "pip", "install"]:
             self.installations.append((Path(command[0]), tuple(command[-2:])))
             # Let other callers see the interpreter while its packages are still missing.
             sleep(0.04)
             code = int(self.install_failure)
-            self.installed = not code
+            self.installed = self.has_pip and not (code or self.install_missing_modules)
         elif "-c" in command:
             interpreter = Path(command[0])
             self.assertIn(interpreter, (self.python, Path(sys.executable)))
@@ -114,6 +122,35 @@ class SharedPythonEnvironmentTests(unittest.TestCase):
         self.install_failure = False
         self.assertEqual(self.prepare(), self.python)
         self.assertEqual(self.creations, [self.venv])
+        self.assertEqual(self.installations, [(self.python, ("kconfiglib", "requests"))] * 2)
+
+    def test_install_failure_can_use_prepared_bootstrap(self):
+        self.current_ready = True
+        self.install_failure = True
+        diagnostics = StringIO()
+        with redirect_stderr(diagnostics):
+            self.assertIsNone(self.prepare())
+        self.assertIn(f"Using {sys.executable}", diagnostics.getvalue())
+        self.assertEqual(self.installations, [(self.python, ("kconfiglib", "requests"))])
+
+    def test_unwritable_sdk_can_use_prepared_bootstrap(self):
+        self.current_ready = True
+        with patch.object(build_environment, "file_lock", side_effect=PermissionError), redirect_stderr(StringIO()):
+            self.assertIsNone(self.prepare())
+        self.assertFalse(self.creations or self.installations)
+
+    def test_repairs_missing_pip_and_checks_imports_before_reusing_environment(self):
+        self.make_interpreter()
+        self.has_pip = False
+        self.install_missing_modules = True
+        with self.assertRaisesRegex(ValueError, "Could not load FLY Python dependencies"):
+            self.prepare()
+
+        self.install_missing_modules = False
+        self.assertEqual(self.prepare(), self.python)
+        self.assertEqual(self.prepare(), self.python)
+        self.assertFalse(self.creations)
+        self.assertEqual(self.pip_repairs, [self.python])
         self.assertEqual(self.installations, [(self.python, ("kconfiglib", "requests"))] * 2)
 
     def test_existing_sdk_interpreter_must_be_supported(self):
