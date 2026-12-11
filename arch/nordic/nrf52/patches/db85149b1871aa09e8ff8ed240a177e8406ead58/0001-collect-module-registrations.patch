@@ -1,0 +1,13 @@
+diff --git a/mdk/nrf_common.ld b/mdk/nrf_common.ld
+--- a/mdk/nrf_common.ld
++++ b/mdk/nrf_common.ld
+@@ -187,6 +187,9 @@
+         *(.gnu_exidx* .gnu.linkonce.exidx.*)
+         . = ALIGN(4);
+         __exidx_end = .;
++        PROVIDE_HIDDEN (__start_ns_init_fini_array = ALIGN(., 4));
++        KEEP (*(SORT(.ns_init_fini_array.*)));
++        PROVIDE_HIDDEN (__end_ns_init_fini_array = ALIGN(., 4));
+     } > FLASH
+     __text_size = SIZEOF(.text);
+     __text_end = __text_start + __text_size;

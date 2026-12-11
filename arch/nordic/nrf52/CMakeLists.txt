@@ -4,6 +4,7 @@ include("${FLY_TOP_DIR}/cmake/fetch_git_project.cmake")
 fly_fetch_git_project(nordic-nrfx
     GIT_REPOSITORY https://github.com/nordicsemi/nrfx.git
     GIT_TAG v3.12.0
+    PATCH_DIR "${CMAKE_CURRENT_LIST_DIR}/patches"
     SOURCE_DIR_VAR nrfx
 )
 # CMSIS 5.9.0 provides the Apache-2.0 Arm Cortex-M4 core headers.

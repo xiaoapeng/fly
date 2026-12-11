@@ -33,6 +33,9 @@ SECTIONS
     {
         *(.text .text.*)
         *(.rodata .rodata.*)
+        PROVIDE_HIDDEN (__start_ns_init_fini_array = ALIGN(., 4));
+        KEEP (*(SORT(.ns_init_fini_array.*)));
+        PROVIDE_HIDDEN (__end_ns_init_fini_array = ALIGN(., 4));
         *(.glue_7 .glue_7t)
         KEEP(*(.init))
         KEEP(*(.fini))

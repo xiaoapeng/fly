@@ -121,6 +121,9 @@ SECTIONS
     *(.dtors)
 
     *(.rodata*)
+    PROVIDE_HIDDEN (__start_ns_init_fini_array = ALIGN(., 4));
+    KEEP (*(SORT(.ns_init_fini_array.*)));
+    PROVIDE_HIDDEN (__end_ns_init_fini_array = ALIGN(., 4));
 
     KEEP(*(.eh_frame*))
   } > CODE_SRAM

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "support/nanosig-app",
   "kind": "support",
-  "label": "Shared nanosig application runtime",
+  "label": "Shared nanosig application support",
   "cmake": "app/size.cmake",
   "config_requires": [
     "CONFIG_PACKAGE_NANOSIG"
@@ -17,16 +17,12 @@
       "destination": "app/biz/heartbeat.c"
     },
     {
-      "source": "app/include/biz/heartbeat.h",
-      "destination": "app/include/biz/heartbeat.h"
+      "source": "app/include/biz/.gitkeep",
+      "destination": "app/include/biz/.gitkeep"
     },
     {
-      "source": "app/include/runtime.h",
-      "destination": "app/include/runtime.h"
-    },
-    {
-      "source": "app/runtime.c",
-      "destination": "app/runtime.c"
+      "source": "app/mid/nanosig_log.c",
+      "destination": "app/mid/nanosig_log.c"
     }
   ]
 }
