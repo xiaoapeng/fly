@@ -126,21 +126,23 @@ J-Link 使用 `HC32F460xE` 和 SWD。Renode 的 `startup-smoke` 验证启动、C
 
 | 源文件 | 公开头文件 | 职责 |
 | --- | --- | --- |
-| `app/main.c` | | 嵌入式应用入口，按顺序调用各模块的生命周期函数 |
-| `app/runtime.c` | `app/include/runtime.h` | nanosig 运行时，仅在 nanosig 模板生成 |
-| `app/biz/heartbeat.c` | `app/include/biz/heartbeat.h` | nanosig 心跳业务 |
+| `app/main.c` | | 嵌入式应用入口，管理事件循环和模块生命周期 |
+| `app/biz/heartbeat.c` | | nanosig 心跳业务，通过导出宏注册 |
+| `app/mid/nanosig_log.c` | | 将 nanosig 原生日志转发给工程选定的日志实现 |
 | `app/mid/firmware_info.c` | `app/include/mid/firmware_info.h` | 读取并记录固件尾部信息，各模板共用 |
 
-单文件业务和中间件直接放到 `app/biz/` 或 `app/mid/`。模块需要多个源文件时，再建模块子目录，私有头文件跟实现放在一起。应用的公开头文件统一从 `app/include/` 搜索，例如 `#include "biz/heartbeat.h"` 和 `#include "mid/firmware_info.h"`。裸机模板用 `.gitkeep` 保留 `app/biz/` 和 `app/include/biz/`，便于直接添加业务。
+单文件业务和中间件直接放到 `app/biz/` 或 `app/mid/`。模块需要多个源文件时，再建模块子目录，私有头文件跟实现放在一起。应用的公开头文件统一从 `app/include/` 搜索，例如 `#include "mid/firmware_info.h"`。模板在业务目录或业务头文件目录为空时用 `.gitkeep` 保留目录，便于直接添加业务。
 
-## nanosig 应用运行时
+## nanosig 模块生命周期
 
-`app/main.c` 中的裸机入口或 FreeRTOS 应用任务直接调用 `app_runtime_init()`，然后把 `app_runtime_get_loop()` 返回的原生 `ns_loop_t *` 传给 `heartbeat_init()`。初始化成功后，`app_runtime_run()` 在裸机上轮询事件循环，在 FreeRTOS 应用任务中运行阻塞的事件循环。
+`app/main.c` 中的裸机入口或 FreeRTOS 应用任务调用 `ns_init()`、`ns_loop_create()` 和 `ns_loop_set_default()`，再用 `ns_module_init()` 启动注册的模块。裸机调用 `ns_loop_poll()` 派发事件，FreeRTOS 应用任务用 `ns_loop_run()` 运行阻塞循环。
 
 提供 `board/timebase` 的板卡实现 `fly_add_board_timebase(target)`，并通过 `board_time.h` 提供 `board_time_start()` 和 `board_time_us()`。当前 ARM 板卡复用同一份 SysTick 实现，根据清单中的 `clock_hz` 提供 1 ms 时基。FreeRTOS 模板由内核接管 SysTick。
 
 FreeRTOS 示例默认使用 4352 字节堆、256 字的应用任务栈、1024 字节的 nanosig broker 栈和 256 字节的事件环，适合模板的心跳业务。新增业务时，可以在 `menuconfig` 调整堆与 broker 栈，在应用中调整任务栈和事件环。32 KiB 及以下的 APP 分区在 Debug 和 Release 均采用 `-Os`，为应用和固件尾部留出空间。
 
-事件循环运行期间，`app/biz/heartbeat.c` 用 nanosig 周期定时器每秒调用一次 `ns_sysln("heartbeat")`。模板将 nanosig 的原生日志接到所选日志实现，默认日志等级为 System，可在 `menuconfig` 的 nanosig 菜单调整。
+事件循环运行期间，`app/biz/heartbeat.c` 用 nanosig 周期定时器每秒调用一次 `ns_sysln("heartbeat")`。模板通过 `app/mid/nanosig_log.c` 将 nanosig 的原生日志接到所选日志实现，默认日志等级为 System，可在 `menuconfig` 的 nanosig 菜单调整。
 
-循环退出时，入口先调用 `heartbeat_deinit()` 释放心跳定时器，再调用 `app_runtime_deinit()`。新增业务时，由各模块管理自己的定时器、信号连接等资源，入口按初始化的相反顺序释放模块。业务需要独立启停时，由模块提供 `start` 和 `stop`，入口在运行前后调用。
+心跳用 `ns_biz_module_export(heartbeat_init, heartbeat_deinit)` 注册，在初始化时通过 `ns_loop_get_default()` 获取 loop。新增模块时，由各模块管理自己的定时器、信号连接等资源。某个模块初始化失败时，`ns_module_init()` 会逆序清理已启动的模块，并返回原始错误。
+
+循环退出时，入口调用 `ns_module_deinit()` 逆序清理模块，再撤销默认 loop 登记、销毁 loop 并调用 `ns_shutdown()`。应用要主动退出时，裸机由入口停止轮询，FreeRTOS 可以调用 `ns_loop_quit()`。

@@ -1,12 +1,11 @@
-#include "biz/heartbeat.h"
-#include "board.h"
-#include "mid/firmware_info.h"
-#include "runtime.h"
-
 #include <FreeRTOS.h>
 #include <task.h>
 
-#include <nanosig/nanosig_status.h>
+#include <nanosig/nanosig.h>
+#include <nanosig/nanosig_module.h>
+
+#include "board.h"
+#include "mid/firmware_info.h"
 
 static _Noreturn void stop(const char *message)
 {
@@ -20,20 +19,35 @@ static _Noreturn void stop(const char *message)
 static void run_app(void *argument)
 {
     (void)argument;
-    if (app_runtime_init() != NS_OK) {
-        stop("nanosig runtime initialization failed\n");
-    }
-    if (heartbeat_init(app_runtime_get_loop()) != NS_OK) {
-        (void)app_runtime_deinit();
-        stop("heartbeat initialization failed\n");
+    ns_loop_t *loop = NULL;
+    int status = ns_init();
+    if (status != NS_OK) {
+        stop("nanosig init failed\n");
     }
 
-    const int run_status = app_runtime_run();
-    const int heartbeat_status = heartbeat_deinit();
-    const int runtime_status = app_runtime_deinit();
-    if (run_status != NS_OK || heartbeat_status != NS_OK || runtime_status != NS_OK) {
+    ns_loop_config_t config = NS_LOOP_CONFIG_DEFAULT();
+    config.queue_byte_capacity = NS_CAPACITY_256;
+    status = ns_loop_create(&loop, &config);
+    if (status != NS_OK) {
+        (void)ns_shutdown();
+        stop("loop create failed\n");
+    }
+
+    ns_loop_set_default(loop);
+    status = ns_module_init();
+    if (status == NS_OK) {
+        status = ns_loop_run(loop);
+        ns_module_deinit();
+    }
+
+    ns_loop_set_default(NULL);
+    if (ns_loop_destroy(loop) != NS_OK || ns_shutdown() != NS_OK) {
+        stop("nanosig cleanup failed\n");
+    }
+    if (status != NS_OK) {
         stop("nanosig application failed\n");
     }
+
     board_log("nanosig stopped\n");
     vTaskDelete(NULL);
 }
@@ -42,6 +56,7 @@ int main(void)
 {
     board_init();
     fly_log_firmware_info();
+
     const configSTACK_DEPTH_TYPE app_stack_words = 256u;
     if (xTaskCreate(run_app, "app", app_stack_words, NULL, tskIDLE_PRIORITY + 1u, NULL) != pdPASS) {
         stop("FreeRTOS task creation failed\n");

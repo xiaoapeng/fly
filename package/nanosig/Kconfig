@@ -16,7 +16,7 @@ config PACKAGE_NANOSIG
 
 config PACKAGE_NANOSIG_GIT_COMMIT
     string "nanosig pinned commit"
-    default "3110cf3e3d529097a531ee259eb84d7fa4ed98f8"
+    default "b42e495a16aba0d5ac33c4db85861925ef8e627e"
     depends on PACKAGE_NANOSIG
     help
         Full 40-hex commit SHA fetched from

@@ -48,6 +48,7 @@ configure_file(
 
 add_library(nanosig
     "${NANOSIG_SRC_DIR}/src/nanosig.c"
+    "${NANOSIG_SRC_DIR}/src/ns_default_loop.c"
     "${NANOSIG_SRC_DIR}/src/ns_timer.c"
     "${NANOSIG_SRC_DIR}/src/ns_debug.c"
     "${NANOSIG_SRC_DIR}/src/ns_formatio.c"
@@ -96,5 +97,10 @@ target_compile_definitions(nanosig PRIVATE
 set_property(TARGET nanosig PROPERTY FLY_EXCLUDED_PACKAGE_COMPILE_OPTIONS
     -Wconversion -Wsign-conversion)
 fly_register_package_library(nanosig)
+
+# Board linker scripts place the registry in the loaded code region.
+include("${NANOSIG_SRC_DIR}/cmake/ModuleRegistry.cmake")
+nanosig_add_modules(nanosig_modules nanosig PROVIDED_LINKER_SECTION)
+add_library(nanosig::modules ALIAS nanosig_modules)
 
 endif()

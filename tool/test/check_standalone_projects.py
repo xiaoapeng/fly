@@ -224,23 +224,24 @@ def check_frdm_layout(project, template):
         if not (app / relative_path).is_file():
             raise RuntimeError(f"{project.name} is missing app/{relative_path}")
     for relative_path in (
-        "app.c", "app_runtime.c", "app_demo.c", "firmware_info.c",
+        "app.c", "app_runtime.c", "app_demo.c", "firmware_info.c", "runtime.c",
         "include/app.h", "include/app_runtime.h", "include/app_demo.h", "include/firmware_info.h",
+        "include/runtime.h", "include/biz/heartbeat.h",
     ):
         if (app / relative_path).exists():
             raise RuntimeError(f"{project.name} unexpectedly contains app/{relative_path}")
 
-    needs_runtime = template in FRDM_NANOSIG_SMOKES
+    uses_nanosig = template in FRDM_NANOSIG_SMOKES
     for business_dir in (app / "biz", include / "biz"):
         relative_path = business_dir.relative_to(project).as_posix()
         if not business_dir.is_dir():
             raise RuntimeError(f"{project.name} is missing {relative_path}")
-        if not needs_runtime and set(business_dir.iterdir()) != {business_dir / ".gitkeep"}:
+        if not uses_nanosig and set(business_dir.iterdir()) != {business_dir / ".gitkeep"}:
             raise RuntimeError(f"{project.name} should only contain .gitkeep in {relative_path}")
-    if not needs_runtime:
-        for relative_path in ("runtime.c", "include/runtime.h"):
-            if (app / relative_path).exists():
-                raise RuntimeError(f"{project.name} unexpectedly contains app/{relative_path}")
+    if uses_nanosig:
+        for relative_path in ("biz/heartbeat.c", "mid/nanosig_log.c"):
+            if not (app / relative_path).is_file():
+                raise RuntimeError(f"{project.name} is missing app/{relative_path}")
 
 
 def check_sdk_pin_mismatch(command, project, env, *, expected, actual, source=None):
