@@ -259,17 +259,25 @@ app_add_sdk_check(app_target)
     env_b = dict(env, FLY_ROOT=str(origin))
     reused = app / "build/cmake"
     reconfigure = [*command, "-B", str(reused)]
-    run(reconfigure, app, env_a)
+    venv = local_sdk / ".venv"
+    run([sys.executable, "-I", "-m", "venv", "--without-pip", str(venv)], app)
+    sdk_python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    run([*reconfigure, f"-DPython3_EXECUTABLE:FILEPATH={sdk_python.as_posix()}"], app, env_a)
     cache = reused / "CMakeCache.txt"
+    build = ["cmake", "--build", str(reused), "--target", "app_target"]
+    if f"Python3_EXECUTABLE:FILEPATH={sdk_python.as_posix()}" not in cache.read_text(encoding="utf-8"):
+        raise RuntimeError("Native CMake did not cache the SDK interpreter")
+    shutil.rmtree(venv)
+    run(build, app, env_a)
     cache_a = cache.read_text(encoding="utf-8").splitlines()
+    if any(line.startswith("Python3_EXECUTABLE:") and line.endswith(sdk_python.as_posix()) for line in cache_a):
+        raise RuntimeError("Native CMake retained a deleted SDK interpreter")
     resolved = next((line for line in cache_a if line.startswith("FLY_RESOLVED_SDK_DIR:")), "")
     configured = reused / "sdk-loaded"
     marker_a = configured.read_bytes()
     if (not resolved or Path(resolved.partition("=")[2]).resolve() != local_sdk.resolve()
             or any(line.startswith("FLY_SDK_DIR:") for line in cache_a)):
         raise RuntimeError("Native CMake did not distinguish a resolved SDK from an explicit override")
-    build = ["cmake", "--build", str(reused), "--target", "app_target"]
-    run(build, app, env_a)
     check_sdk_pin_mismatch(build, app, env_b, expected=installed_pin, actual=new_pin)
     check_sdk_pin_mismatch(reconfigure, app, env_b, expected=installed_pin, actual=new_pin)
     cache_after = cache.read_text(encoding="utf-8").splitlines()

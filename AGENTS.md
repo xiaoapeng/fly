@@ -45,9 +45,9 @@ FLY 是一套嵌入式固件构建、打包、烧录和调试工具。固件使�
 
 ## 构建环境与工具链
 
-- 应用启动脚本先用 `FLY_PYTHON`、PATH 中的 Python 或 SDK 虚拟环境启动。解析 SDK 后，优先用 `FLY_PYTHON` 或所选 SDK 的 `.venv` 运行构建工具。
-- 缺少 `kconfiglib` 或 `requests` 时，Python 构建入口会在应用的 `build/.venv` 中安装这两个依赖。设置 `FLY_AUTO_SETUP_PY=0` 可以关闭自动安装。
-- Windows 上使用 `menuconfig` 还需在虚拟环境中安装 `windows-curses`。
+- 用 `FLY_PYTHON` 指定启动脚本的初始解释器。带齐参数的新建命令和 `setup` 只需要 Python 标准库。
+- 交互式生成、应用配置和构建共用所选 SDK 目录下的 `.venv`。FLY 在首次需要时创建该环境并安装 `kconfiglib` 和 `requests`。选择同一个 SDK 目录的应用共用一份环境。
+- 设置 `FLY_AUTO_SETUP_PY=0` 可关闭自动安装。此时可使用已有的 SDK 环境，或用已装齐依赖的 Python 启动。Windows 的生成菜单和 `menuconfig` 还需要在实际使用的环境中安装 `windows-curses`。
 - 构建脚本自动查找 CMake 的构建工具，优先使用 `ninja`，其次使用 `make`（Windows 下也从 PATH 查找）。两者都找不到时会报错。
 - 构建脚本从 `PATH` 查找工具链及调试器。可在应用目录运行 `./build.sh add_path_env <dir-to-bin>`，把工具所在目录加到后续构建的搜索路径最前面。设置记录在 SDK 中由 Git 忽略的 `.PATH.env.json`。
 - 编译产物和生成的配置位于应用的 `build/`，固件包和压缩包位于 `image/`。VS Code 读取应用生成的 `.vscode/launch.json`。

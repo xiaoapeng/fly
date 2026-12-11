@@ -1,0 +1,165 @@
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+from io import StringIO
+from pathlib import Path
+from threading import Barrier
+from time import sleep
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
+
+import build_environment
+
+
+class SharedPythonEnvironmentTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory(prefix="fly python env ")
+        self.addCleanup(directory.cleanup)
+        self.sdk = Path(directory.name)
+        self.venv = self.sdk / ".venv"
+        self.python = self.venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        self.current_ready = False
+        self.sdk_supported = True
+        self.installed = False
+        self.install_failure = False
+        self.creations = []
+        self.installations = []
+        self.status = StringIO()
+        patches = ExitStack()
+        self.addCleanup(patches.close)
+        patches.enter_context(patch.dict(os.environ, {"FLY_AUTO_SETUP_PY": "1"}))
+        patches.enter_context(patch.object(build_environment.subprocess, "run", side_effect=self.run_command))
+
+    def make_interpreter(self):
+        self.python.parent.mkdir(parents=True, exist_ok=True)
+        self.python.touch()
+
+    def run_command(self, command, *, check=False, **kwargs):
+        command = [arg for arg in command if arg != "-I"]
+        code = 0
+        if command[1:3] == ["-m", "venv"]:
+            self.creations.append(Path(command[-1]))
+            self.make_interpreter()
+        elif command[1:4] == ["-m", "pip", "install"]:
+            self.installations.append((Path(command[0]), tuple(command[-2:])))
+            # Let other callers see the interpreter while its packages are still missing.
+            sleep(0.04)
+            code = int(self.install_failure)
+            self.installed = not code
+        elif "-c" in command:
+            interpreter = Path(command[0])
+            self.assertIn(interpreter, (self.python, Path(sys.executable)))
+            if interpreter == self.python and not self.sdk_supported:
+                code = 1
+            elif "kconfiglib" in command[-1] and "requests" in command[-1]:
+                ready = self.installed if interpreter == self.python else self.current_ready
+                code = int(not ready)
+        if code and check:
+            raise subprocess.CalledProcessError(code, command)
+        return subprocess.CompletedProcess(command, code)
+
+    def prepare(self):
+        return build_environment.prepare_python(self.sdk, output=self.status)
+
+    def test_bootstrap_with_dependencies_still_creates_shared_environment(self):
+        self.current_ready = True
+        self.assertEqual(self.prepare(), self.python)
+        self.assertEqual(self.creations, [self.venv])
+        self.assertEqual(self.installations, [(self.python, ("kconfiglib", "requests"))])
+
+    def test_parallel_first_use_installs_once(self):
+        start = Barrier(2)
+
+        def prepare_after_start(_):
+            start.wait(timeout=5)
+            return self.prepare()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(list(pool.map(prepare_after_start, range(2))), [self.python, self.python])
+        self.assertEqual(self.creations, [self.venv])
+        self.assertEqual(self.installations, [(self.python, ("kconfiglib", "requests"))])
+
+    def test_ready_sdk_interpreter_takes_precedence_over_bootstrap(self):
+        self.current_ready = True
+        self.make_interpreter()
+        self.installed = True
+        self.assertEqual(self.prepare(), self.python)
+        self.assertFalse(self.creations or self.installations)
+
+    def test_ready_sdk_environment_does_not_need_a_writable_cache(self):
+        self.make_interpreter()
+        self.installed = True
+        with patch.object(build_environment, "file_lock", side_effect=PermissionError):
+            self.assertEqual(self.prepare(), self.python)
+        self.assertEqual(list(self.sdk.iterdir()), [self.venv])
+
+    def test_current_sdk_interpreter_does_not_restart(self):
+        self.current_ready = True
+        self.make_interpreter()
+        self.installed = True
+        with patch.object(build_environment.sys, "executable", str(self.python)), \
+                patch.object(build_environment.sys, "prefix", str(self.venv)):
+            self.assertIsNone(self.prepare())
+        self.assertFalse(self.creations or self.installations)
+
+    def test_incomplete_install_retries_in_same_environment(self):
+        self.install_failure = True
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.prepare()
+        self.install_failure = False
+        self.assertEqual(self.prepare(), self.python)
+        self.assertEqual(self.creations, [self.venv])
+        self.assertEqual(self.installations, [(self.python, ("kconfiglib", "requests"))] * 2)
+
+    def test_existing_sdk_interpreter_must_be_supported(self):
+        self.make_interpreter()
+        self.installed = True
+        self.sdk_supported = False
+        with self.assertRaisesRegex(ValueError, "needs Python 3.8 or later"):
+            self.prepare()
+        self.assertFalse(self.creations or self.installations)
+
+    def test_auto_setup_disabled_can_use_ready_sdk_environment(self):
+        self.make_interpreter()
+        self.installed = True
+        with patch.dict(os.environ, {"FLY_AUTO_SETUP_PY": "0"}):
+            self.assertEqual(self.prepare(), self.python)
+        self.assertEqual(list(self.sdk.iterdir()), [self.venv])
+        self.assertFalse(self.creations or self.installations)
+
+    def test_auto_setup_disabled_can_use_prepared_bootstrap_without_writes(self):
+        self.current_ready = True
+        with patch.dict(os.environ, {"FLY_AUTO_SETUP_PY": "0"}):
+            self.assertIsNone(self.prepare())
+        self.assertEqual(list(self.sdk.iterdir()), [])
+        self.assertFalse(self.creations or self.installations)
+
+    def test_auto_setup_disabled_reports_missing_dependencies_without_writes(self):
+        with patch.dict(os.environ, {"FLY_AUTO_SETUP_PY": "0"}):
+            with self.assertRaisesRegex(ValueError, "kconfiglib.*requests"):
+                self.prepare()
+        self.assertEqual(list(self.sdk.iterdir()), [])
+        self.assertFalse(self.creations or self.installations)
+
+
+class PythonProbeTests(unittest.TestCase):
+    def test_sdk_dependencies_are_not_satisfied_by_modules_from_the_environment(self):
+        with tempfile.TemporaryDirectory() as directory:
+            outside = Path(directory)
+            sdk_venv = outside / "sdk-venv"
+            subprocess.run([sys.executable, "-I", "-m", "venv", "--without-pip", str(sdk_venv)], check=True)
+            python = sdk_venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+            for module in build_environment.DEPENDENCIES:
+                (outside / f"{module}.py").touch()
+            with patch.dict(os.environ, {"PYTHONPATH": str(outside)}):
+                self.assertFalse(build_environment._check_python(python, dependencies=True))
+                self.assertTrue(build_environment._check_python(python, dependencies=True, isolated=False))
+
+
+if __name__ == "__main__":
+    unittest.main()

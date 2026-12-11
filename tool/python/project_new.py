@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-from importlib.util import find_spec
 from itertools import combinations
 import json
 import os
@@ -228,7 +227,9 @@ def select_interactively(registry, scaffold, default_path=None):
         import kconfiglib
         import menuconfig
     except ImportError as error:
-        raise ValueError(f"Project menu unavailable ({error}). On Windows install windows-curses for this Python.") from error
+        raise ValueError(
+            f'Project menu unavailable ({error}). On Windows run: "{sys.executable}" -m pip install windows-curses'
+        ) from error
 
     if default_path is None:
         default_path = scaffold.parents[2] / "fly-project" / "my-app"
@@ -428,10 +429,9 @@ def run(sdk_dir, registry, args):
     interactive = empty_selections and sys.stdin.isatty() and sys.stdout.isatty()
     try:
         if interactive:
-            if find_spec("kconfiglib") is None:
-                interpreter = prepare_python(sdk_dir / ".cache/new")
-                if interpreter is not None:
-                    return subprocess.call([str(interpreter), "-B", __file__, *sys.argv[1:]])
+            interpreter = prepare_python(sdk_dir)
+            if interpreter is not None:
+                return subprocess.call([str(interpreter), "-B", __file__, *sys.argv[1:]])
             picked = select_interactively(registry, scaffold, args.output)
             if picked is None:
                 print("Project generation cancelled.")

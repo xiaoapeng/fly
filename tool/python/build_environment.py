@@ -1,12 +1,15 @@
-"""Prepare the Python dependencies needed to build a FLY application."""
+"""Prepare the Python environment shared by one FLY SDK checkout."""
 
-from importlib.util import find_spec
 import os
+from pathlib import Path
 import subprocess
 import sys
 
+from file_lock import file_lock
+
 
 DEPENDENCIES = ("kconfiglib", "requests")
+TOOLS_DIR = Path(__file__).resolve().parent
 
 
 def configure_cli_output():
@@ -15,35 +18,55 @@ def configure_cli_output():
         sys.stdout.reconfigure(errors="backslashreplace")
 
 
-def prepare_python(build_dir, *, output=None):
-    """Return an application interpreter if the current one needs dependencies."""
-    missing = [module for module in DEPENDENCIES if find_spec(module) is None]
-    if not missing:
-        return None
+def _check_python(python, *, dependencies=False, isolated=True):
+    if not python.is_file():
+        return False
+    script = "import sys\nif sys.version_info < (3, 8): sys.exit(1)\n"
+    if dependencies:
+        script += f"import {', '.join(DEPENDENCIES)}"
+    probe = [str(python), "-B", *(["-I"] if isolated else []), "-c", script]
+    try:
+        return subprocess.run(probe, cwd=TOOLS_DIR,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+    except OSError:
+        return False
 
-    venv = build_dir / ".venv"
+
+def prepare_python(sdk_dir, *, output=None):
+    """Return the shared interpreter if the caller needs to switch to it."""
+    venv = sdk_dir / ".venv"
     python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    probe = [str(python), "-B", "-c", f"import {', '.join(DEPENDENCIES)}"]
-    if python.is_file() and subprocess.run(
-        probe, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    ).returncode == 0:
-        return python
+    selected = None if Path(sys.prefix).resolve() == venv.resolve() else python
 
-    packages = " ".join(DEPENDENCIES)
+    if _check_python(python, dependencies=True):
+        return selected
     if os.environ.get("FLY_AUTO_SETUP_PY", "1") != "1":
+        if selected is not None and _check_python(Path(sys.executable), dependencies=True, isolated=False):
+            return None
+        packages = " ".join(DEPENDENCIES)
         raise ValueError(
-            f"Python dependencies missing: {', '.join(missing)}. "
-            f'Install them with "{sys.executable}" -m pip install {packages}.'
+            f"Python dependencies missing: {', '.join(DEPENDENCIES)}. "
+            f'Enable automatic setup or install them with "{sys.executable}" -m pip install {packages}.'
         )
 
-    if not python.is_file():
-        print(f"Creating Python virtual environment at {venv}", file=output, flush=True)
-        subprocess.run([sys.executable, "-m", "venv", str(venv)], stdout=output, check=True)
+    with file_lock(sdk_dir / ".cache/python-venv.lock"):
+        # Another application may have finished provisioning the environment while we waited.
+        if _check_python(python, dependencies=True):
+            return selected
+        if not python.is_file():
+            print(f"Creating Python virtual environment at {venv}", file=output, flush=True)
+            subprocess.run([sys.executable, "-I", "-m", "venv", str(venv)], stdout=output, check=True)
+        elif not _check_python(python):
+            raise ValueError(f"The SDK environment at {venv} needs Python 3.8 or later. Move it aside and rerun FLY.")
+        elif subprocess.run([str(python), "-I", "-m", "pip", "--version"], stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL).returncode != 0:
+            subprocess.run([str(python), "-I", "-m", "ensurepip", "--upgrade"], stdout=output, check=True)
 
-    print(f"Installing Python dependencies in {venv}", file=output, flush=True)
-    subprocess.run(
-        [str(python), "-m", "pip", "install", "--disable-pip-version-check", *DEPENDENCIES],
-        stdout=output, check=True,
-    )
-    subprocess.run(probe, check=True)
+        print(f"Installing Python dependencies in {venv}", file=output, flush=True)
+        subprocess.run(
+            [str(python), "-I", "-m", "pip", "install", "--disable-pip-version-check", *DEPENDENCIES],
+            stdout=output, check=True,
+        )
+        if not _check_python(python, dependencies=True):
+            raise ValueError(f"Could not load FLY Python dependencies from {venv}.")
     return python
