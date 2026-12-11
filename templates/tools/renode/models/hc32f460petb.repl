@@ -1,0 +1,35 @@
+// HC32F460PETB startup smoke model. Memory and startup register addresses
+// follow the HC32F460 DDL 3.3.0 GCC linker script, startup and SystemInit.
+cpu: CPU.CortexM @ sysbus
+    cpuType: "cortex-m4"
+    nvic: nvic
+
+nvic: IRQControllers.NVIC @ sysbus 0xE000E000
+    priorityMask: 0xF0
+    systickFrequency: 16000000
+    -> cpu@0
+
+flash: Memory.MappedMemory @ sysbus 0x00000000
+    size: 0x80000
+
+sram: Memory.MappedMemory @ sysbus 0x1FFF8000
+    size: 0x2F000
+
+retention_sram: Memory.MappedMemory @ sysbus 0x200F0000
+    size: 0x1000
+
+// The generated image selects 16 MHz in ICG1. SystemInit reads its mirror.
+hrc_frequency_monitor: Python.PythonPeripheral @ sysbus 0x40010684
+    size: 0x4
+    script: '''
+if request.IsRead:
+    request.Value = 1
+'''
+
+// Startup writes SRAM-controller registers without using their side effects.
+sramc_registers: Memory.ArrayMemory @ sysbus 0x40050800
+    size: 0x14
+
+// The CKSWR reset value selects the internal high-speed oscillator.
+cmu_clock_select: Memory.ArrayMemory @ sysbus 0x40054026
+    size: 0x1

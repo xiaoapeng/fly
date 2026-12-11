@@ -52,6 +52,7 @@ Renode 默认持续运行并实时输出 RTT，按 `Ctrl+C` 停止。`--duration
 | STM32 初始目标 | `stm32f030x8`、`stm32f103x6`、`stm32f401cb`、`stm32h750vb` |
 | STM32 开发板 | `stm32f072b-disco`、`stm32f407g-disc1`、`stm32f746g-disco`、`nucleo-f767zi`、`nucleo-h753zi`、`stm32h747i-disco-cm7` |
 | GD32 Cortex-M | `gd32f103rc`、`gd32e230c8`、`gd32e535vet6` |
+| 小华 EV-HC32F460 LQFP100 | `hc32f460petb` |
 | Nordic nRF52840 | `nrf52840dk`、`arduino-nano-33-ble` |
 | TI CC2538 | [`zolertia-firefly`](boards/zolertia-firefly/README.md) |
 | ADI MAX32652 | `max32652-evkit` |
@@ -101,6 +102,21 @@ target_sources("${FLY_PACK_TARGET}" PRIVATE
 ```
 
 在调用驱动的源文件中包含 `<gd32e53x_gpio.h>` 和 `<gd32e53x_rcu.h>`。这两个头文件可和 `board/board.c` 中的 `gd32e53x_device.h` 一起使用。应用需要自定义库配置时，可在 `app/include/` 放置自己的 `gd32e53x_libopt.h`。
+
+### HC32F460 官方驱动库
+
+`hc32f460petb` 对应小华的 LQFP100 评估板。CMake 首次配置时下载固定版本的 **HC32F460 DDL 3.3.0**，校验 SHA-256，解压到 SDK 的 `dl/archives/`。三个 APP 模板共用缓存和官方器件头。构建在启动文件的本地副本中将 `SystemInit` 提前到 C++ 构造函数之前，以便先启用 FPU。C 库的堆扩展受链接脚本的堆边界约束。对外分发固件时，随附驱动库归档中的 BSD 3-Clause `LICENSE`。 [小华官方资料](https://www.xhsc.com.cn/product/1246.html)
+
+板卡使用 16 MHz HRC，链接时将 ICG 放在 `0x400`，APP Flash 从 `0x00000000` 开始并保留末尾 32 字节。主 SRAM 与保留 SRAM 各自定义区域。默认启用 ICG、GPIO 和 Utility。可在 `board/include/hc32f4xx_conf.h` 启用其他驱动，并在源码里包含 `<hc32_ll.h>`。USB 还需在应用里接入厂商 USB 中间件和项目配置。 [SEGGER 的 Flash 布局](https://kb.segger.com/XHSC_HC32F460)
+
+```sh
+./fly.sh new f460-demo --board hc32f460petb --template freertos-nanosig --pack tool/jlink --pack tool/renode
+cd ../fly-project/f460-demo
+./build.sh make_img
+./build.sh flash-run --via renode --duration-ms 4200
+```
+
+J-Link 使用 `HC32F460xE` 和 SWD。Renode 的 `startup-smoke` 验证启动、CRC、RTT 和心跳。外设、时钟切换和 Flash 擦写由实板验证。 [SEGGER 评估板说明](https://kb.segger.com/XHSC_EV-HC32F460)
 
 ## 应用目录
 
