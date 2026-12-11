@@ -26,6 +26,17 @@ string(REPLACE [=[                /* Call static constructors */
 if(startup_fixed STREQUAL startup)
     message(FATAL_ERROR "Unexpected HC32F460 vendor startup call order")
 endif()
+
+# Count the reserved ranges as RAM without storing their contents in the ELF.
+foreach(section IN ITEMS heap stack)
+    string(REPLACE ".section    .${section}\n" ".section    .${section}, \"aw\", %nobits\n"
+        startup_with_ram_section "${startup_fixed}")
+    if(startup_with_ram_section STREQUAL startup_fixed)
+        message(FATAL_ERROR "Unexpected HC32F460 vendor startup .${section} declaration")
+    endif()
+    set(startup_fixed "${startup_with_ram_section}")
+endforeach()
+
 set(startup_file "${CMAKE_CURRENT_BINARY_DIR}/startup_hc32f460.S")
 file(GENERATE OUTPUT "${startup_file}" CONTENT "${startup_fixed}")
 
