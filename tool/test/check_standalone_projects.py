@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 
 from arch_registry import discover as discover_architectures, resolve_board
 from build import BuildPaths, run_menuconfig
-from project_new import select_interactively, write_menu
+from project_new import project_name_from_path, select_interactively, write_menu
 from template_packs import discover as discover_packs, from_registry
 
 
@@ -734,7 +734,7 @@ def check_frdm_project(sdk, workspace, template, build_type):
 def check_generated_config(sdk, workspace, board, template):
     name = f"{board['id']}-{template}"
     project = workspace / name
-    generate(sdk, project, name, board["id"], template)
+    generate(sdk, project, project_name_from_path(project), board["id"], template)
     selected = json.loads((project / "fly.project.json").read_text(encoding="utf-8"))
     if selected["packs"] != [f"board/{board['id']}", f"app/{template}"]:
         raise RuntimeError(f"{name} got tool packs without selecting them")
@@ -1114,7 +1114,7 @@ target_sources("${FLY_PACK_TARGET}" PRIVATE
 def check_board_build(sdk, workspace, board, template, build_type, *, startup_only_licensed=False):
     name = f"{board['id']}-{template}"
     project = workspace / name
-    generate(sdk, project, name, board["id"], template)
+    generate(sdk, project, project_name_from_path(project), board["id"], template)
     if startup_only_licensed:
         use_archive_free_startup(project)
     run(entrypoint(project, "build", "build", build_type, "-j", "2"), project)
@@ -1169,7 +1169,8 @@ def check_nanosig_rollback(sdk, project, build_type, options, original_artifact_
 
 def check_renode_project(sdk, workspace, board, template, build_type, renode, *, startup_only_licensed=False):
     # Exercise the factory trailer's entire 32-byte name field on one boot case.
-    name = f"{board}-name-boundary" if board == FRDM_BOARD and template == "baremetal" else board
+    name = (f"{board}-name-boundary" if board == FRDM_BOARD and template == "baremetal"
+            else project_name_from_path(Path(board)))
     project = workspace / f"{board}-{template}"
     generate(sdk, project, name, board, template, "--pack", "tool/renode")
     if startup_only_licensed:
