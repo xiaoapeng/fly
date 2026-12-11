@@ -10,8 +10,8 @@
 | --- | --- | --- |
 | `--matrix config` | 校验生成配置、架构与调度器，验证必需配置的冲突处理，以及包清单发现和工具菜单的默认提供者规则 | 无 |
 | `--matrix arm` | 构建 ARM 板卡与 APP 的兼容组合，并对三个 FRDM-MCXN947 模板执行完整检查 | `arm-none-eabi` 工具链，包括 binutils 和 newlib |
-| `--matrix host` | 生成并构建当前宿主平台的最小工程 | Linux 用原生 GCC，macOS 用 Apple Clang，Windows 用 MinGW-w64 GCC |
-| `--matrix renode` | 编译和打包工具包声明的板卡与模板组合，在真实 Renode 进程中验证最终 BIN、固件 CRC、RTT 启动日志与适用的连续心跳 | ARM 工具链和 Renode 1.17.0，可用 `--renode /path/to/renode` 指定可执行文件 |
+| `--matrix host` | 生成并构建当前宿主平台的最小工程，运行可执行文件并检查启动日志与退出状态 | Linux 用原生 GCC，macOS 用 Apple Clang，Windows 用 MinGW-w64 GCC |
+| `--matrix renode` | 在真实 Renode 进程中验证固件 CRC、RTT 启动日志和连续心跳，并验证两个 FRDM nanosig 模板的初始化失败回滚 | ARM 工具链和 Renode 1.17.0，可用 `--renode /path/to/renode` 指定可执行文件 |
 | 无参数 | 验证三个 FRDM-MCXN947 模板的生成、SDK 锁定安装、CMake 入口、编译、VS Code 配置和固件包 | ARM 工具链 |
 | `--sdk-setup-only` | 验证独立 Git 工程的 SDK 安装、版本更新和应用启动脚本 | 无 |
 | `--image-links-only` | 验证固件包目录的符号链接或 Windows 目录联接 | 无 |
@@ -50,10 +50,13 @@ python3 tool/test/check_ch582.py
 
 ## 单元测试与实板验证
 
-动作协议、打包边界和 Git 源码缓存回归可单独运行。实板 J-Link 及 VS Code 调试验证在对应运行环境中执行。
+单元测试通过 `unittest` 发现。模板测试使用临时工程，Git 补丁测试使用本地仓库。链接布局测试使用 ARM GNU 工具链，覆盖 Flash 和 SRAM 模块表的地址、排序和对齐。Renode 协议测试使用模拟子进程校验分区摘要和虚拟时间。
 
 ```sh
+python3 -m unittest discover -s tool/test -p 'test_*.py'
 python3 -m unittest discover -s tool/test -p 'test_project_actions.py'
 python3 -m unittest discover -s tool/test -p 'test_image_payload.py'
 python3 -m unittest discover -s tool/test -p 'test_git_source_cache.py'
 ```
+
+烧录、RTT 启动日志和 VS Code 调试按板卡与探针环境执行。 [FRDM-MCXN947 实板验收](manual_board_checks.md)

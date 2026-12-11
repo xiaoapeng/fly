@@ -26,11 +26,14 @@ root, script = map(Path, sys.argv[1:])
 commands = script.read_text().splitlines()
 _, duration, completion = next(line.split(maxsplit=2) for line in commands if line.startswith('fly_run '))
 duration = int(duration)
-verify = next(line for line in commands if line.startswith('fly_verify_binary '))
-address, digest = re.fullmatch(r'fly_verify_binary (0x[0-9a-f]+) [0-9]+ "([0-9a-f]+)"', verify).groups()
-if (root / 'wrong-digest').exists():
-    digest = '0' * 64
-print(f'FLY_BIN_VERIFIED {int(address, 16):x} {digest}', flush=True)
+verifications = [line for line in commands if line.startswith('fly_verify_binary ')]
+if (root / 'omit-last-digest').exists():
+    verifications.pop()
+for verify in verifications:
+    address, digest = re.fullmatch(r'fly_verify_binary (0x[0-9a-f]+) [0-9]+ "([0-9a-f]+)"', verify).groups()
+    if (root / 'wrong-digest').exists():
+        digest = '0' * 64
+    print(f'FLY_BIN_VERIFIED {int(address, 16):x} {digest}', flush=True)
 print('FLY_RENODE_RUN_STARTED', flush=True)
 (root / 'renode-pid').write_text(str(os.getpid()))
 
@@ -45,7 +48,8 @@ while not (root / 'finish').exists():
     time.sleep(0.01)
 if duration:
     if not (root / 'missing-completion').exists():
-        Path(json.loads(completion)).write_text(str(duration), encoding='utf-8')
+        elapsed = duration - 1 if (root / 'short-completion').exists() else duration
+        Path(json.loads(completion)).write_text(str(elapsed), encoding='utf-8')
     suffix = '[19:53:34.4860] [INFO] fly: Machine paused.' if (root / 'joined').exists() else ''
     print('FLY_RENODE_RUN_COMPLETE' + suffix, flush=True)
 '''
@@ -87,14 +91,20 @@ class RenodeRunTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory(prefix='fly renode run ')
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name).resolve()
-        binary = b'firmware'
-        (self.root / 'APP.bin').write_bytes(binary)
         (self.root / 'fake_renode.py').write_text(FAKE_RENODE, encoding='utf-8')
+        self.app = self.partition('APP', '0x0', b'firmware')
+        self.write_manifest(self.app)
+
+    def partition(self, name, address, binary):
+        filename = f'{name}.bin'
+        (self.root / filename).write_bytes(binary)
+        return {'name': name, 'address': address, 'symbols': None,
+                'bin': {'path': filename, 'size': len(binary), 'sha256': hashlib.sha256(binary).hexdigest()}}
+
+    def write_manifest(self, *partitions):
         write_json(self.root / 'manifest.json', {
             'artifact_id': ARTIFACT_ID,
-            'partitions': [{'name': 'APP', 'address': '0x0', 'symbols': None,
-                            'bin': {'path': 'APP.bin', 'size': len(binary),
-                                    'sha256': hashlib.sha256(binary).hexdigest()}}],
+            'partitions': list(partitions),
         })
 
     def start(self, mode, label):
@@ -178,6 +188,27 @@ class RenodeRunTests(unittest.TestCase):
         _, record = self.record()
         self.assertEqual(record['status'], 'error')
 
+    def test_every_partition_requires_flash_digest_before_start(self):
+        boot = self.partition('BOOT', '0x1000', b'bootloader')
+        self.write_manifest(boot, self.app)
+        for flag in ('omit-last-digest', 'advance', 'finish'):
+            (self.root / flag).touch()
+        runner, output = self.start('175', 'run')
+        self.assertEqual(runner.wait(timeout=10), 1, output.read_text())
+        self.assertIn('ARTIFACT_MISMATCH', output.read_text())
+        record_path, record = self.record()
+        expected = [{'name': part['name'], 'address': part['address'], 'sha256': part['bin']['sha256']}
+                    for part in (boot, self.app)]
+        commands = (record_path.parent / 'run.resc').read_text(encoding='utf-8').splitlines()
+        self.assertEqual([command for command in commands if command.startswith('fly_verify_binary ')], [
+            f'fly_verify_binary {part["address"]} {part["bin"]["size"]} "{part["bin"]["sha256"]}"'
+            for part in (self.app, boot)
+        ])
+        self.assertEqual(record['partitions'], expected)
+        self.assertEqual(record['status'], 'error')
+        self.assertIsNone(record['virtual_ms'])
+        self.assertEqual((record_path.parent / record['rtt_log']).read_bytes(), b'')
+
     def test_completion_with_interleaved_monitor_log(self):
         for flag in ('joined', 'advance', 'finish'):
             (self.root / flag).touch()
@@ -192,3 +223,23 @@ class RenodeRunTests(unittest.TestCase):
         runner, output = self.start('175', 'run')
         self.assertEqual(runner.wait(timeout=10), 1, output.read_text())
         self.assertIn('EXECUTION_ERROR', output.read_text())
+
+    def test_completion_record_must_match_requested_virtual_time(self):
+        for flag in ('short-completion', 'advance', 'finish'):
+            (self.root / flag).touch()
+        runner, output = self.start('175', 'run')
+        self.assertEqual(runner.wait(timeout=10), 1, output.read_text())
+        self.assertIn('EXECUTION_ERROR', output.read_text())
+        record_path, record = self.record()
+        self.assertEqual(record['status'], 'error')
+        self.assertEqual(record['requested_virtual_ms'], 175)
+        self.assertIsNone(record['virtual_ms'])
+        self.assertEqual((record_path.parent / record['rtt_log']).read_bytes(), b'first RTT line\nlast RTT line\n')
+
+    def test_invalid_virtual_time_creates_no_run_record(self):
+        for mode in ('0', '-1', '60001'):
+            with self.subTest(mode=mode):
+                runner, output = self.start(mode, f'run-{mode}')
+                self.assertEqual(runner.wait(timeout=10), 2, output.read_text())
+                self.assertIn('INVALID_REQUEST', output.read_text())
+        self.assertFalse((self.root / 'image' / 'logs').exists())
