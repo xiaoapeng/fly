@@ -134,7 +134,7 @@ def run_menuconfig(paths):
         import menuconfig
     except ImportError as error:
         raise ValueError(
-            f"menuconfig UI unavailable ({error}). On Windows run: pip install windows-curses"
+            f'menuconfig UI unavailable ({error}). On Windows run: "{sys.executable}" -m pip install windows-curses'
         ) from error
 
     refresh_config(paths)
@@ -419,6 +419,7 @@ def main():
     os.environ['PYTHONDONTWRITEBYTECODE'] = '1'
 
     try:
+        launch_dir = Path.cwd()
         os.chdir(paths.project)
         tool_paths = load_env(paths.sdk)
         if args.command == 'distclean':
@@ -437,9 +438,9 @@ def main():
 
         if args.command == 'prepare':
             check_managed_sdk(paths)
-        interpreter = prepare_python(paths.output, output=sys.stderr if args.command == 'prepare' else None)
+        interpreter = prepare_python(paths.sdk, output=sys.stderr if args.command == 'prepare' else None)
         if interpreter is not None:
-            return subprocess.call([str(interpreter), '-B', str(Path(__file__).resolve()), *sys.argv[1:]])
+            return subprocess.call([str(interpreter), '-B', str(Path(__file__).resolve()), *sys.argv[1:]], cwd=launch_dir)
 
         import kconfiglib
 
