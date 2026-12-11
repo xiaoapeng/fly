@@ -105,8 +105,8 @@ SECTIONS
         *(.noinit .noinit.*)
     } > RAM :ram
 
-    /* The startup object defines both the stack and heap sizes. */
-    .heap_stack (COPY) :
+    /* The startup object defines the heap and stack reservations in RAM. */
+    .heap_stack (NOLOAD) :
     {
         . = ALIGN(8);
         __end__ = .;
