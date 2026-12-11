@@ -8,11 +8,11 @@ if PACKAGE_NSSHELL
 
 config PACKAGE_NSSHELL_GIT_REPOSITORY
     string "nsshell Git repository"
-    default "git@github.com:xiaoapeng/nsshell.git"
+    default "https://github.com/xiaoapeng/nsshell.git"
 
 config PACKAGE_NSSHELL_GIT_COMMIT
     string "nsshell pinned commit"
-    default "9eacd91bea864fcd0d8d30e998d23a30eed15fca"
+    default "4cb89233e3de9b701fd258ccb0b295032e3674d7"
 
 config PACKAGE_NSSHELL_RTT
     bool "SEGGER RTT transport for nsshell"
