@@ -1,0 +1,7 @@
+if ARCH_HC32F460
+
+config ARCH_NVIC_PRIO_BITS
+    int
+    default 4
+
+endif

@@ -35,6 +35,9 @@
       "board/gd32f103rc": {
         "device": "GD32F103RCT6"
       },
+      "board/hc32f460petb": {
+        "device": "HC32F460xE"
+      },
       "board/stm32f030x8": {
         "device": "STM32F030C8"
       },

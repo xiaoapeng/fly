@@ -44,6 +44,10 @@
       "destination": "tool/packs/tool/renode/models/gd32f103rc.repl"
     },
     {
+      "source": "models/hc32f460petb.repl",
+      "destination": "tool/packs/tool/renode/models/hc32f460petb.repl"
+    },
+    {
       "source": "models/stm32f030x8.repl",
       "destination": "tool/packs/tool/renode/models/stm32f030x8.repl"
     },
@@ -204,6 +208,21 @@
       "limitations": [
         "CPU、NVIC、Flash、SRAM 及启动所需的 RCU/FMC 寄存器",
         "时钟就绪及切换立即完成，外设行为未验证"
+      ]
+    },
+    {
+      "board": "board/hc32f460petb",
+      "apps": [
+        "app/baremetal",
+        "app/baremetal-nanosig",
+        "app/freertos-nanosig"
+      ],
+      "path": "tool/packs/tool/renode/models/hc32f460petb.repl",
+      "level": "startup-smoke",
+      "limitations": [
+        "验证 Cortex-M4 启动、CRC、RTT 和适用的心跳",
+        "固定 16 MHz 复位时钟，SRAM 控制器仅保存启动写入",
+        "芯片外设、时钟切换和 Flash 擦写需用实板验证"
       ]
     },
     {
