@@ -20,6 +20,10 @@ J-Link 工具包的 `assets/` 存放 SDK 随附的 Git LFS 二进制。生成应
 
 板卡与 APP 通过 `provides` 和 `requires` 声明能力，工具包可声明器件表和仿真模型的适用范围。多个工具提供同一动作时，**Default providers by action** 才为该动作显示默认项，初始保留 **Automatic**。
 
+在使用组件的包清单顶层，用 `config_requires` 列出源码要求为 `y` 的 Kconfig 布尔符号或互斥选项。APP 包声明调度器要求，共享运行时包声明 nanosig 要求。生成器将要求合入 `defconfig`，配置入口汇总所有选中包及其依赖的要求，在构建前校验。用 `config_defaults` 设置可调整的初始值，例如堆大小和日志等级。组件的 Kconfig 可根据配置要求限制菜单选择，仍需检查平台依赖。 [共享运行时清单](apps/shared/nanosig/pack.json)
+
+升级已有工程时，将变更过的配置要求同步到应用的 `tool/packs/<包 ID>/pack.json`，并核对应用的 `defconfig`。如果需要切换调度器或移除组件，先调整使用该组件的应用源码和对应清单，再保存配置。
+
 板卡的 `board.arch` 引用 SDK 中的 `arch.json` ID。架构清单声明 ISA、工具链和 CPU 构建配置。单配置在清单顶层填写 `cpu` 及适用的 `fpu`、`float_abi`、`march`、`abi`。例如 STM32H7 用 `profiles` 分开声明 `cm7` 和 `cm4`，板卡再用 `board.arch_profile` 选择其中一项。Kconfig 和 CMake 共用这个选择，`.config` 保存架构 ID 和配置名，CMake 使用注册表解析出的目录。
 
 各架构的 `gcc-config.cmake` 保留系列专用的额外选项。芯片目标在自身 `CMakeLists.txt` 中绑定设备宏、启动文件、芯片级默认 `SystemInit` 和驱动。板卡选择芯片目标，并提供自己的时钟配置、引脚初始化、HAL 配置和链接布局。可选的架构 `Kconfig` 补充 NVIC 等系列能力，组件包根据架构能力选择自身的实现。
@@ -69,7 +73,7 @@ Renode 默认持续运行并实时输出 RTT，按 `Ctrl+C` 停止。`--duration
 ## 新增板卡或模板
 
 1. **板卡。** 参考 [FRDM-MCXN947 清单](boards/frdm-mcxn947-core0/pack.json) 和 [板级 CMake](boards/frdm-mcxn947-core0/board.cmake)，在 `boards/<板卡>/` 登记 `pack.json`、板级初始化、头文件和链接脚本。`board.arch` 引用已有架构 ID，架构含多个配置时选定 `board.arch_profile`。核对芯片型号、时钟、内存区域、链接布局及 APP 分区边界，并在 `provides` 声明板级实现实际提供的能力。
-2. **APP 模板。** 参考 [裸机清单](apps/baremetal/pack.json) 和 [FreeRTOS + nanosig 清单](apps/freertos-nanosig/pack.json)，在 `apps/<模板>/` 登记 `app/main.c`、`app.config_defaults` 和 `app.expected_log`。用 `requires` 声明所需的板卡能力，用 `dependencies` 引入共享实现，需要读取板卡数据时添加 `app.board_bindings`。`files` 中的目标路径相对于生成工程根目录。
+2. **APP 模板。** 参考 [裸机清单](apps/baremetal/pack.json) 和 [FreeRTOS + nanosig 清单](apps/freertos-nanosig/pack.json)，在 `apps/<模板>/` 登记 `app/main.c`、`app.config_defaults` 和 `app.expected_log`。用 `config_requires` 声明源码依赖的配置，用 `requires` 声明所需的板卡能力，用 `dependencies` 引入共享实现，需要读取板卡数据时添加 `app.board_bindings`。`files` 中的目标路径相对于生成工程根目录。
 3. **验证组合。** 在 SDK 根目录用 `./fly.sh packs --board <板卡ID> --template <模板ID>` 核对兼容组合和工具包，再用 `./fly.sh new` 在 SDK 目录之外生成应用，核对 `defconfig` 和 `fly.project.json`。运行 `python3 tool/test/check_standalone_projects.py --matrix config`，再做适用的构建、打包和运行验证。新增工具支持时，在 [J-Link 清单](tools/jlink/pack.json) 或 [Renode 清单](tools/renode/pack.json) 中登记适用的器件或模型。 [回归命令](../tool/test/README.md)
 
 ## Git 源码与补丁
