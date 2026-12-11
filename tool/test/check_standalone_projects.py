@@ -221,6 +221,7 @@ def check_native_sdk_pin(sdk, workspace):
     origin = workspace / "native SDK origin"
     origin.mkdir()
     run(["git", "init", "-q"], origin)
+    (origin / ".gitignore").write_text("/.venv/\n", encoding="utf-8")
     for file in ("cmake/fly-configure.cmake", "tool/python/build.py"):
         destination = origin / file
         destination.parent.mkdir(parents=True, exist_ok=True)
