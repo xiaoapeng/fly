@@ -1,0 +1,22 @@
+menuconfig PACKAGE_NSSHELL
+    bool "nsshell command interpreter"
+    depends on PACKAGE_NANOSIG
+    help
+        Line editing and command dispatch with a nanosig input adapter.
+
+if PACKAGE_NSSHELL
+
+config PACKAGE_NSSHELL_GIT_REPOSITORY
+    string "nsshell Git repository"
+    default "git@github.com:xiaoapeng/nsshell.git"
+
+config PACKAGE_NSSHELL_GIT_COMMIT
+    string "nsshell pinned commit"
+    default "9eacd91bea864fcd0d8d30e998d23a30eed15fca"
+
+config PACKAGE_NSSHELL_RTT
+    bool "SEGGER RTT transport for nsshell"
+    depends on PACKAGE_SEGGER_RTT
+    default y
+
+endif
