@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 from arch_registry import discover as discover_architectures, resolve_board
 from build import BuildPaths, run_menuconfig
 from project_new import project_name_from_path, select_interactively, write_menu
-from template_packs import discover as discover_packs, from_registry
+from template_packs import IncompatiblePacks, discover as discover_packs, from_registry
 
 
 FRDM_BOARD = "frdm-mcxn947-core0"
@@ -1250,39 +1250,55 @@ def in_build_matrix(architecture, matrix):
 
 def check_matrix(sdk, workspace, matrix, build_type, *, startup_only_licensed=False):
     registry = discover_packs(sdk / "templates")
+    declared_capabilities = {capability for pack in registry.values() for capability in pack.data.get("provides", [])}
+    for pack in registry.values():
+        unknown = set(pack.data.get("requires", [])) - declared_capabilities
+        if unknown:
+            raise ValueError(f"{pack.id}: Unknown required capabilities: {', '.join(sorted(unknown))}")
     architectures = discover_architectures(sdk / "arch")
+    apps = [pack for pack in registry.values() if pack.kind == "app"]
     boards = []
     for pack in (pack for pack in registry.values() if pack.kind == "board"):
         profiles = []
-        for app in (app for app in registry.values() if app.kind == "app"):
+        skipped = {}
+        for app in apps:
+            template = app.id.split("/", 1)[1]
             try:
                 from_registry(registry, [pack.id, app.id], {})
-            except ValueError:
-                continue
-            profiles.append(app.id.split("/", 1)[1])
+            except IncompatiblePacks as error:
+                skipped[template] = str(error)
+            except ValueError as error:
+                raise ValueError(f"{pack.id} + {app.id}: {error}") from error
+            else:
+                profiles.append(template)
         board = pack.data["board"]
         architecture = resolve_board(architectures, pack.id, board)
-        boards.append(dict(board, id=pack.id.split("/", 1)[1], templates=profiles, architecture=architecture))
+        boards.append(dict(board, id=pack.id.split("/", 1)[1], templates=profiles, architecture=architecture,
+                           skipped=skipped))
     if not boards:
         raise RuntimeError("No board manifests found")
-    if matrix == "config":
-        for board in boards:
-            for template in board["templates"]:
-                check_generated_config(sdk, workspace, board, template)
-        check_registered_template(sdk, workspace)
-        return
 
-    selected = [board for board in boards if in_build_matrix(board["architecture"], matrix)]
+    selected = boards if matrix == "config" else [
+        board for board in boards if in_build_matrix(board["architecture"], matrix)
+    ]
     if not selected:
         raise RuntimeError(f"No boards registered for the {matrix} matrix on {sys.platform}")
+    for board in selected:
+        for template, reason in board["skipped"].items():
+            print(f"{board['id']}-{template}: SKIP ({reason})", flush=True)
+        if not board["templates"]:
+            raise RuntimeError(f"{board['id']}: no compatible APP templates for the {matrix} matrix")
     smoke_coverage = check_frdm_templates(sdk, workspace, build_type) if matrix == "arm" else set()
     for board in selected:
         for template in board["templates"]:
-            if (board["id"], template) not in smoke_coverage:
+            if matrix == "config":
+                check_generated_config(sdk, workspace, board, template)
+            elif (board["id"], template) not in smoke_coverage:
                 check_board_build(sdk, workspace, board, template, build_type,
                                   startup_only_licensed=startup_only_licensed)
-    if matrix == "host":
-        check_registered_template(sdk, workspace, build_type=build_type)
+        print(f"{board['id']}: {len(board['templates'])} checked, {len(board['skipped'])} skipped", flush=True)
+    if matrix in ("config", "host"):
+        check_registered_template(sdk, workspace, build_type=build_type if matrix == "host" else None)
 
 
 def main():
