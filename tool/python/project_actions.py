@@ -44,7 +44,7 @@ def binding_key(binding):
     return f'{binding["provider"]}-{profile}-{sha256(identity).hexdigest()[:20]}'
 
 
-def _cmake_value(value):
+def cmake_value(value):
     equals = ''
     while f']{equals}]' in str(value):
         equals += '='
@@ -63,21 +63,21 @@ def write_cmake(project, output):
         'FLY_PACK_BOARD_CMAKE': board.data.get('cmake', ''),
         'FLY_PACK_APP_CMAKE': app.data.get('cmake', ''),
     }
-    lines = [f'set({key} {_cmake_value(value)})' for key, value in values.items()]
+    lines = [f'set({key} {cmake_value(value)})' for key, value in values.items()]
     for name, kind in [('FLY_PACK_SUPPORT_CMAKE', 'support'), ('FLY_PACK_TOOLS_CMAKE', 'tool')]:
         entries = [pack.data['cmake'] for pack in composition.packs
                    if pack.kind == kind and pack.data.get('cmake')]
-        lines.append(f'set({name} {" ".join(map(_cmake_value, entries))})')
+        lines.append(f'set({name} {" ".join(map(cmake_value, entries))})')
     action_targets = [f'{action}:{provider}' for action, provider in composition.actions if action != 'export']
-    lines.append(f'set(FLY_PACK_ACTION_TARGETS {" ".join(map(_cmake_value, action_targets))})')
+    lines.append(f'set(FLY_PACK_ACTION_TARGETS {" ".join(map(cmake_value, action_targets))})')
     for pack in composition.packs:
         sink = pack.data.get('log_sink')
         if sink:
             lines += [f'if({sink["enabled_by"]})',
-                      f'list(APPEND FLY_PACK_LOG_SINKS {_cmake_value(sink["target"])})',
+                      f'list(APPEND FLY_PACK_LOG_SINKS {cmake_value(sink["target"])})',
                       'endif()']
         lines.append(f'set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS '
-                     f'{_cmake_value(pack.path)})')
+                     f'{cmake_value(pack.path)})')
     content = '\n'.join(lines) + '\n'
     output.parent.mkdir(parents=True, exist_ok=True)
     if not output.exists() or output.read_text(encoding='utf-8') != content:

@@ -14,7 +14,7 @@ from action_protocol import ActionError, write_json
 from arch_registry import for_board, validate_choice
 from build_environment import configure_cli_output, prepare_python
 from build_actions import add_commands, execute as execute_action
-from project_actions import build_tree_lock, parse_endpoint, project_fingerprint
+from project_actions import build_tree_lock, cmake_value, parse_endpoint, project_fingerprint
 from template_packs import load_project
 
 ENV_PATH_CONFIG_JSON_FILE_PATH = '.PATH.env.json'
@@ -89,8 +89,16 @@ def write_generated_config(paths, kconf, architecture):
     paths.generated.mkdir(parents=True, exist_ok=True)
     kconf.write_autoconf(str(paths.generated / 'autoconf.h'))
     config = paths.generated / '.config.cmake'
+    inputs = set()
+    for name in kconf.kconfig_filenames:
+        path = Path(kconf.srctree) / name
+        inputs.add(path.resolve().as_posix())
+        # Replacing a symlink can leave its previous target unchanged.
+        if path.is_symlink():
+            inputs.add(path.parent.resolve().as_posix())
     lines = ['# CMake config generated from Kconfig',
-             f'set(FLY_ARCH_RELATIVE_DIR "{architecture.relative_path}")']
+             f'set(FLY_ARCH_RELATIVE_DIR "{architecture.relative_path}")',
+             'set(FLY_KCONFIG_INPUTS', *(f'    {cmake_value(path)}' for path in sorted(inputs)), ')']
     for line in paths.config.read_text(encoding='utf-8').splitlines():
         line = line.strip()
         if line and not line.startswith('#'):
