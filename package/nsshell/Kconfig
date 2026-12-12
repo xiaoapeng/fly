@@ -12,7 +12,7 @@ config PACKAGE_NSSHELL_GIT_REPOSITORY
 
 config PACKAGE_NSSHELL_GIT_COMMIT
     string "nsshell pinned commit"
-    default "b65311f30c53ee07dd76099d994885ddcac67fd8"
+    default "dfda755e6f736da8d9305d01bb0d64898d0ea67a"
 
 config PACKAGE_NSSHELL_RTT
     bool "SEGGER RTT transport for nsshell"
