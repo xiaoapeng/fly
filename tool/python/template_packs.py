@@ -58,7 +58,11 @@ class Composition:
         return {symbol: tuple(pack_ids) for symbol, pack_ids in owners.items()}
 
 
-class MissingCapabilities(ValueError):
+class IncompatiblePacks(ValueError):
+    """A selection fails a declared compatibility or capability requirement."""
+
+
+class MissingCapabilities(IncompatiblePacks):
     def __init__(self, missing, diagnostics):
         self.capabilities = missing
         super().__init__("Missing capabilities: " + " | ".join(diagnostics))
@@ -399,7 +403,6 @@ def compose(get_pack, selection, defaults):
     require(all(len(items) == 1 and items[0].id in selection for items in by_kind.values()), "fly.project.json",
             "Select exactly one board and one app explicitly")
     board, app = by_kind["board"][0], by_kind["app"][0]
-    board_values(board, app)
     require(all(selected[pack_id].kind != "support" for pack_id in selection), "fly.project.json",
             "Support packs are selected by dependency")
     available = {capability for pack in packs for capability in pack.data.get("provides", [])}
@@ -407,6 +410,7 @@ def compose(get_pack, selection, defaults):
     owners = {}
     missing = set()
     diagnostics = []
+    incompatibilities = []
     for pack in packs:
         absent = set(pack.data.get("requires", [])) - available
         if absent:
@@ -415,13 +419,15 @@ def compose(get_pack, selection, defaults):
         conflicts = set(pack.data.get("conflicts", [])) & selected.keys()
         require(not conflicts, pack.path, f"Conflicting packs: {', '.join(sorted(conflicts))}")
         compat = pack.data.get("compatibility", {})
-        for key, item in (("boards", board), ("apps", app)):
-            require(key not in compat or item.id in compat[key], pack.path, f"Incompatible with {item.id}")
-        if "board_data" in compat:
-            require(board.id in compat["board_data"], pack.path, f"Incompatible with {board.id}")
+        for key, item in (("boards", board), ("apps", app), ("board_data", board)):
+            if key in compat and item.id not in compat[key]:
+                incompatibilities.append(f"{pack.path}: Incompatible with {item.id}")
         if "models" in pack.data:
             models = [model for model in pack.data["models"] if model["board"] == board.id and app.id in model["apps"]]
-            require(len(models) == 1, pack.path, f"Expected exactly one verified model for {board.id} + {app.id}")
+            message = f"Expected exactly one verified model for {board.id} + {app.id}"
+            require(len(models) <= 1, pack.path, message)
+            if not models:
+                incompatibilities.append(f"{pack.path}: {message}")
         for action in pack.data.get("actions", []):
             key = action["name"], action["provider"]
             require(key not in actions, pack.path, f"Duplicate action registration {key[0]}/{key[1]}")
@@ -439,8 +445,11 @@ def compose(get_pack, selection, defaults):
     for action, provider in defaults.items():
         require(action in ACTIONS and matches(NAME, provider) and (action, provider) in actions,
                 "fly.project.json", f"Unregistered default action {action}/{provider}")
+    if incompatibilities:
+        raise IncompatiblePacks(" | ".join(incompatibilities))
     if missing:
         raise MissingCapabilities(missing, diagnostics)
+    board_values(board, app)
     return Composition(board, app, packs, actions, defaults)
 
 

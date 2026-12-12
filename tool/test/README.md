@@ -27,7 +27,7 @@ python3 tool/test/check_standalone_projects.py --matrix renode --build-type Rele
 python3 tool/test/check_standalone_projects.py
 ```
 
-新增板卡时，在 `templates/boards/` 中登记板卡包。回归脚本用生成器的包解析器发现兼容的板卡与 APP，并通过架构清单确定 ISA 和宿主平台。配置矩阵逐个校验兼容组合的 `defconfig` 和架构配置，并验证生成器能发现新登记的模板。 [模板和板卡](../../templates/README.md) · [Kconfig 规则](../../docs/reference/kconfig-rules.md)
+新增板卡时，在 `templates/boards/` 中登记板卡包。回归脚本用生成器的包解析器发现兼容的板卡与 APP，并通过架构清单确定 ISA 和宿主平台。配置矩阵逐个校验兼容组合的 `defconfig` 和架构配置，并验证生成器能发现新登记的模板。配置、ARM 和宿主矩阵会报告各板卡的实际覆盖和跳过原因。依赖缺失、依赖环、未知能力名和文件冲突会中止矩阵，每块参测板卡至少要有一个兼容的组合。 [模板和板卡](../../templates/README.md) · [Kconfig 规则](../../docs/reference/kconfig-rules.md)
 
 FRDM-MCXN947 的配置回归覆盖三个默认模板，包括菜单里的可用选项。尝试关闭必需的 nanosig 或切换到另一种调度器时，`loadconfig` 应报出声明约束的包和冲突选项，并保留原配置和生成的配置文件。独立测试包通过自己的清单声明必需项，并用模拟菜单保存检查冲突配置的处理。ARM 回归还会直接运行 CMake 配置和增量构建验证冲突拦截，恢复有效配置后重建，并在同一构建目录关闭可选的 Factory Data 后重新编译。
 

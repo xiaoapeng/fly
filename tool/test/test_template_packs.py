@@ -14,9 +14,11 @@ from unittest.mock import patch
 SDK = Path(__file__).resolve().parents[2]
 SCAFFOLD = SDK / "templates/scaffold"
 sys.path.insert(0, str(SDK / "tool/python"))
+sys.path.insert(0, str(SDK / "tool/test"))
 
+import check_standalone_projects as standalone
 from project_new import project_inputs, project_name_from_path, run
-from template_packs import discover, from_registry, load_project, read_pack
+from template_packs import AvailablePacks, IncompatiblePacks, Pack, discover, from_registry, load_project, read_pack
 
 
 class TemplateCompositionTests(unittest.TestCase):
@@ -189,6 +191,81 @@ class TemplateCompositionTests(unittest.TestCase):
             self.assertEqual(run(SDK, self.registry, args), 1)
         self.assertIn("a path already exists", errors.getvalue())
         self.assertEqual(sentinel.read_text(encoding="utf-8"), "local changes\n")
+
+
+class MatrixCompatibilityTests(unittest.TestCase):
+    def setUp(self):
+        self.registry = discover(SDK / "templates")
+
+    def replace_pack(self, pack_id, **changes):
+        original = self.registry[pack_id]
+        self.registry[pack_id] = Pack(original.path, {**original.data, **changes})
+
+    def test_matrix_fails_for_invalid_compositions(self):
+        board = self.registry["board/hc32f460petb"]
+        workspace = SDK / "unused-test-workspace"
+        conflict = {"source": "fixture.c", "destination": "app/main.c"}
+        cases = (
+            ({"dependencies": ["support/missing"]}, "Unknown pack 'support/missing'"),
+            ({"dependencies": [board.id]}, "Dependency cycle"),
+            ({"board": {**board.data["board"], "clock_hz": None}}, "needs positive_integer field 'clock_hz'"),
+            ({"files": [*board.data["files"], conflict]}, "File destination conflict: app/main.c"),
+        )
+        for changes, diagnostic in cases:
+            with self.subTest(diagnostic=diagnostic):
+                self.registry[board.id] = Pack(board.path, {**board.data, **changes})
+                with patch.object(standalone, "discover_packs", return_value=self.registry), \
+                        patch.object(standalone, "check_generated_config") as check, \
+                        patch.object(standalone, "check_registered_template"):
+                    with self.assertRaisesRegex(ValueError, diagnostic):
+                        standalone.check_matrix(SDK, workspace, "config", "Debug")
+                check.assert_not_called()
+
+    def test_matrix_rejects_an_unknown_required_capability(self):
+        for compatibility in ({}, {"boards": ["board/discontinued-evk"]}):
+            with self.subTest(compatibility=compatibility):
+                self.replace_pack("app/freertos-nanosig", requires=["board/freetos-clock"],
+                                  compatibility=compatibility)
+                with patch.object(standalone, "discover_packs", return_value=self.registry), \
+                        patch.object(standalone, "check_generated_config") as check, \
+                        patch.object(standalone, "check_registered_template"), redirect_stdout(StringIO()):
+                    with self.assertRaisesRegex(ValueError, r"app/freertos-nanosig:.*board/freetos-clock"):
+                        standalone.check_matrix(SDK, SDK / "unused-test-workspace", "config", "Debug")
+                check.assert_not_called()
+
+    def test_matrix_rejects_a_board_with_no_compatible_templates(self):
+        board = "hc32f460petb"
+        self.replace_pack(f"board/{board}", requires=["cpu/arm64"])
+        output = StringIO()
+        with patch.object(standalone, "discover_packs", return_value=self.registry), \
+                patch.object(standalone, "check_generated_config") as check, \
+                patch.object(standalone, "check_registered_template"), redirect_stdout(output):
+            with self.assertRaisesRegex(RuntimeError, f"{board}: no compatible APP templates"):
+                standalone.check_matrix(SDK, SDK / "unused-test-workspace", "config", "Debug")
+        check.assert_not_called()
+        self.assertIn(f"board/{board} needs cpu/arm64", output.getvalue())
+
+    def test_matrix_reports_explicit_incompatibilities(self):
+        self.replace_pack("app/baremetal-nanosig", compatibility={"boards": ["board/frdm-mcxn947-core0"]})
+        output = StringIO()
+        with patch.object(standalone, "discover_packs", return_value=self.registry), \
+                patch.object(standalone, "check_generated_config") as check, \
+                patch.object(standalone, "check_registered_template"), redirect_stdout(output):
+            standalone.check_matrix(SDK, SDK / "unused-test-workspace", "config", "Debug")
+        host = "host-macos-arm64"
+        host_templates = [call.args[3] for call in check.call_args_list if call.args[2]["id"] == host]
+        self.assertEqual(host_templates, ["baremetal"])
+        self.assertIn(f"{host}-freertos-nanosig: SKIP (Missing capabilities:", output.getvalue())
+        self.assertIn("Incompatible with board/hc32f460petb", output.getvalue())
+        self.assertIn(f"{host}: 1 checked, 2 skipped", output.getvalue())
+
+    def test_renode_model_support_is_still_required(self):
+        unsupported = ["board/host-macos-arm64", "app/baremetal", "tool/renode"]
+        with self.assertRaisesRegex(IncompatiblePacks, "Expected exactly one verified model"):
+            from_registry(self.registry, unsupported, {})
+        catalogue = AvailablePacks(self.registry)
+        self.assertFalse(catalogue.is_available(*unsupported))
+        self.assertTrue(catalogue.is_available("board/frdm-mcxn947-core0", "app/freertos-nanosig", "tool/renode"))
 
 
 class NanosigTemplateInstallationTests(unittest.TestCase):
