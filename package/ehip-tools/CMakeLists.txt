@@ -11,7 +11,7 @@ fly_fetch_git_project(
     DEEP_CLONE     ON
     AUTO_UPDATE    OFF
     GIT_REPOSITORY https://github.com/xiaoapeng/ehip-tools.git
-    GIT_TAG        main
+    GIT_TAG        59333066cd9fa23e314d33b99f518818544757d9
 )
 
 fly_add_git_project_subdirectory(ehip-tools)

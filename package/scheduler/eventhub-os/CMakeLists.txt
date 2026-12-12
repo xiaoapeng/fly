@@ -11,7 +11,7 @@ fly_fetch_git_project(
     DEEP_CLONE     ON
     AUTO_UPDATE    OFF
     GIT_REPOSITORY https://github.com/xiaoapeng/eventhub_os.git
-    GIT_TAG        main
+    GIT_TAG        96916a7b20749fd3776af069a8cbd8715118cfde
 )
 
 fly_add_git_project_subdirectory(eventhub)

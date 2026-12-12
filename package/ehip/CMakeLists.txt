@@ -12,7 +12,7 @@ fly_fetch_git_project(
     DEEP_CLONE     ON
     AUTO_UPDATE    OFF
     GIT_REPOSITORY https://github.com/xiaoapeng/ehip.git
-    GIT_TAG        master
+    GIT_TAG        27ca5246de417198ce40a20eafe3fdf48dc31cf1
 )
 
 fly_add_git_project_subdirectory(ehip)

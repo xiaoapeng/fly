@@ -125,4 +125,6 @@ cmake --build build/cmake
 
 Git 依赖在首次构建时解析到完整提交。构建后，用 `./build.sh package_update -l` 查看实际使用的提交与源码目录。若依赖选择的是分支或标签，执行 `./build.sh package_update <依赖名>` 可刷新当前应用的选择。用完整提交可以固定依赖版本。
 
+FLY 为 EventHub、ehshell、ehip、ehip-tools 和 argparse 固定了默认提交。更新 SDK 时可以获得新版默认依赖。
+
 应用补丁可放在 `patches/<依赖名>/<完整提交>/`，例如 `patches/nanosig/<完整提交>/010-local.patch`。同一目录下的补丁按文件名顺序应用。不同补丁集在 SDK 的 `dl/` 中有各自的缓存目录，使用相同 SDK 的应用可以复用缓存。 [补丁和 Git 缓存](../../templates/README.md#git-源码与补丁)
