@@ -11,7 +11,7 @@ fly_fetch_git_project(
     DEEP_CLONE     ON
     AUTO_UPDATE    OFF
     GIT_REPOSITORY https://github.com/xiaoapeng/argparse.git
-    GIT_TAG        fly-package
+    GIT_TAG        12d59318bcf64e2b622ec9feea5afc09bf0112b7
 )
 
 fly_add_git_project_subdirectory(argparse)

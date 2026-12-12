@@ -37,7 +37,7 @@ fly_fetch_git_project(
     DEEP_CLONE     ON
     AUTO_UPDATE    OFF
     GIT_REPOSITORY https://github.com/xiaoapeng/ehshell.git
-    GIT_TAG        master
+    GIT_TAG        a1c1bcf171b08db7e5f673f3a98f3d20d6ae5c28
 )
 
 fly_add_git_project_subdirectory(ehshell)
