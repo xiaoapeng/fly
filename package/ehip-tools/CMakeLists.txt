@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.10)
 
-if(CONFIG_PACKAGE_EHSHELL)
+if(CONFIG_PACKAGE_EHIP_TOOLS)
 
 include("${FLY_TOP_DIR}/cmake/fetch_git_project.cmake")
 
