@@ -70,7 +70,7 @@ J-Link 工具包使用的 Windows Commander、配套 DLL 和各平台的 RTT 读
 
 应用根目录的 `CMakeLists.txt` 声明固件、调试和打包目标，`app/CMakeLists.txt` 登记应用源码、头文件目录和可选应用配置。SDK 在 `project()` 启用编译语言前选择工具链。嵌入式工程从 `app/main.c` 启动，业务和中间件分别放在 `app/biz/` 与 `app/mid/`，公开头文件放在 `app/include/biz/` 与 `app/include/mid/`。通过 `#include "board.h"` 调用板级接口，板级头文件位于 `board/include/`，构建配置来自 `board/board.cmake`。
 
-生成的配置位于 `build/config/`。使用应用构建脚本时，嵌入式 ELF 和 BIN 分别位于 `build/cmake/fly_app` 和 `build/cmake/fly_app.bin`。
+生成的配置位于 `build/config/`。使用应用构建脚本时，嵌入式 ELF 和 BIN 分别位于 `build/cmake/fly_app` 和 `build/cmake/fly_app.bin`。CMake 的默认构建和打包目标会生成缺失的 BIN 和 HEX。手动指定 `fly_app` 时构建的是 ELF 链接目标，单独生成 BIN 和 HEX 可以构建 `fly_app_images`。
 
 ### 直接运行 CMake
 

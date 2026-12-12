@@ -1,3 +1,12 @@
+function(_fly_mirror_firmware_exclusion executable)
+    # Leave the property unset when the executable inherits its directory's setting.
+    get_property(exclusion_set TARGET "${executable}" PROPERTY EXCLUDE_FROM_ALL SET)
+    if(exclusion_set)
+        get_property(images_target TARGET "${executable}" PROPERTY FLY_FIRMWARE_IMAGES_TARGET)
+        set_property(TARGET "${images_target}" PROPERTY EXCLUDE_FROM_ALL
+            "$<TARGET_GENEX_EVAL:${executable},$<TARGET_PROPERTY:${executable},EXCLUDE_FROM_ALL>>")
+    endif()
+endfunction()
 
 function(fly_add_target_bin ELF_FILE)
     add_custom_command(
@@ -7,18 +16,39 @@ function(fly_add_target_bin ELF_FILE)
             "${CMAKE_CURRENT_BINARY_DIR}/${ELF_FILE}.list"
             "${CMAKE_CURRENT_BINARY_DIR}/${ELF_FILE}.S"
             "${CMAKE_CURRENT_BINARY_DIR}/${ELF_FILE}.debug"
-            "${CMAKE_CURRENT_BINARY_DIR}/${ELF_FILE}.hex"
-            "${CMAKE_CURRENT_BINARY_DIR}/${ELF_FILE}.bin"
         COMMAND ${CMAKE_SIZE} --format=berkeley $<TARGET_FILE:${ELF_FILE}>
         COMMAND ${CMAKE_OBJDUMP} --all-headers --demangle --disassemble $<TARGET_FILE:${ELF_FILE}> > ${ELF_FILE}.list
         COMMAND ${CMAKE_OBJDUMP} -d -S -s $<TARGET_FILE:${ELF_FILE}> > ${ELF_FILE}.S
         COMMAND ${CMAKE_OBJCOPY} --only-keep-debug $<TARGET_FILE:${ELF_FILE}> ${ELF_FILE}.debug
         COMMAND ${CMAKE_OBJCOPY} --strip-debug $<TARGET_FILE:${ELF_FILE}> 
         COMMAND ${CMAKE_OBJCOPY} --add-gnu-debuglink=${ELF_FILE}.debug $<TARGET_FILE:${ELF_FILE}> 
-        COMMAND ${CMAKE_OBJCOPY} --strip-debug --strip-unneeded -O ihex $<TARGET_FILE:${ELF_FILE}> ${ELF_FILE}.hex
-        COMMAND ${CMAKE_OBJCOPY} --strip-debug --strip-unneeded -O binary $<TARGET_FILE:${ELF_FILE}> ${ELF_FILE}.bin
-        COMMENT "Building ${ELF_FILE}\nBuilding ${ELF_FILE}.bin"
+        COMMENT "Preparing ${ELF_FILE} debug symbols and listings"
     )
+
+    # BIN and HEX can be recreated from the linked ELF, even after it was stripped.
+    set(binary "${CMAKE_CURRENT_BINARY_DIR}/${ELF_FILE}.bin")
+    set(hex "${CMAKE_CURRENT_BINARY_DIR}/${ELF_FILE}.hex")
+    add_custom_command(
+        OUTPUT "${binary}"
+        COMMAND "${CMAKE_OBJCOPY}" --strip-debug --strip-unneeded -O binary "$<TARGET_FILE:${ELF_FILE}>" "${binary}"
+        DEPENDS "${ELF_FILE}"
+        VERBATIM
+    )
+    add_custom_command(
+        OUTPUT "${hex}"
+        COMMAND "${CMAKE_OBJCOPY}" --strip-debug --strip-unneeded -O ihex "$<TARGET_FILE:${ELF_FILE}>" "${hex}"
+        DEPENDS "${ELF_FILE}"
+        VERBATIM
+    )
+    set(images_target "${ELF_FILE}_images")
+    add_custom_target("${images_target}" ALL DEPENDS "${binary}" "${hex}")
+    set_property(TARGET "${ELF_FILE}" PROPERTY FLY_FIRMWARE_IMAGES_TARGET "${images_target}")
+    cmake_language(EVAL CODE "
+        cmake_language(DEFER DIRECTORY \"\${CMAKE_SOURCE_DIR}\"
+            CALL _fly_mirror_firmware_exclusion [[${ELF_FILE}]])
+    ")
+    string(SHA256 binary_key "${binary}")
+    set_property(GLOBAL PROPERTY "_FLY_FIRMWARE_IMAGES_FOR_${binary_key}" "${images_target}")
 endfunction()
 
 function(fly_add_target_map TARGET_NAME)
