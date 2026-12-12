@@ -137,7 +137,7 @@ class PayloadTests(unittest.TestCase):
             self.package(self.part(capacity=159))
         self.assertEqual(over.exception.code, "CAPACITY_EXCEEDED")
         with self.assertRaisesRegex(payload.ArtifactError, "overlap"):
-            self.package(self.part(), self.part("BOOT", "0x1001"))
+            self.package(self.part(), self.part("BOOT", "0x1008"))
 
         self.raw.write_bytes(b"CHANGED\x00")
         with patch.object(payload, "_atomic_json", side_effect=OSError("publish interrupted")):
@@ -147,6 +147,19 @@ class PayloadTests(unittest.TestCase):
         self.assertEqual([path for path in expected.parent.parent.glob("*.zip")],
                          [expected.parent.with_suffix(".zip")])
         payload.load_artifact(expected)
+
+    def test_partition_address_must_be_aligned_for_factory_data(self):
+        with self.assertRaisesRegex(payload.ArtifactError, "APP.*0x1004.*8-byte aligned"):
+            self.package(self.part(address="0x1004"))
+
+        created = self.package(self.part(address="0x1008"))
+        path = Path(created["manifest_path"])
+        manifest = payload.load_artifact(path)
+        manifest["partitions"][0]["address"] = "0x1004"
+        manifest["artifact_id"] = payload._artifact_id(manifest)
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+        with self.assertRaisesRegex(payload.ArtifactError, "APP.*0x1004.*8-byte aligned"):
+            payload.load_artifact(path)
 
     def test_cache_hits_then_detects_missing_file_and_corrupt_zip(self):
         first = self.package()
@@ -198,9 +211,9 @@ class PayloadTests(unittest.TestCase):
         self.assertCountEqual(bounds, [(0x1000, 160), (0x10A0, 160)])
 
         for changed_app, changed_boot, diagnostic in (
-            (self.part(address="0xfff"), boot, "exceeds board flash"),
-            (app, self.part("BOOT", "0x10a1"), "exceeds board flash"),
-            (app, self.part("BOOT", "0x109f"), "overlap"),
+            (self.part(address="0xff8"), boot, "exceeds board flash"),
+            (app, self.part("BOOT", "0x10a8"), "exceeds board flash"),
+            (app, self.part("BOOT", "0x1098"), "overlap"),
         ):
             with self.subTest(app=changed_app, boot=changed_boot):
                 with self.assertRaisesRegex(payload.ArtifactError, diagnostic):

@@ -91,7 +91,7 @@ cmake --build build/cmake
 
 应用根目录通过 `fly_add_firmware_image()` 声明固件包。每条 `FIRMWARE_LIST` 使用 `NAME:VERSION:ADDRESS:CAPACITY:BIN`，容量使用十进制或十六进制字节数。打包器校验分区范围、最终 BIN 的容量和 CRC，以及 ELF 加载地址。工具包通过 `pack.json` 注册各自的导出动作。
 
-将 Bootloader 加入同一包时，追加 `BOOT` 条目，填写版本、烧录地址、分区容量和 BIN 路径。相对 BIN 路径以 `build/cmake/` 为基准。外部 BIN 可使用绝对路径。若 BIN 由当前 CMake 工程生成，把构建目标加入 `DEPENDS`，并通过 `SYMBOLS BOOT <目标名>` 登记配套 ELF 和调试文件。各分区的地址和容量需符合 Flash 布局且互不重叠。若调整 APP 起始地址，同时更新应用链接脚本和板卡的 `FLY_FLASH_ADDRESS`、`FLY_FLASH_SIZE`。
+将 Bootloader 加入同一包时，追加 `BOOT` 条目，填写版本、烧录地址、分区容量和 BIN 路径。相对 BIN 路径以 `build/cmake/` 为基准。外部 BIN 可使用绝对路径。若 BIN 由当前 CMake 工程生成，把构建目标加入 `DEPENDS`，并通过 `SYMBOLS BOOT <目标名>` 登记配套 ELF 和调试文件。各分区的地址和容量需符合 Flash 布局且互不重叠。分区起始地址须按 8 字节对齐，确保固件能找到尾部信息。若调整 APP 起始地址，同时更新应用链接脚本和板卡的 `FLY_FLASH_ADDRESS`、`FLY_FLASH_SIZE`。
 
 ## 烧录或仿真
 
