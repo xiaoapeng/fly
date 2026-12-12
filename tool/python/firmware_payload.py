@@ -19,7 +19,8 @@ from firmware_elf import ElfImage
 from firmware_parts import parse_firmware_parts
 from mk_mcu_firmware_factory_data import (
     FC_DESCRIPTION_LEN, FC_FIRMWARE_NAME_MAX_SIZE, FC_MAGIC_A, FC_MAGIC_B,
-    FC_PART_NAME_MAX_SIZE, append_factory_data_to_bin, calculate_crc32, struct_format,
+    FC_PART_NAME_MAX_SIZE, FC_TRAILER_ALIGNMENT, append_factory_data_to_bin, calculate_crc32,
+    factory_data_offset, struct_format,
 )
 
 
@@ -140,7 +141,7 @@ def _version_number(version):
 
 
 def _trailer_fields(binary, raw_size):
-    offset = (raw_size + 7) & ~7
+    offset = factory_data_offset(raw_size)
     end = offset + _TRAILER_SIZE
     if len(binary) != ((end + 15) & ~15) or not (
             binary[raw_size:offset] == b"\xff" * (offset - raw_size)
@@ -246,6 +247,10 @@ def _validate_ranges(partitions, memories):
             raise ArtifactError(f"Repeated partition {name!r}")
         names.add(name.casefold())
         address = int(_string(part["address"], f"{name} address", _HEX_ADDRESS), 16)
+        if address % FC_TRAILER_ALIGNMENT:
+            raise ArtifactError(
+                f"Partition {name}: start address {address:#x} must be {FC_TRAILER_ALIGNMENT}-byte aligned",
+                partition=name)
         capacity = _uint(part["capacity"], f"{name} capacity", 1)
         if loadable is not None and not any(start <= address and address + capacity <= end for start, end in loadable):
             raise ArtifactError(
@@ -548,7 +553,8 @@ def _package(output, manifest, snapshot, objcopy, tool_version, key):
         for part in manifest["partitions"]:
             name = part["name"]
             raw = snapshot[name][0]
-            projected = (((len(raw) + 7) & ~7) + _TRAILER_SIZE + 15) & ~15
+            trailer_end = factory_data_offset(len(raw)) + _TRAILER_SIZE
+            projected = (trailer_end + 15) & ~15
             if projected > part["capacity"]:
                 raise _capacity_failed(name, projected, part["capacity"])
             binary = package / f"{name}.bin"

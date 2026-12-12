@@ -7,6 +7,7 @@ FC_FIRMWARE_NAME_MAX_SIZE = 32
 FC_DESCRIPTION_LEN = 64
 FC_MAGIC_A = 0xAA5555AA
 FC_MAGIC_B = 0x88777788
+FC_TRAILER_ALIGNMENT = 8
 
 # 定义结构体的格式（小端序），注意 other_data 为动态长度部分
 struct_format = '<IIIIII12s32s64s'
@@ -43,18 +44,20 @@ def calculate_crc32(data, initial_crc=~(0xFFFFFFFF)):
     crc = binascii.crc32(data, crc) & 0xFFFFFFFF
     return crc
 
+def factory_data_offset(software_size):
+    return software_size + (-software_size % FC_TRAILER_ALIGNMENT)
+
 # 读取二进制文件并添加结构体数据
 def append_to_bin_file(file_path, software_version, part_name, firmware_name, generated_description, other_data):
     # Read the existing file content
     with open(file_path, 'rb') as f:
         file_data = f.read()
 
-    # Calculate padding for 8-byte alignment using 0xFF
-    padding_length = (8 - (len(file_data) % 8)) % 8
-    padding = b'\xFF' * padding_length
+    # Align the factory data relative to the partition start.
+    software_len = factory_data_offset(len(file_data))
+    padding = b'\xFF' * (software_len - len(file_data))
 
     # Create initial factory data with placeholder CRC32
-    software_len = len(file_data) + padding_length  # 分区开始位置到本数据结构的长度
     factory_len = struct.calcsize(struct_format) + len(other_data)
     
     initial_factory_data = create_factory_data(
