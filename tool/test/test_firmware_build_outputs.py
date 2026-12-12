@@ -1,0 +1,114 @@
+"""Common CMake packaging must recover deleted derived firmware files."""
+
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+
+SDK = Path(__file__).resolve().parents[2]
+TOOLS = {tool: shutil.which("arm-none-eabi-" + tool)
+         for tool in ("gcc", "objcopy", "objdump", "size")}
+
+
+@unittest.skipUnless(shutil.which("cmake") and all(TOOLS.values()), "CMake and ARM GNU tools required")
+class FirmwareBuildOutputsTests(unittest.TestCase):
+    def run_cmake(self, *args):
+        result = subprocess.run(
+            ["cmake", *map(str, args)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_deleted_binary_is_rebuilt_without_relinking(self):
+        for generator, tool in (("Ninja", "ninja"), ("Unix Makefiles", "make")):
+            with self.subTest(generator=generator), TemporaryDirectory(prefix="fly firmware outputs ") as directory:
+                if not shutil.which(tool):
+                    self.skipTest(f"{tool} is unavailable")
+                project = Path(directory)
+                build = project / "build"
+                (project / "main.c").write_text("int main(void) { return 7; }\n", encoding="utf-8")
+                (project / "link.ld").write_text(
+                    "ENTRY(main)\nSECTIONS { .text 0x1000 : { *(.text*) *(.rodata*) } }\n",
+                    encoding="utf-8",
+                )
+                packaging = project / "packaging"
+                packaging.mkdir()
+                (packaging / "CMakeLists.txt").write_text("""
+add_fixture_firmware(nested)
+fly_add_target_bin(nested)
+fly_add_firmware_image(raw IMAGE_NAME fixture BOARD_ID board/fixture CHIP chip CORE_ID core0
+    FIRMWARE_LIST "APP:1.0.0:0x1000:0x1000:../firmware.bin")
+""", encoding="utf-8")
+                (project / "CMakeLists.txt").write_text(f"""
+cmake_minimum_required(VERSION 3.21)
+project(firmware_outputs C)
+include("{SDK.as_posix()}/cmake/tool-chain-general.cmake")
+include("{SDK.as_posix()}/cmake/firmware-image.cmake")
+function(add_fixture_firmware target)
+    add_executable("${{target}}" ${{ARGN}} "${{CMAKE_SOURCE_DIR}}/main.c")
+    target_compile_options("${{target}}" PRIVATE -mcpu=cortex-m4 -mthumb -g)
+    target_link_options("${{target}}" PRIVATE -mcpu=cortex-m4 -mthumb -nostdlib
+        "-T${{CMAKE_SOURCE_DIR}}/link.ld")
+endfunction()
+add_fixture_firmware(firmware)
+add_fixture_firmware(optional EXCLUDE_FROM_ALL)
+add_fixture_firmware(late)
+fly_add_firmware_image(default IMAGE_NAME fixture BOARD_ID board/fixture CHIP chip CORE_ID core0
+    FIRMWARE_LIST "APP:1.0.0:0x1000:0x1000:firmware.bin"
+    SYMBOLS APP firmware)
+add_subdirectory(packaging EXCLUDE_FROM_ALL)
+fly_add_target_bin(firmware)
+fly_add_target_bin(optional)
+fly_add_target_bin(late)
+set_property(TARGET late PROPERTY FIXTURE_EXCLUDED ON)
+set_property(TARGET late PROPERTY EXCLUDE_FROM_ALL "$<BOOL:$<TARGET_PROPERTY:FIXTURE_EXCLUDED>>")
+fly_add_firmware_image(optional IMAGE_NAME fixture BOARD_ID board/fixture CHIP chip CORE_ID core0
+    FIRMWARE_LIST "APP:1.0.0:0x1000:0x1000:optional.bin"
+    SYMBOLS APP optional)
+""", encoding="utf-8")
+                self.run_cmake(
+                    "-S", project, "-B", build, "-G", generator, "-DCMAKE_BUILD_TYPE=Debug",
+                    "-DCMAKE_SYSTEM_NAME=Generic",
+                    "-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY", f"-DCMAKE_C_COMPILER={TOOLS['gcc']}",
+                    f"-DCMAKE_OBJCOPY={TOOLS['objcopy']}", f"-DCMAKE_OBJDUMP={TOOLS['objdump']}",
+                    f"-DCMAKE_SIZE={TOOLS['size']}", f"-DPython3_EXECUTABLE={sys.executable}",
+                )
+                self.run_cmake("--build", build, "-j", "2")
+                for name in ("optional", "optional.debug", "optional.bin", "optional.hex",
+                             "late", "late.bin", "packaging/nested", "packaging/nested.bin"):
+                    self.assertFalse((build / name).exists(), f"Default build generated {name}")
+                self.run_cmake("--build", build, "--target", "optional_make_img", "-j", "2")
+                optional_elf = build / "optional"
+                optional_bin = build / "optional.bin"
+                optional_contents = optional_bin.read_bytes()
+                optional_mtime = optional_elf.stat().st_mtime_ns
+                optional_bin.unlink()
+                self.run_cmake("--build", build, "--target", "optional_make_img", "-j", "2")
+                self.assertEqual(optional_bin.read_bytes(), optional_contents)
+                self.assertEqual(optional_elf.stat().st_mtime_ns, optional_mtime)
+
+                artifacts = [build / name for name in ("firmware", "firmware.debug", "firmware.bin", "firmware.hex")]
+                elf, debug, binary, hex_file = artifacts
+                contents = {path: path.read_bytes() for path in artifacts}
+                symbol_mtimes = {path: path.stat().st_mtime_ns for path in (elf, debug)}
+                for target in ("default_make_img", "raw_make_img"):
+                    binary.unlink()
+                    self.run_cmake("--build", build, "--target", target, "-j", "2")
+                    self.assertEqual(binary.read_bytes(), contents[binary])
+                hex_file.unlink()
+                self.run_cmake("--build", build, "-j", "2")
+                self.assertEqual(hex_file.read_bytes(), contents[hex_file])
+
+                for path in (elf, debug):
+                    self.assertEqual(path.read_bytes(), contents[path])
+                    self.assertEqual(path.stat().st_mtime_ns, symbol_mtimes[path], f"Rebuilt {path.name}")
+                mtimes = {path: path.stat().st_mtime_ns for path in artifacts}
+                self.run_cmake("--build", build, "-j", "2")
+                self.assertEqual({path: path.stat().st_mtime_ns for path in artifacts}, mtimes)
+
+
+if __name__ == "__main__":
+    unittest.main()

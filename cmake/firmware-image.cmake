@@ -1,5 +1,35 @@
 include_guard(GLOBAL)
 
+function(_fly_connect_firmware_outputs)
+    get_property(packages GLOBAL PROPERTY _FLY_FIRMWARE_PACKAGES)
+    foreach(package IN LISTS packages)
+        get_target_property(dependencies "${package}" _FLY_FIRMWARE_DEPENDENCIES)
+        get_target_property(parts "${package}" _FLY_FIRMWARE_PARTS)
+        get_target_property(build_dir "${package}" BINARY_DIR)
+        set(image_targets "")
+        foreach(dependency IN LISTS dependencies)
+            if(TARGET "${dependency}")
+                get_property(images_target TARGET "${dependency}" PROPERTY FLY_FIRMWARE_IMAGES_TARGET)
+                list(APPEND image_targets ${images_target})
+            endif()
+        endforeach()
+        foreach(part IN LISTS parts)
+            # Keep the fifth field intact, including a possible Windows drive letter.
+            if("${part}" MATCHES "^[^:]*:[^:]*:[^:]*:[^:]*:(.+)$")
+                set(binary "${CMAKE_MATCH_1}")
+                cmake_path(ABSOLUTE_PATH binary BASE_DIRECTORY "${build_dir}" NORMALIZE)
+                string(SHA256 binary_key "${binary}")
+                get_property(images_target GLOBAL PROPERTY "_FLY_FIRMWARE_IMAGES_FOR_${binary_key}")
+                list(APPEND image_targets ${images_target})
+            endif()
+        endforeach()
+        if(image_targets)
+            list(REMOVE_DUPLICATES image_targets)
+            add_dependencies("${package}" ${image_targets})
+        endif()
+    endforeach()
+endfunction()
+
 # FIRMWARE_LIST uses NAME:VERSION:ADDRESS:CAPACITY:BIN. Each SYMBOLS pair names
 # a partition and the executable target passed to fly_add_target_bin().
 function(fly_add_firmware_image target)
@@ -49,10 +79,19 @@ function(fly_add_firmware_image target)
         list(APPEND args --external-symbols "${partition}" "${elf}" "${debug_file}")
     endwhile()
 
-    add_custom_target(${target}_make_img
+    set(package "${target}_make_img")
+    add_custom_target("${package}"
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../tool/python/firmware_payload.py" ${args}
         DEPENDS ${dependencies}
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
         COMMENT "Packaging ${target} firmware"
         VERBATIM)
+    set_property(TARGET "${package}" PROPERTY _FLY_FIRMWARE_DEPENDENCIES "${dependencies}")
+    set_property(TARGET "${package}" PROPERTY _FLY_FIRMWARE_PARTS "${image_FIRMWARE_LIST}")
+    # Output rules may be registered after this package, including in a later subdirectory.
+    get_property(scheduled GLOBAL PROPERTY _FLY_FIRMWARE_PACKAGES SET)
+    if(NOT scheduled)
+        cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _fly_connect_firmware_outputs)
+    endif()
+    set_property(GLOBAL APPEND PROPERTY _FLY_FIRMWARE_PACKAGES "${package}")
 endfunction()
