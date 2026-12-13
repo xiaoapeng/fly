@@ -58,7 +58,7 @@ def write_cmake(project, output):
     values = {
         'FLY_PACK_TARGET': app.data['app']['firmware_target'],
         'FLY_BOARD_ID': board.id, 'FLY_BOARD_CHIP': board_data['chip'] or '',
-        'FLY_BOARD_CORE_ID': board_data['core']['id'], 'FLY_BOARD_MANIFEST': str(board.path),
+        'FLY_BOARD_CORE_ID': board_data['core']['id'],
         'FLY_BOARD_CLOCK_HZ': board_data['clock_hz'] or '',
         'FLY_PACK_BOARD_CMAKE': board.data.get('cmake', ''),
         'FLY_PACK_APP_CMAKE': app.data.get('cmake', ''),
@@ -361,9 +361,7 @@ class Dispatcher:
 
         path = Path(path).resolve()
         try:
-            return load_artifact(path, board_id=self.board['id'], chip=self.board['chip'],
-                                 core_id=self.board['core_id'], target=target, build_type=build_type,
-                                 memories=self.composition.board.data['board']['memories'])
+            return load_artifact(path, chip=self.board['chip'], target=target, build_type=build_type)
         except ValueError as error:
             raise ActionError(getattr(error, 'code', 'ARTIFACT_INVALID'), str(error)) from error
 

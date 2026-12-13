@@ -18,11 +18,10 @@ from firmware_payload import find_artifact, load_artifact
 def check_package(project, build):
     manifest_path = find_artifact(project, "ch582", "Release")
     manifest = load_artifact(
-        manifest_path, board_id="board/ch582-smoke", chip="ch582", core_id="core0",
-        target="ch582", build_type="Release",
+        manifest_path, chip="ch582", target="ch582", build_type="Release",
     )
     app, = manifest["partitions"]
-    if (manifest["firmware_name"] != "ch582-smoke" or app["name"] != "APP"
+    if (manifest["schema_version"] != 2 or manifest["firmware_name"] != "ch582-smoke" or app["name"] != "APP"
             or app["version"] != "v1.0.0" or int(app["address"], 16) != 0
             or app["capacity"] != 448 * 1024 or app["origin"] != "built"):
         raise RuntimeError("CH582 package has incorrect firmware identity or flash layout")

@@ -43,7 +43,7 @@ class FirmwareBuildOutputsTests(unittest.TestCase):
 add_fixture_firmware(nested)
 set_target_properties(nested PROPERTIES OUTPUT_NAME nested-firmware SUFFIX .elf)
 fly_add_target_bin(nested)
-fly_add_firmware_image(raw IMAGE_NAME fixture BOARD_ID board/fixture CHIP chip CORE_ID core0
+fly_add_firmware_image(raw IMAGE_NAME fixture CHIP chip
     FIRMWARE_LIST "APP:1.0.0:0x1000:0x1000:../firmware.bin")
 """, encoding="utf-8")
                 (project / "CMakeLists.txt").write_text(f"""
@@ -60,10 +60,10 @@ endfunction()
 add_fixture_firmware(firmware)
 add_fixture_firmware(optional EXCLUDE_FROM_ALL)
 add_fixture_firmware(late)
-fly_add_firmware_image(default IMAGE_NAME fixture BOARD_ID board/fixture CHIP chip CORE_ID core0
+fly_add_firmware_image(default IMAGE_NAME fixture CHIP chip
     FIRMWARE_LIST "APP:1.0.0:0x1000:0x1000:firmware.bin"
     SYMBOLS APP firmware)
-fly_add_firmware_image(mixed IMAGE_NAME fixture BOARD_ID board/fixture CHIP chip CORE_ID core0
+fly_add_firmware_image(mixed IMAGE_NAME fixture CHIP chip
     FIRMWARE_TARGETS "APP:1.0.0:0x1000:0x1000:nested"
     FIRMWARE_LIST "BOOT:2.0.0:0x2000:0x1000:${{CMAKE_SOURCE_DIR}}/external boot.bin")
 add_subdirectory(packaging EXCLUDE_FROM_ALL)
@@ -72,7 +72,7 @@ fly_add_target_bin(optional)
 fly_add_target_bin(late)
 set_property(TARGET late PROPERTY FIXTURE_EXCLUDED ON)
 set_property(TARGET late PROPERTY EXCLUDE_FROM_ALL "$<BOOL:$<TARGET_PROPERTY:FIXTURE_EXCLUDED>>")
-fly_add_firmware_image(optional IMAGE_NAME fixture BOARD_ID board/fixture CHIP chip CORE_ID core0
+fly_add_firmware_image(optional IMAGE_NAME fixture CHIP chip
     FIRMWARE_LIST "APP:1.0.0:0x1000:0x1000:optional.bin"
     SYMBOLS APP optional)
 """, encoding="utf-8")

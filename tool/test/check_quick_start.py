@@ -17,6 +17,7 @@ from time import monotonic
 
 APP = "quick-demo"
 BOARD = "frdm-mcxn947-core0"
+CHIP = "MCXN947"
 TEMPLATE = "baremetal-nanosig"
 DURATION = 6000
 SIMULATOR_WALL_LIMIT = 48
@@ -161,9 +162,11 @@ def package_evidence(app, output, directory):
             f"Unexpected published manifest: {path}")
     manifest = json_file(path)
     shutil.copy2(path, directory / "manifest.json")
-    require(manifest["artifact_id"] == artifact and manifest["board_id"] == f"board/{BOARD}",
-            "Manifest does not match the make_img result or board")
+    require(manifest["artifact_id"] == artifact and manifest["chip"] == CHIP,
+            "Manifest does not match the make_img result or expected chip")
     [partition] = manifest["partitions"]
+    require(manifest["schema_version"] == 2 and not {"board_id", "core_id"} & (manifest.keys() | partition.keys()),
+            "New archive must not contain a board or core identity")
     raw_path = app / "build/cmake/fly_app.bin"
     final_path = (path.parent / partition["bin"]["path"]).resolve()
     require(final_path == path.parent / "APP.bin", f"Unexpected final binary: {final_path}")

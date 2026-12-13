@@ -82,13 +82,13 @@ add_custom_target(asset-check_make_img COMMAND "${{CMAKE_COMMAND}}" -E touch "${
 add_custom_target(custom_make_img
     COMMAND "${{Python3_EXECUTABLE}}" "{SDK.as_posix()}/tool/python/firmware_payload.py"
         --project-root "${{CMAKE_SOURCE_DIR}}" --target custom --build-type "$<CONFIG>"
-        --board-id board/fixture --chip test --core-id core0 --firmware-name fixture
+        --chip test --firmware-name fixture
         --firmware-parts "APP:1.0.0:0x0:0x1000:${{CMAKE_SOURCE_DIR}}/raw.bin"
     VERBATIM)
 """, encoding='utf-8')
                 rules = project / 'publishers.cmake'
                 rules.write_text(f"""
-fly_add_firmware_image(app-release IMAGE_NAME fixture BOARD_ID board/fixture CHIP test CORE_ID core0
+fly_add_firmware_image(app-release IMAGE_NAME fixture CHIP test
     FIRMWARE_LIST "APP:1.0.0:0x0:0x1000:{(project / 'raw.bin').as_posix()}")
 """, encoding='utf-8')
 

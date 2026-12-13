@@ -30,7 +30,7 @@ Windows 运行 `build.bat setup` 和 `build.bat build Debug`。`setup` 将锁定
 ## 升级 SDK
 
 1. 用当前 SDK 将需要保留的构建配置存入 `defconfig`，保存应用改动。
-2. 合并新版 SDK 所需的板级和工程骨架变更。 [同步 CMake 工程骨架](#同步-cmake-工程骨架) · [迁移早期板卡工程](#迁移早期板卡工程)
+2. 合并新版 SDK 所需的板级和工程骨架变更。 [同步 CMake 工程骨架](#同步-cmake-工程骨架) · [更新固件包声明](#更新固件包声明) · [迁移早期板卡工程](#迁移早期板卡工程)
 3. 更新 `fly.lock` 中的锁定提交。若 `fly/` 由 `setup` 管理，重新运行 `./build.sh setup` 或 `build.bat setup`。如果锁文件中的 Git 地址变了，先移开原有的 `fly/`。使用本地 SDK 的应用则切换到锁定的提交。
 4. 重新构建应用，并在需要发布固件时重新打包。 [构建](application-workflow.md#配置并构建) · [打包](application-workflow.md#打包固件)
 
@@ -41,6 +41,10 @@ Windows 运行 `build.bat setup` 和 `build.bat build Debug`。`setup` 将锁定
 从共享 `.venv` 恢复逻辑引入前的版本升级时，用目标 SDK 在临时目录生成同板卡、同 APP 模板和同工具组合的新工程。将新工程的 `tool/cmake/app-sdk.cmake` 同步到原应用，合并应用在该文件里的自定义改动。该文件随应用保存，更新 `fly.lock` 时需完成这一步。
 
 升级后在应用根目录运行 `cmake -S . -B build/cmake`，让已有构建目录使用新版 SDK 解析逻辑。即使 SDK 的 `.venv` 已移走，该步骤也会清除属于该 SDK 的失效解释器缓存，重新选择可用 Python。之后可继续运行 `cmake --build build/cmake`。
+
+### 更新固件包声明
+
+升级到生成新版通用归档的 SDK 后，从应用中每个 `fly_add_firmware_image()` 声明移除 `BOARD_ID`、`CORE_ID` 和 `BOARD_MANIFEST`，保留 `CHIP`。选择兼容的 SDK 后，可用 `./build.sh make_img --artifact /path/to/manifest.json` 原样校验已发布的旧包。Windows 使用 `build.bat` 和相同参数。 [打包声明与示例](application-workflow.md#配置固件分区)
 
 ### 迁移早期板卡工程
 

@@ -20,18 +20,15 @@ class ProviderError(ValueError):
 
 
 def validate_artifact(request, *, memories=None):
+    # Older application-owned provider copies still pass memories.
     source = request["input"]
     path = Path(source["manifest_path"])
-    board = request["board"]
     manifest = load_artifact(
         path,
-        board_id=board["id"],
-        chip=board["chip"],
-        core_id=board["core_id"],
+        chip=request["board"]["chip"],
         artifact_id=source["artifact_id"],
         target=request["target"],
         build_type=request["build_type"],
-        memories=memories,
     )
     return path, manifest
 
