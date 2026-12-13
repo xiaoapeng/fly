@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'python'))
 
 from action_protocol import ActionError
 from build_actions import _package_result
-from build_reporting import _check_ready, run_hints, run_summary
+from build_reporting import _check_ready, artifact_summary, run_hints, run_summary
 from user_guidance import BuildOutput, app_path, build_command, command_line, enabled
 
 
@@ -84,6 +84,59 @@ class GuidanceTests(unittest.TestCase):
         self.assertEqual(output.memory, [('m_text', '36272 B', '785408 B'), ('m_ram', '1258 B', '256 KB'),
                                          ('unallocated', '0 B', '0 B'), ('late', '200 B', '1 KB')])
         self.assertFalse(BuildOutput().memory)
+
+    @patch('build_reporting.enabled', return_value=True)
+    @patch('user_guidance.enabled', return_value=True)
+    def test_package_summary_reports_files_per_partition_from_selected_archive(self, _, __):
+        project = Path(tempfile.gettempdir()).resolve() / 'test app'
+        manifest = project / 'archive A/manifest.json'
+
+        def partition(name, address, symbols):
+            return {'name': name, 'version': 'v1.2.3', 'address': address,
+                    'bin': {'size': 16, 'path': f'{name}.bin'}, 'capacity': 32,
+                    'trailer': {'crc32': '0x01234567'}, 'symbols': symbols}
+
+        separate_debug = {'elf': {'path': 'symbols/APP/APP.elf'},
+                          'debug_file': {'path': 'symbols/APP/fly_app.debug'}}
+        elf_only = {'elf': {'path': 'symbols/BOOT/BOOT.elf'}, 'debug_file': None}
+        artifact = {
+            'firmware_name': 'Example', 'target': 'release', 'build_type': 'Release', 'artifact_id': 'a' * 64,
+            'partitions': [partition('APP', '0x0', separate_debug), partition('BOOT', '0x20', elf_only),
+                           partition('EXTERNAL', '0x40', None)],
+        }
+        for disposition, outer_directory in (('Package published', project),
+                                             ('Existing package verified', project.parent)):
+            root = manifest.parent if outer_directory != project else manifest.parent.relative_to(project)
+            with self.subTest(disposition=disposition), patch('user_guidance._outer_directory', outer_directory), patch(
+                    'sys.stderr', io.StringIO()) as stderr, patch('sys.stdout', io.StringIO()) as stdout:
+                artifact_summary(project, artifact, manifest, disposition, 0)
+                self.assertEqual(stdout.getvalue(), '')
+                summary = stderr.getvalue().splitlines()
+                self.assertIn(f'{disposition} · Example · release / Release', summary[1])
+                self.assertIn('APP v1.2.3 at 0x0', summary[2])
+                self.assertEqual(summary[3:6], [
+                    f'    BIN · {root / "APP.bin"}',
+                    f'    ELF · {root / "symbols/APP/APP.elf"}',
+                    f'    Separate debug · {root / "symbols/APP/fly_app.debug"}',
+                ])
+                self.assertIn('BOOT v1.2.3 at 0x20', summary[6])
+                self.assertEqual(summary[7:10], [
+                    f'    BIN · {root / "BOOT.bin"}',
+                    f'    ELF · {root / "symbols/BOOT/BOOT.elf"}',
+                    '    Separate debug · not packaged',
+                ])
+                self.assertIn('EXTERNAL v1.2.3 at 0x40', summary[10])
+                self.assertEqual(summary[11:14], [
+                    f'    BIN · {root / "EXTERNAL.bin"}',
+                    '    ELF · not packaged',
+                    '    Separate debug · not packaged',
+                ])
+                self.assertIn('  Source-level debugging requires the matching source files.', summary)
+
+    def test_disabled_package_summary_does_not_read_archive_or_write_output(self):
+        with patch('build_reporting.enabled', return_value=False), patch('build_reporting.emit') as emit:
+            artifact_summary(None, None, None, None, 0)
+        emit.assert_not_called()
 
     @patch('doctor.check_offline', side_effect=TimeoutExpired('probe', 2))
     def test_optional_tool_timeout_is_unverified(self, check):

@@ -71,6 +71,12 @@ def artifact_summary(project, artifact, path, disposition, started, output=None)
         crc = part['trailer']['crc32']
         emit(f'  {part["name"]} {part["version"]} at {part["address"]} · '
              f'{part["bin"]["size"]:,} B / {part["capacity"]:,} B with padding and trailer · CRC32 {crc}')
+        symbols = part['symbols'] or {}
+        for label, record in (('BIN', part['bin']), ('ELF', symbols.get('elf')),
+                              ('Separate debug', symbols.get('debug_file'))):
+            display = app_path(project, path.parent / record['path']) if record else 'not packaged'
+            emit(f'    {label} · {display}')
+    emit('  Source-level debugging requires the matching source files.')
     if output:
         output.describe_memory()
     emit(f'  Artifact {artifact["artifact_id"]}\n  Manifest {app_path(project, path)}')
