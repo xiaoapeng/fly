@@ -9,10 +9,15 @@ from pathlib import Path
 from time import monotonic
 
 from action_protocol import ActionError, HASH_PATTERN, ID_PATTERN, KEY_PATTERN, read_json, string
-from build_reporting import artifact_summary, run_hints, run_summary
+from build_reporting import artifact_summary, package_choices, run_hints, run_summary
+from cmake_package_targets import configured_packages, request as request_package_targets
 from user_guidance import BuildOutput, app_path, emit, enabled
 from project_actions import (Dispatcher, binding_key, build_tree_lock, choose_profile, file_lock, parse_endpoint,
                              project_fingerprint, verify_build_symbols)
+
+
+class MissingPackageTarget(CalledProcessError):
+    """The configured CMake graph confirms the failed package target is absent."""
 
 
 def _tool(value):
@@ -43,7 +48,9 @@ def add_commands(subparsers):
         ('rttlog', 'Deprecated alias for log.'),
     ):
         command = subparsers.add_parser(name, help=help_text, description=help_text)
-        command.add_argument('target', nargs='?', help='Named image target (default: default)')
+        target_help = ('Firmware package name (builds NAME_make_img, default: default)'
+                       if name == 'make_img' else 'Named image target (default: default)')
+        command.add_argument('target', nargs='?', help=target_help)
         command.add_argument('--via', metavar='PROVIDER', help='Choose an enabled provider')
         command.add_argument('--list', action='store_true', help='List providers and tool status')
         command.add_argument('--artifact', type=Path, help='Use this immutable firmware manifest.json')
@@ -168,8 +175,13 @@ def execute(paths, args, *, cache, configure, build_target, started=None):
         with build_tree_lock(paths.project), TemporaryDirectory(prefix='fly-package-result-') as scratch:
             receipt = Path(scratch) / 'receipt.json'
             output = BuildOutput() if pack_guided else None
+            inspect_targets = pack_guided and request_package_targets(paths.cmake)
+            known = configured_packages(paths.project, paths.cmake, build_type) if inspect_targets else None
+            # An unknown entry may be newly declared by CMake, for example
+            # through a glob whose new files are not yet in the previous reply.
+            force = inspect_targets and (known is None or target not in known)
             try:
-                configure(paths, build_type, guided=pack_guided)
+                configure(paths, build_type, force=force, guided=pack_guided)
             except (OSError, ValueError, CalledProcessError):
                 emit('Configuration failed. No new package was published.')
                 raise
@@ -177,7 +189,13 @@ def execute(paths, args, *, cache, configure, build_target, started=None):
                 emit(f'Build · preparing inputs for {target}')
                 build_target(paths, f'{target}_make_img', output=output, guided=pack_guided, receipt=receipt)
                 artifact_path, disposition = _package_result(paths, receipt, target, build_type, cache)
-            except (OSError, ValueError, CalledProcessError):
+            except (OSError, ValueError, CalledProcessError) as error:
+                if (inspect_targets and isinstance(error, CalledProcessError)
+                        and error.cmd[:2] == ['cmake', '--build']):
+                    available = configured_packages(paths.project, paths.cmake, build_type)
+                    if available is not None and target not in available:
+                        package_choices(target, available, args.build_type)
+                        raise MissingPackageTarget(error.returncode, error.cmd) from error
                 stage = output.stage if output else None
                 detail = f' Last reported stage: {stage}.' if stage else ''
                 emit(f'Packaging did not complete.{detail} An older package may still be current.')

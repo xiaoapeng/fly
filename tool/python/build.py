@@ -14,7 +14,7 @@ from time import monotonic
 from action_protocol import ActionError, write_json
 from arch_registry import for_board, validate_choice
 from build_environment import configure_cli_output, prepare_python
-from build_actions import add_commands, execute as execute_action
+from build_actions import MissingPackageTarget, add_commands, execute as execute_action
 from build_reporting import built, header
 from firmware_payload import PACKAGE_RECEIPT
 from user_guidance import BuildOutput, describe_failure, emit, enabled, enter_application
@@ -538,6 +538,8 @@ def main():
     display_args = sys.argv[sys.argv.index(args.command) + 1:] if args.command in sys.argv else []
 
     def report_failure(error):
+        if isinstance(error, MissingPackageTarget):
+            return
         if ((display_command == 'build' or display_command == 'make_img' and not args.list)
                 and enabled()):
             try:

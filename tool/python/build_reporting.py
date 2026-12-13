@@ -51,6 +51,17 @@ def built(paths, composition, output, cache, started):
         emit(f'Build completed · executable path unavailable · {monotonic() - started:.1f}s')
 
 
+def package_choices(requested, available, explicit_build_type):
+    emit(f'\nFirmware package {requested!r} is not registered in this CMake configuration.')
+    if not available:
+        emit('No firmware packages are registered.')
+        return
+    options = ('--build-type', explicit_build_type) if explicit_build_type else ()
+    emit('Available firmware packages')
+    for name in sorted(available):
+        _show_command(f'  {name}', 'make_img', name, *options)
+
+
 def artifact_summary(project, artifact, path, disposition, started, output=None):
     if not enabled():
         return
