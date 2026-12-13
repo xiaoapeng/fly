@@ -83,15 +83,37 @@ cmake --build build/cmake
 
 ## 打包固件
 
-构建完成后运行 `./build.sh make_img`。通用固件目录和 ZIP 位于 `image/<target>/<build-type>/`，每次发布的目录名为 `<artifact-id>`，内含 `manifest.json`、最终 BIN、ELF 和分离的调试文件。相同目标和构建类型下的 `CURRENT.json` 指向最近发布的包。输入和归档校验一致时复用已有包，归档缺失或损坏时重新打包。
+在应用根目录运行 `./build.sh make_img` 即可构建并打包模板预设的 `default` 固件包。发布其他包时，把包名作为位置参数传入，例如 `./build.sh make_img app-release`。Windows 使用 `build.bat` 和相同的参数。通用固件目录和 ZIP 位于 `image/<包名>/<构建类型>/`，每次发布的目录名为 `<artifact-id>`，包含 `manifest.json`、各分区的最终 BIN 和已提供的符号文件。相同包名和构建类型下的 `CURRENT.json` 指向最近发布的归档。输入和归档校验一致时复用已有包，归档缺失或损坏时重新打包。
 
 `./build.sh distclean` 清理 `build/`，固件包仍可通过 `--artifact /path/to/manifest.json` 使用。选用 J-Link 时，运行 `./build.sh make_img --via jlink` 生成含 J-Link 脚本和 SDK 二进制资源的离线 ZIP，也可加 `--artifact` 导出指定归档。直接通过 CMake 构建的应用可以构建 `default_make_img` 目标打包。
 
 ### 配置固件分区
 
-应用根目录通过 `fly_add_firmware_image()` 声明固件包。对本工程编译的固件，使用 `FIRMWARE_TARGETS`，每项写为 `NAME:VERSION:ADDRESS:CAPACITY:CMAKE_TARGET`。在定义每个可执行目标的 `CMakeLists.txt` 中调用 `fly_add_target_bin(<目标>)`。打包目标会自动建立构建依赖，并从该目标获取 BIN、ELF 和 `.debug`。
+在应用根目录的 `CMakeLists.txt` 中，每次调用 `fly_add_firmware_image()` 声明一份可独立发布的固件包。一个包可以包含多个分区。
 
-例如，工程已有 `bootloader` 可执行目标和匹配的链接布局。先在它的定义目录调用 `fly_add_target_bin(bootloader)`，再在应用根目录的打包声明中列出 APP 和 BOOT。`BOOT_FLASH_ADDRESS` 和 `BOOT_FLASH_SIZE` 取自工程的分区布局。
+| 名称 | 示例 | 用途 |
+| --- | --- | --- |
+| 包名 | `boot-release` | `fly_add_firmware_image()` 的第一个参数。用于 `make_img boot-release`、CMake 目标 `boot-release_make_img` 和发布目录 `image/boot-release/`。 |
+| `IMAGE_NAME` | `${FLY_FIRMWARE_NAME}` | 记录在固件清单和尾部的固件名称。多个包可以共用这个名称。 |
+| 分区名和版本 | `BOOT`、`1.2.3` | 分区记录的前两个字段。版本也会写入对应分区的固件尾部。 |
+| 分区起始地址和容量 | `${BOOT_FLASH_ADDRESS}`、`${BOOT_FLASH_SIZE}` | 分区记录的第三、四个字段。容量按字节计，需容纳最终 BIN 的填充和尾部。 |
+| CMake 可执行目标 | `bootloader` 或 `fly_app` | `FIRMWARE_TARGETS` 记录的第五个字段。模板通过 `${FLY_PACK_TARGET}` 引用 `fly_app`。打包时从该目标获取 BIN、ELF 和 `.debug`，并自动安排构建依赖。 |
+
+`FIRMWARE_TARGETS` 用于本工程编译的固件，格式为 `NAME:VERSION:ADDRESS:CAPACITY:CMAKE_TARGET`。嵌入式模板已在根目录用 `fly_add_target_bin("${FLY_PACK_TARGET}")` 注册 APP。新增可执行目标时，在定义目标的同一个 `CMakeLists.txt` 中注册一次。例如，在 `boot/CMakeLists.txt` 定义并配置 `bootloader` 后添加下面一行，再在应用根目录的打包声明前加入 `add_subdirectory(boot)`。
+
+```cmake
+fly_add_target_bin(bootloader)
+```
+
+下面三个方案替换模板的 `fly_add_firmware_image(default ...)` 声明。先按实际分区布局在根目录设置 `BOOT_FLASH_ADDRESS` 和 `BOOT_FLASH_SIZE`，并让 Bootloader 的链接地址与 `BOOT_FLASH_ADDRESS` 一致。使用工程内目标的前两个方案还需要上面的 `bootloader` 注册。
+
+| 发布方式 | 命令 | 产物位置 |
+| --- | --- | --- |
+| APP 和 BOOT 同包 | `./build.sh make_img` | `image/default/<构建类型>/` 下的一份 ZIP |
+| APP 和 BOOT 独立发布 | `./build.sh make_img app-release`、`./build.sh make_img boot-release` | `image/app-release/<构建类型>/` 和 `image/boot-release/<构建类型>/` 各有归档和 `CURRENT.json` |
+| 内建 APP 加外部 BOOT 同包 | `./build.sh make_img` | `image/default/<构建类型>/` 下的一份 ZIP，包含两个分区 |
+
+#### 同包发布 APP 和 BOOT
 
 ```cmake
 fly_add_firmware_image(default
@@ -104,7 +126,49 @@ fly_add_firmware_image(default
 )
 ```
 
-预编译的外部 BIN 使用 `FIRMWARE_LIST`，每项写为 `NAME:VERSION:ADDRESS:CAPACITY:BIN`。路径可以是绝对路径。相对路径以打包声明所在的 CMake 构建目录为基准，应用根目录声明时通常是 `build/cmake/`。可用 `EXTERNAL_SYMBOLS BOOT <ELF 路径> <调试文件路径>` 为外部 BOOT 分区提供配套符号。若 ELF 没有 `.gnu_debuglink`，可用 `-` 代替调试文件路径。两种分区可放进同一个包。现有 `FIRMWARE_LIST` 配合 `SYMBOLS`、`DEPENDS` 的声明仍可使用。
+#### 独立发布 APP 和 BOOT
+
+每个包各声明一个分区。两个命令分别构建对应分区，并更新各自的当前指针。此方案只注册两个命名包，执行 `make_img` 时请选其一。
+
+```cmake
+fly_add_firmware_image(app-release
+    IMAGE_NAME "${FLY_FIRMWARE_NAME}"
+    BOARD_ID "${FLY_BOARD_ID}" CHIP "${FLY_BOARD_CHIP}" CORE_ID "${FLY_BOARD_CORE_ID}"
+    BOARD_MANIFEST "${FLY_BOARD_MANIFEST}"
+    FIRMWARE_TARGETS
+        "APP:${FLY_FIRMWARE_VERSION}:${FLY_FLASH_ADDRESS}:${FLY_FLASH_SIZE}:${FLY_PACK_TARGET}"
+)
+fly_add_firmware_image(boot-release
+    IMAGE_NAME "${FLY_FIRMWARE_NAME}"
+    BOARD_ID "${FLY_BOARD_ID}" CHIP "${FLY_BOARD_CHIP}" CORE_ID "${FLY_BOARD_CORE_ID}"
+    BOARD_MANIFEST "${FLY_BOARD_MANIFEST}"
+    FIRMWARE_TARGETS
+        "BOOT:1.2.3:${BOOT_FLASH_ADDRESS}:${BOOT_FLASH_SIZE}:bootloader"
+)
+```
+
+```sh
+./build.sh make_img app-release
+./build.sh make_img boot-release
+```
+
+#### 同包发布内建 APP 和外部 BOOT
+
+将预编译的原始 BOOT BIN 放在应用根目录的 `vendor/bootloader.bin`。`FIRMWARE_LIST` 用于外部 BIN，每项写为 `NAME:VERSION:ADDRESS:CAPACITY:BIN`。示例用 `${CMAKE_CURRENT_SOURCE_DIR}` 指向源码树中的文件。若直接写相对路径，CMake 以打包声明所在的构建目录为基准，应用根目录声明时通常是 `build/cmake/`。
+
+```cmake
+fly_add_firmware_image(default
+    IMAGE_NAME "${FLY_FIRMWARE_NAME}"
+    BOARD_ID "${FLY_BOARD_ID}" CHIP "${FLY_BOARD_CHIP}" CORE_ID "${FLY_BOARD_CORE_ID}"
+    BOARD_MANIFEST "${FLY_BOARD_MANIFEST}"
+    FIRMWARE_TARGETS
+        "APP:${FLY_FIRMWARE_VERSION}:${FLY_FLASH_ADDRESS}:${FLY_FLASH_SIZE}:${FLY_PACK_TARGET}"
+    FIRMWARE_LIST
+        "BOOT:1.2.3:${BOOT_FLASH_ADDRESS}:${BOOT_FLASH_SIZE}:${CMAKE_CURRENT_SOURCE_DIR}/vendor/bootloader.bin"
+)
+```
+
+此处 BOOT 只随包提供 BIN，无法用归档定位 BOOT 源码行。可用 `EXTERNAL_SYMBOLS BOOT <ELF 路径> <调试文件路径>` 为外部 BOOT 分区提供配套符号。若 ELF 没有 `.gnu_debuglink`，可用 `-` 代替调试文件路径。现有 `FIRMWARE_LIST` 配合 `SYMBOLS`、`DEPENDS` 的声明仍可使用。
 
 地址和容量支持十进制或十六进制。分区须符合板卡存储布局，彼此不得重叠，起始地址须按 8 字节对齐。打包器校验带填充和尾部的最终 BIN 容量、CRC 及配套 ELF 的加载地址。若调整 APP 起始地址，同时更新应用链接脚本和板卡的 `FLY_FLASH_ADDRESS`、`FLY_FLASH_SIZE`。工具包通过 `pack.json` 注册各自的导出动作。
 
