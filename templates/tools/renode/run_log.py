@@ -53,7 +53,7 @@ def _select_record(log_dir, artifact_id, target, build_type):
             records.append(((active, not running, timestamp, path), record))
     if not records:
         raise ProviderError("NO_LOG_RECORD",
-                            f'No log for {artifact_id}. Run ./build.sh flash-run --via renode first.')
+                            f'No Renode log for archive {artifact_id}. Run this archive to create a record.')
     (active, _, _, path), record = max(records, key=lambda item: item[0])
     return path, record, active
 

@@ -34,7 +34,7 @@ TRANSPORT_ERROR = (r"could not resolve host|temporary failure in name resolution
                    r"failed to establish a new connection|name or service not known")
 GIT_NETWORK_ERROR = re.compile(
     rf"^\s*(?:\[fly_fetch_git_project\] \S+: )?fatal: (?:unable to access [^\n]+?: )?"
-    rf"(?P<reason>{TRANSPORT_ERROR})[^\n]*$",
+    rf"(?P<reason>{TRANSPORT_ERROR}|failed to connect [^\n]+?: could not connect to server)[^\n]*$",
     re.IGNORECASE | re.MULTILINE,
 )
 PIP_INSTALL = re.compile(r"^Installing Python dependencies in .+$", re.MULTILINE)
@@ -45,6 +45,7 @@ PIP_NETWORK_ERROR = re.compile(
 PIP_TERMINAL_FAILURE = re.compile(r"^ERROR: (?:Could not install packages|No matching distribution found)\b",
                                   re.MULTILINE)
 PIP_FALLBACK = "Could not prepare the SDK Python environment. Using "
+COMPILER_ERROR = re.compile(r"^(?:[^\n]+:\d+(?::\d+)?: (?:fatal )?error|collect2: error):", re.MULTILINE)
 
 
 class SmokeFailure(RuntimeError):
@@ -69,8 +70,22 @@ def write_json(path, data):
 
 
 def fences(markdown):
-    return re.findall(r"^[ \t]{0,3}(`{3,}|~{3,})[ \t]*([^\n]*?)\n(.*?)\n^ *\1[ \t]*$",
-                      markdown, re.MULTILINE | re.DOTALL)
+    lines = iter(markdown.splitlines())
+    for line in lines:
+        opening = re.fullmatch(r"( {0,3})(`{3,}|~{3,})(.*)", line)
+        if not opening:
+            continue
+        indent, marker, info = opening.groups()
+        if marker.startswith("`") and "`" in info:
+            continue
+        closing = re.compile(rf" {{0,3}}{marker[0]}{{{len(marker)},}}[ \t]*")
+        content = []
+        for line in lines:
+            if closing.fullmatch(line):
+                break
+            spaces = len(line) - len(line.lstrip(" "))
+            content.append(line[min(spaces, len(indent)):])
+        yield marker, info.strip(), "\n".join(content)
 
 
 def published_steps(readme):
@@ -243,14 +258,16 @@ def require_success(exit_code, output, logfile, *, downloads_dependencies=False)
         return
     if downloads_dependencies:
         problem = GIT_NETWORK_ERROR.search(output)
-        if problem:
+        if problem and not COMPILER_ERROR.search(output, problem.end()):
             raise EnvironmentUnavailable(f"Git dependency download unavailable ({problem['reason']}). See {logfile}")
         pip = PIP_INSTALL.search(output)
         if pip:
             install_log = output[pip.end():]
             problem = PIP_NETWORK_ERROR.search(install_log)
-            if problem and PIP_TERMINAL_FAILURE.search(install_log, problem.end()) and PIP_FALLBACK not in install_log:
-                raise EnvironmentUnavailable(f"Python package index unavailable ({problem['reason']}). See {logfile}")
+            if problem and PIP_FALLBACK not in install_log:
+                failed = PIP_TERMINAL_FAILURE.search(install_log, problem.end())
+                if failed and not COMPILER_ERROR.search(install_log, failed.end()):
+                    raise EnvironmentUnavailable(f"Python package index unavailable ({problem['reason']}). See {logfile}")
     raise SmokeFailure(f"Command exited with status {exit_code}. See {logfile}")
 
 
@@ -297,8 +314,10 @@ def check_arm_toolchain(shell, sdk, evidence, env):
         if re.search(r"fatal error: (?:stdint|stdlib|string)\.h:|"
                      r"cannot find (?:-l|[^\n]*?(?:\.specs|\.o))|"
                      r"cannot read spec file|"
+                     r"^(?:[^\n]*[/\\])?arm-check\.c:\d+:\d+: error: "
+                     r"no include path in which to search for (?:stdint|stdlib|string)\.h$|"
                      r"ld: error: .* uses VFP register arguments, [^\n]*libc_nano\.a\(",
-                     output, re.IGNORECASE):
+                     output, re.IGNORECASE | re.MULTILINE):
             raise EnvironmentUnavailable("ARM target headers or libraries are unavailable. See arm-toolchain/arm-check.log")
         raise SmokeFailure("The documented ARM toolchain probe failed. See arm-toolchain/arm-check.log")
     require((directory / "arm-check.elf").is_file(), "The documented ARM probe did not produce arm-check.elf")

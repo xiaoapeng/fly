@@ -3,7 +3,15 @@
   "id": "tool/renode",
   "kind": "tool",
   "label": "Renode 启动验证、日志和 GDB",
-  "discovery": {"label": "Renode", "source": "actions.py", "function": "find_renode"},
+  "discovery": {
+    "label": "Renode",
+    "candidates": [
+      {"root": "path", "path": "renode"},
+      {"root": "path", "path": "Renode.exe"},
+      {"root": "home", "path": "Applications/Renode.app/Contents/MacOS/renode", "system": "Darwin"},
+      {"root": "system", "path": "Applications/Renode.app/Contents/MacOS/renode", "system": "Darwin"}
+    ]
+  },
   "readme": {
     "name": "Renode",
     "prerequisites": "Install Renode 1.17.0 and make the `renode` executable available on PATH. A bounded run ends after the requested virtual time. Look for the firmware CRC followed by `(OK)` when RTT is enabled.",

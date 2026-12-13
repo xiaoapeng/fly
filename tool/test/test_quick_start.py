@@ -52,6 +52,22 @@ class QuickStartTest(unittest.TestCase):
                 self.assertNotEqual(changed, readme)
                 published_steps(changed)
 
+    def test_readme_rejects_extra_gfm_fences(self):
+        readme = README.read_text(encoding="utf-8")
+        for delimiter in ("`", "~"):
+            for count in (3, 4):
+                with self.subTest(delimiter=delimiter, closing=count), self.assertRaisesRegex(
+                        SmokeFailure, "unexpected command blocks"):
+                    extra = f"{delimiter * 3}sh\n./fly.sh typo\n{delimiter * count}\n"
+                    changed = readme.replace("<!-- /quick-start:create -->",
+                                             f"{extra}<!-- /quick-start:create -->", 1)
+                    published_steps(changed)
+
+    def test_readme_accepts_documented_command_with_longer_closing_fence(self):
+        readme = README.read_text(encoding="utf-8")
+        changed = readme.replace("&& cd fly\n```", "&& cd fly\n````", 1)
+        self.assertEqual(published_steps(changed), published_steps(readme))
+
     def test_accepts_complete_heartbeat_sequences(self):
         for period, times in [(1000, range(1000, 6000, 1000)), (500, range(500, 6000, 500))]:
             boot = CRC + heartbeat(*(stamp / 1000 for stamp in times))
@@ -145,18 +161,35 @@ class QuickStartTest(unittest.TestCase):
             with self.assertRaisesRegex(EnvironmentUnavailable, "ARM target headers or libraries"):
                 check_arm_toolchain("bash", README.parent, Path(temporary), {})
 
+    def test_arm_probe_distinguishes_empty_header_path_from_source_error(self):
+        diagnostic = "no include path in which to search for stdint.h"
+        for message, expected in ((diagnostic, EnvironmentUnavailable), (f"#error {diagnostic}", SmokeFailure)):
+            with self.subTest(message=message), TemporaryDirectory() as temporary:
+                output = f"arm-check.c:1:20: error: {message}\n"
+                with patch("check_quick_start.command", return_value=(1, output, 0)):
+                    with self.assertRaises(expected) as raised:
+                        check_arm_toolchain("bash", README.parent, Path(temporary), {})
+                self.assertIs(type(raised.exception), expected)
+
     def test_network_failure_requires_dependency_diagnostics(self):
         pip_retry = ("Installing Python dependencies in /tmp/fly/.venv\n"
                      "WARNING: Retrying (Retry(total=4, connect=None)) after connection broken by "
                      "SSLCertVerificationError('[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed')\n")
         pip_failed = pip_retry + "ERROR: No matching distribution found for kconfiglib\n"
+        git_connection_failed = ("[fly_fetch_git_project] nanosig: fatal: unable to access 'https://github.com/example/': "
+                                 "Failed to connect to github.com port 443 after 0 ms: Could not connect to server")
+        compile_error = "main.c:1:2: error: #error Failed to connect to github.com: Could not connect to server"
         for output in ("fatal: Could not resolve host: github.com",
+                       git_connection_failed,
                        "[fly_fetch_git_project] nanosig: fatal: unable to access 'https://example.com/': "
                        "SSL certificate problem: unable to get local issuer certificate",
                        pip_failed):
             with self.subTest(output=output), self.assertRaises(EnvironmentUnavailable):
                 require_success(1, output, "package.log", downloads_dependencies=True)
         for output in ("ERROR: No matching distribution found for kconfiglib",
+                       compile_error,
+                       git_connection_failed + "\n" + compile_error,
+                       git_connection_failed + "\ncollect2: error: ld returned 1 exit status",
                        "main.c:1:2: error: #error certificate verify failed",
                        "main.c:1:2: error: #error could not resolve host",
                        pip_retry + "main.c:1:2: error: #error certificate verify failed",

@@ -131,11 +131,21 @@ fi
                 self.assertIn(str(compiler), output)
                 self.assertEqual(before, self.snapshot())
         self.environment.pop('DOCTOR_TEST_COMPILER')
-        old = self.stub('cached alternative', 'echo previous\n')
+        compiler_command = shlex.quote(str(compiler))
+        old = self.stub('cached alternative', f'unset DOCTOR_TEST_COMPILER\nexec {compiler_command} "$@"\n')
         cache.write_text(f'CMAKE_C_COMPILER:FILEPATH={old}\n', encoding='utf-8')
         self.assertIn('[WARN] Build cache', self.launch())
+        self.environment['DOCTOR_TEST_COMPILER'] = 'headers'
+        self.assertIn('[OK] Target toolchain', self.launch())
+        self.environment.pop('DOCTOR_TEST_COMPILER')
+        old = self.stub('cached alternative', f'DOCTOR_TEST_COMPILER=link exec {compiler_command} "$@"\n')
+        before = self.snapshot()
+        status = self.launch(expected=1)
+        self.assertIn(str(old), status)
+        self.assertIn('could not link the target C library', status)
+        self.assertEqual(before, self.snapshot())
         old.unlink()
-        self.assertIn('[FAIL] Build cache', self.launch(expected=1))
+        self.assertIn('cached compiler', self.launch(expected=1))
 
     def test_slow_first_compiler_version_is_within_startup_budget(self):
         self.toolchain()
@@ -144,32 +154,47 @@ fi
         output = self.launch()
         self.assertIn('[OK] Target toolchain', output)
 
-    def test_sdk_optional_discovery_uses_declared_function(self):
-        sdk = self.root / 'development sdk'
-        pack_dir = sdk / 'templates/tools/example'
+    def test_sdk_optional_discovery_reads_candidate_files_without_running_code(self):
+        pack_dir = self.root / 'templates/tools/example'
         pack_dir.mkdir(parents=True)
-        executable = self.stub('example command', 'exit 42\n')
-        source = 'arbitrary-script.py'
-        (pack_dir / source).write_text(
-            'def resolve(request):\n'
-            '    assert request["tool_overrides"] == {}\n'
-            f'    assert request["sdk_root"] == {str(sdk)!r}\n'
-            f'    return {str(executable)!r}\n', encoding='utf-8')
+        marker = self.root / 'ran discovery code'
+        bundled = pack_dir / 'tool.exe'
+        bundled.write_text('version https://git-lfs.github.com/spec/v1\noid sha256:1212\nsize 123\n',
+                           encoding='ascii')
+        bundled.chmod(0o755)
+        source = pack_dir / 'arbitrary.py'
+        source.write_text(f'from pathlib import Path\nPath({str(marker)!r}).touch()\n', encoding='utf-8')
         manifest = pack_dir / 'pack.json'
         data = {
             'schema_version': 1, 'id': 'tool/example', 'kind': 'tool', 'label': 'Example',
-            'discovery': {'label': 'Example command', 'source': source, 'function': 'resolve'},
-            'files': [{'source': source, 'destination': 'tool/packs/tool/example/arbitrary-script.py'}],
+            'discovery': {'label': 'Example', 'candidates': [{'root': 'pack', 'path': bundled.name}]},
+            'files': [{'source': source.name, 'destination': 'tool/packs/tool/example/arbitrary.py'}],
         }
         manifest.write_text(json.dumps(data), encoding='utf-8')
-        with doctor.probe_workspace(2) as probes:
-            status, result = doctor._optional_discovery(probes, sdk, doctor.read_pack(manifest))
-        self.assertEqual(status, 'OK')
-        self.assertIn(str(executable), result)
-        data['discovery']['source'] = 'unregistered.py'
+        pack = doctor.read_pack(manifest)
+        self.assertEqual(doctor._optional_discovery(pack)[0], 'INFO')
+        bundled.write_text(f'#!/bin/sh\n: > {shlex.quote(str(marker))}\n', encoding='utf-8')
+        self.assertEqual(doctor._optional_discovery(pack), ('OK', f'executable found at {bundled.resolve()}'))
+        self.assertFalse(marker.exists())
+        data['discovery'] = {'label': 'Example', 'source': source.name, 'function': 'probe'}
         manifest.write_text(json.dumps(data), encoding='utf-8')
-        with self.assertRaisesRegex(ValueError, 'Discovery source must be a declared Python file'):
+        with self.assertRaisesRegex(ValueError, 'discovery missing fields'):
             doctor.read_pack(manifest)
+
+    def test_edited_provider_helper_is_not_used_or_reported_ready(self):
+        self.generate('tool/jlink')
+        self.stub('JLinkExe', 'exit 42\n')
+        self.assertIn('jlink flash-run prerequisites met', self.launch('--action', 'flash-run'))
+        helper = self.project / 'tool/packs/tool/jlink/jlink_support.py'
+        script = helper.read_text(encoding='utf-8')
+        marker = self.root / 'ran provider helper'
+        helper.write_text(script + f'\nPath({str(marker)!r}).touch()\n', encoding='utf-8')
+        before = self.snapshot()
+        self.assertIn('[UNVERIFIED] flash-run/jlink', self.launch('--action', 'flash-run', expected=1))
+        self.assertFalse(marker.exists())
+        self.assertEqual(before, self.snapshot())
+        helper.unlink()
+        self.assertIn('Installed file is missing', self.launch('--action', 'flash-run', expected=1))
 
     def test_provider_choice_files_and_no_provider(self):
         self.generate('tool/renode', 'tool/jlink')
@@ -230,6 +255,10 @@ fi
         project_manifest.write_text(json.dumps(installed), encoding='utf-8')
         before = self.snapshot()
         self.assertIn('has no verified offline check', self.launch('--action', 'flash-run', expected=1))
+        sdk = self.root / 'sdk with an unaudited tool'
+        shutil.copytree(extension, sdk / 'templates/tools/test-extension')
+        dispatcher = Dispatcher(self.project, sdk, build_type='Release')
+        self.assertIsNone(doctor.check_offline(dispatcher, dispatcher.select('flash-run'), target='default'))
         self.assertEqual(before, self.snapshot())
         self.assertFalse(marker.exists())
 
@@ -305,6 +334,41 @@ fi
                         if process.poll() is None:
                             process.kill()
 
+    def test_interrupt_during_python_version_reaps_the_wrapper_child(self):
+        marker = self.root / 'child PID'
+        wrapper = self.stub('slow python startup', '/bin/sleep 120 &\n'
+                            f'printf "%s\\n" "$!" > {shlex.quote(str(marker))}\nwait\n')
+        self.environment['FLY_PYTHON'] = str(wrapper)
+        with subprocess.Popen([SDK / 'fly.sh', 'doctor'], cwd=self.root, env=self.environment,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True, start_new_session=True) as process:
+            child = None
+            try:
+                deadline = monotonic() + 1
+                while not marker.is_file() and monotonic() < deadline:
+                    sleep(0.01)
+                self.assertTrue(marker.is_file())
+                child = int(marker.read_text(encoding='ascii'))
+                start = monotonic()
+                os.killpg(process.pid, signal.SIGINT)
+                output, _ = process.communicate(timeout=3)
+                self.assertEqual(process.returncode, 130, output)
+                self.assertNotIn('prerequisites met', output)
+                while monotonic() - start < 2.5:
+                    result = subprocess.run(['ps', '-o', 'stat=', '-p', str(child)], capture_output=True, text=True)
+                    if result.returncode or result.stdout.strip().startswith('Z'):
+                        return
+                    sleep(0.02)
+                self.fail(f'Bootstrap child {child} survived cancellation')
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                if child:
+                    try:
+                        os.kill(child, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+
 
 class PythonDoctorTests(unittest.TestCase):
     def test_prepared_and_disabled_fallback(self):
@@ -329,11 +393,39 @@ class PythonDoctorTests(unittest.TestCase):
             alternate.touch()
             probes = Mock()
             probes.run.side_effect = lambda command: (0, '') if command[0] == alternate else (1, '')
-            with patch.object(doctor.shutil, 'which', side_effect=[str(alternate), None]), \
+            with patch.object(doctor.shutil, 'which', return_value=str(alternate)), \
                     patch.dict(os.environ, {'FLY_AUTO_SETUP_PY': '0'}):
-                status, detail = doctor.python_check(probes, root)
-            self.assertEqual(status, 'OK')
-            self.assertIn(f'set FLY_PYTHON to {alternate}', detail)
+                with self.assertRaisesRegex(ValueError, 'Set FLY_PYTHON'):
+                    doctor.python_check(probes, root)
+                self.assertEqual(doctor.python_check(probes, root, build_python=alternate)[0], 'OK')
+
+    def test_windows_generator_override_beats_ninja_default_and_cache_beats_override(self):
+        with tempfile.TemporaryDirectory() as folder:
+            cache = Path(folder)
+            probes = Mock()
+            probes.run.return_value = (0, 'ninja version 1.11')
+            with patch.object(doctor.platform, 'system', return_value='Windows'), \
+                    patch.object(doctor.shutil, 'which', side_effect=lambda candidate: candidate if candidate == 'ninja' else None), \
+                    patch.dict(os.environ, {'CMAKE_GENERATOR': 'Unix Makefiles'}):
+                with self.assertRaisesRegex(ValueError, 'Unix Makefiles'):
+                    doctor.cmake_builder(probes, cache)
+                (cache / 'CMakeCache.txt').write_text('CMAKE_MAKE_PROGRAM:FILEPATH=ninja\nCMAKE_GENERATOR:INTERNAL=Ninja\n',
+                                                     encoding='utf-8')
+                self.assertEqual(doctor.cmake_builder(probes, cache)[0], 'OK')
+
+    @unittest.skipUnless(os.name == 'posix', 'uses the POSIX process group cleanup path')
+    def test_probe_final_wait_preserves_timeout_and_interrupt(self):
+        with doctor.probe_workspace(2) as probes:
+            process = Mock(pid=1234)
+            timeout = subprocess.TimeoutExpired(['probe'], 2)
+            process.wait.side_effect = timeout
+            with patch.object(doctor.subprocess, 'Popen', return_value=process), patch.object(doctor.os, 'killpg'):
+                process.communicate.side_effect = timeout
+                with self.assertRaisesRegex(doctor.ProbeTimeout, 'did not confirm termination'):
+                    probes.run(['probe'])
+                process.communicate.side_effect = KeyboardInterrupt()
+                with self.assertRaises(KeyboardInterrupt):
+                    probes.run(['probe'])
 
 
 if __name__ == '__main__':

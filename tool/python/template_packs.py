@@ -326,13 +326,18 @@ def read_pack(path):
             require(valid_relpath(item[key]), path, f"Invalid file {key}: {item[key]!r}")
     if "discovery" in data:
         discovery = data["discovery"]
-        fields(discovery, path, "discovery", ("label", "source", "function"))
-        require(text(discovery["label"]) and matches(IDENTIFIER, discovery["function"]),
-                path, "Invalid discovery label or function")
-        source = discovery["source"]
-        require(valid_relpath(source) and source.endswith(".py")
-                and any(item["source"] == source for item in data["files"]),
-                path, "Discovery source must be a declared Python file in the tool pack")
+        fields(discovery, path, "discovery", ("label", "candidates"))
+        require(text(discovery["label"]), path, "Invalid discovery label")
+        for candidate in array(discovery["candidates"], path, "discovery candidates",
+                               lambda value: isinstance(value, dict), nonempty=True):
+            fields(candidate, path, "discovery candidate", ("root", "path"), ("system", "machines"))
+            root, relative = candidate["root"], candidate["path"]
+            require(root in ("path", "home", "system", "pack") and valid_relpath(relative)
+                    and (root != "path" or "/" not in relative), path, "Invalid discovery candidate path")
+            if "system" in candidate:
+                require(text(candidate["system"]), path, "Invalid discovery platform")
+            if "machines" in candidate:
+                array(candidate["machines"], path, "discovery machines", text, nonempty=True, unique=True)
     if "cmake" in data:
         require(valid_relpath(data["cmake"]) and data["cmake"].endswith(".cmake"), path, "Invalid CMake entry")
     if "compatibility" in data:

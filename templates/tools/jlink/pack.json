@@ -3,7 +3,17 @@
   "id": "tool/jlink",
   "kind": "tool",
   "label": "J-Link 实板烧写、GDB 调试、RTT 日志和离线导出",
-  "discovery": {"label": "J-Link Commander", "source": "jlink_support.py", "function": "find_commander"},
+  "discovery": {
+    "label": "J-Link Commander",
+    "candidates": [
+      {"root": "path", "path": "JLink.exe", "system": "Windows"},
+      {"root": "pack", "path": "assets/win-x86/JLink.exe", "system": "Windows", "machines": ["x86", "i386", "i686"]},
+      {"root": "pack", "path": "assets/win-x64/JLink.exe", "system": "Windows", "machines": ["x86_64", "amd64", "arm64", "aarch64"]},
+      {"root": "path", "path": "JLinkExe", "system": "Darwin"},
+      {"root": "system", "path": "Applications/SEGGER/JLink/JLinkExe", "system": "Darwin"},
+      {"root": "path", "path": "JLinkExe", "system": "Linux"}
+    ]
+  },
   "readme": {
     "name": "J-Link",
     "prerequisites": "Install the SEGGER J-Link Software and Documentation Pack or use the applicable SDK bundled tools. Fetch the SDK's Git LFS assets when using bundled tools or exporting an offline ZIP. For device operations, connect the J-Link probe to the powered target board and confirm the board before writing.",
