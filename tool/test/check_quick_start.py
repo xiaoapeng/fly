@@ -5,6 +5,7 @@ import argparse
 from decimal import Decimal
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import platform
 import re
@@ -67,12 +68,26 @@ def write_json(path, data):
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
+def fences(markdown):
+    return re.findall(r"^[ \t]{0,3}(`{3,}|~{3,})[ \t]*([^\n]*?)\n(.*?)\n^ *\1[ \t]*$",
+                      markdown, re.MULTILINE | re.DOTALL)
+
+
 def published_steps(readme):
-    def block(stage, language):
+    def section(stage):
         marker = rf"<!-- quick-start:{stage} -->(.*?)<!-- /quick-start:{stage} -->"
         sections = re.findall(marker, readme, re.DOTALL)
         require(len(sections) == 1, f"README must have one {stage} block")
-        return re.findall(rf"^```{language}\n(.*?)\n```$", sections[0], re.MULTILINE | re.DOTALL)
+        return sections[0]
+
+    def block(stage, language):
+        return [body for _, tag, body in fences(section(stage)) if tag == language]
+
+    # Validate all fenced code in the marked steps before running any commands.
+    for stage, expected in (("create", ["sh", "sh", "bat", "bat"]), ("run", ["sh", "bat"]),
+                            ("edit", ["diff"]), ("rerun", ["sh", "bat"])):
+        require([tag for _, tag, _ in fences(section(stage))] == expected,
+                f"README {stage} has unexpected command blocks")
 
     sh_create = block("create", "sh")
     require(sh_create == [SDK_DOWNLOAD, BASH_CREATE], "README Bash creation differs from H2")
@@ -93,8 +108,7 @@ def published_steps(readme):
     require(old == "-static const ns_time_us_t heartbeat_period_us = 1000000u;"
             and new == "+static const ns_time_us_t heartbeat_period_us = 500000u;",
             "README must change only the heartbeat period from 1000000u to 500000u")
-    [edit_section] = re.findall(r"<!-- quick-start:edit -->(.*?)<!-- /quick-start:edit -->", readme, re.DOTALL)
-    paths = re.findall(r"`([^`\n]+\.c)`", edit_section)
+    paths = re.findall(r"`([^`\n]+\.c)`", section("edit"))
     require(paths == ["app/biz/heartbeat.c"], "README must identify the application heartbeat source")
     return sh_create[1], rounds, paths[0], old[1:], new[1:]
 
@@ -213,12 +227,12 @@ def verify_run_record(result, record, path, source):
             f"Expected successful {DURATION} ms Renode completion, got {record}")
 
 
-def command(shell, command_line, cwd, log, timeout):
+def command(shell, command_line, cwd, log, timeout, *, env=None):
     started = monotonic()
     with log.open("wb") as output:
         try:
             result = subprocess.run([shell, "-c", command_line], cwd=cwd, stdin=subprocess.DEVNULL,
-                                    stdout=output, stderr=subprocess.STDOUT, timeout=timeout, check=False)
+                                    stdout=output, stderr=subprocess.STDOUT, timeout=timeout, env=env, check=False)
         except subprocess.TimeoutExpired as error:
             raise SmokeFailure(f"Command exceeded {timeout} wall-clock seconds. See {log.name}") from error
     return result.returncode, log.read_text(encoding="utf-8", errors="replace"), monotonic() - started
@@ -269,6 +283,25 @@ def check_environment(shell, sdk, evidence):
         raise EnvironmentUnavailable("; ".join(problems))
 
 
+def check_arm_toolchain(shell, sdk, evidence, env):
+    guide = (sdk / "docs/guides/first-run-environment.md").read_text(encoding="utf-8")
+    section = guide.partition("## 工具链自检")[2].partition('<a name="renode">')[0]
+    blocks = {tag: body for _, tag, body in fences(section)}
+    require({"c", "sh"} <= blocks.keys(), "Environment guide is missing the C or shell toolchain probe")
+    directory = evidence / "arm-toolchain"
+    directory.mkdir()
+    (directory / "arm-check.c").write_text(blocks["c"], encoding="utf-8")
+    logfile = directory / "arm-check.log"
+    result, output, _ = command(shell, blocks["sh"], directory, logfile, 30, env=env)
+    if result:
+        if re.search(r"fatal error: (?:stdint|stdlib|string)\.h:|"
+                     r"cannot find (?:-l|[^\n]*?(?:\.specs|\.o))|"
+                     r"cannot read spec file", output, re.IGNORECASE):
+            raise EnvironmentUnavailable("ARM target headers or libraries are unavailable. See arm-toolchain/arm-check.log")
+        raise SmokeFailure("The documented ARM toolchain probe failed. See arm-toolchain/arm-check.log")
+    require((directory / "arm-check.elf").is_file(), "The documented ARM probe did not produce arm-check.elf")
+
+
 def run_smoke(args, report):
     sdk, evidence = args.sdk.resolve(), args.evidence.resolve()
     report["stage"] = "checkout"
@@ -285,12 +318,15 @@ def run_smoke(args, report):
     app = sdk.parent / "fly-project" / APP
     require(not app.exists(), f"Expected an empty application directory, found {app}")
 
+    env = {key: value for key, value in os.environ.items()
+           if not key.startswith("FLY_") and key not in {"PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV"}}
     report["stage"] = "readme"
     create, rounds, filename, before, after = published_steps(readme)
     report["stage"] = "environment"
     check_environment(args.shell, sdk, evidence)
+    check_arm_toolchain(args.shell, sdk, evidence, env)
     report["stage"] = "create"
-    result, output, _ = command(args.shell, f"{create} && pwd -P", sdk, evidence / "create.log", 60)
+    result, output, _ = command(args.shell, f"{create} && pwd -P", sdk, evidence / "create.log", 60, env=env)
     require_success(result, output, "create.log")
     require(output.splitlines()[-1] == str(app) and "Created" in output,
             f"Expected creation to enter {app}. See create.log")
@@ -315,12 +351,17 @@ def run_smoke(args, report):
             source.write_bytes(updated)
             (directory / "edit.diff").write_text(f"{filename}\n-{before}\n+{after}\n", encoding="utf-8")
         report["stage"] = f"{directory.name}/package"
-        result, output, _ = command(args.shell, package, app, directory / "make_img.log", 900)
+        result, output, _ = command(args.shell, package, app, directory / "make_img.log", 900, env=env)
         require_success(result, output, f"{directory.name}/make_img.log", downloads_dependencies=True)
         path, manifest, observed = package_evidence(app, output, directory)
         cache = app / "build/cmake/CMakeCache.txt"
-        require("CMAKE_GENERATOR:INTERNAL=Unix Makefiles\n" in cache.read_text(encoding="utf-8"),
-                "Expected the Unix Makefiles generator")
+        cache_data = cache.read_text(encoding="utf-8")
+        require("CMAKE_GENERATOR:INTERNAL=Unix Makefiles\n" in cache_data, "Expected the Unix Makefiles generator")
+        resolved = re.search(r"^FLY_RESOLVED_SDK_DIR:[^=]+=([^\n]+)$", cache_data, re.MULTILINE)
+        require(resolved, "CMake did not report the resolved SDK directory")
+        actual_sdk = Path(resolved[1]).resolve()
+        write_json(directory / "sdk.json", {"expected_sdk": str(sdk), "configured_sdk": str(actual_sdk)})
+        require(actual_sdk == sdk, f"CMake resolved SDK {actual_sdk}, expected the tested checkout {sdk}")
         require(original_raw is None or observed["raw"]["sha256"] != original_raw,
                 "Second-round raw BIN digest did not change")
         original_raw = observed["raw"]["sha256"]
@@ -329,7 +370,7 @@ def run_smoke(args, report):
         report["stage"] = f"{directory.name}/renode"
         records = fresh_records(app)
         try:
-            result, output, wall_seconds = command(args.shell, run, app, directory / "terminal.log", RENODE_COMMAND_WATCHDOG)
+            result, output, wall_seconds = command(args.shell, run, app, directory / "terminal.log", RENODE_COMMAND_WATCHDOG, env=env)
         except SmokeFailure:
             new_records = fresh_records(app) - records
             if len(new_records) == 1:
