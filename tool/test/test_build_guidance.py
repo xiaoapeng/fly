@@ -4,6 +4,7 @@ import io
 import os
 from pathlib import Path
 import shlex
+from subprocess import TimeoutExpired
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -14,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'python'))
 
 from action_protocol import ActionError
 from build_actions import _package_result
-from build_reporting import run_hints, run_summary
+from build_reporting import _check_ready, run_hints, run_summary
 from user_guidance import BuildOutput, app_path, build_command, command_line, enabled
 
 
@@ -74,6 +75,10 @@ class GuidanceTests(unittest.TestCase):
         self.assertEqual(output.memory, [('m_text', '36272 B', '785408 B'), ('m_ram', '1258 B', '256 KB'),
                                          ('unallocated', '0 B', '0 B'), ('late', '200 B', '1 KB')])
         self.assertFalse(BuildOutput().memory)
+
+    @patch('doctor.check_offline', side_effect=TimeoutExpired('probe', 2))
+    def test_optional_tool_timeout_is_unverified(self, check):
+        self.assertIsNone(_check_ready(None, {}, 'default', 'artifact'))
 
     @patch('build_reporting.enabled', return_value=True)
     @patch('user_guidance.enabled', return_value=True)

@@ -77,6 +77,7 @@ class DoctorLauncherTests(unittest.TestCase):
             self.stub(f'arm-none-eabi-{name}', 'printf "%s\\n" "test binutils version 1"\n')
         return self.stub('arm-none-eabi-gcc', '''
 if [ "$1" = --version ]; then
+    if [ "${DOCTOR_TEST_COMPILER:-}" = cold ]; then command -p sleep 3; fi
     echo 'Test arm-none-eabi-gcc 99'
     exit 0
 fi
@@ -135,6 +136,40 @@ fi
         self.assertIn('[WARN] Build cache', self.launch())
         old.unlink()
         self.assertIn('[FAIL] Build cache', self.launch(expected=1))
+
+    def test_slow_first_compiler_version_is_within_startup_budget(self):
+        self.toolchain()
+        self.generate()
+        self.environment['DOCTOR_TEST_COMPILER'] = 'cold'
+        output = self.launch()
+        self.assertIn('[OK] Target toolchain', output)
+
+    def test_sdk_optional_discovery_uses_declared_function(self):
+        sdk = self.root / 'development sdk'
+        pack_dir = sdk / 'templates/tools/example'
+        pack_dir.mkdir(parents=True)
+        executable = self.stub('example command', 'exit 42\n')
+        source = 'arbitrary-script.py'
+        (pack_dir / source).write_text(
+            'def resolve(request):\n'
+            '    assert request["tool_overrides"] == {}\n'
+            f'    assert request["sdk_root"] == {str(sdk)!r}\n'
+            f'    return {str(executable)!r}\n', encoding='utf-8')
+        manifest = pack_dir / 'pack.json'
+        data = {
+            'schema_version': 1, 'id': 'tool/example', 'kind': 'tool', 'label': 'Example',
+            'discovery': {'label': 'Example command', 'source': source, 'function': 'resolve'},
+            'files': [{'source': source, 'destination': 'tool/packs/tool/example/arbitrary-script.py'}],
+        }
+        manifest.write_text(json.dumps(data), encoding='utf-8')
+        with doctor.probe_workspace(2) as probes:
+            status, result = doctor._optional_discovery(probes, sdk, doctor.read_pack(manifest))
+        self.assertEqual(status, 'OK')
+        self.assertIn(str(executable), result)
+        data['discovery']['source'] = 'unregistered.py'
+        manifest.write_text(json.dumps(data), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'Discovery source must be a declared Python file'):
+            doctor.read_pack(manifest)
 
     def test_provider_choice_files_and_no_provider(self):
         self.generate('tool/renode', 'tool/jlink')

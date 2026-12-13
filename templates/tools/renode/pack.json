@@ -3,6 +3,7 @@
   "id": "tool/renode",
   "kind": "tool",
   "label": "Renode 启动验证、日志和 GDB",
+  "discovery": {"label": "Renode", "source": "actions.py", "function": "find_renode"},
   "readme": {
     "name": "Renode",
     "prerequisites": "Install Renode 1.17.0 and make the `renode` executable available on PATH. A bounded run ends after the requested virtual time. Look for the firmware CRC followed by `(OK)` when RTT is enabled.",

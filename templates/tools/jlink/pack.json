@@ -3,6 +3,7 @@
   "id": "tool/jlink",
   "kind": "tool",
   "label": "J-Link 实板烧写、GDB 调试、RTT 日志和离线导出",
+  "discovery": {"label": "J-Link Commander", "source": "jlink_support.py", "function": "find_commander"},
   "readme": {
     "name": "J-Link",
     "prerequisites": "Install the SEGGER J-Link Software and Documentation Pack or use the applicable SDK bundled tools. Fetch the SDK's Git LFS assets when using bundled tools or exporting an offline ZIP. For device operations, connect the J-Link probe to the powered target board and confirm the board before writing.",

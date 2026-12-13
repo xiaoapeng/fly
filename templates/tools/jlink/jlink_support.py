@@ -90,6 +90,10 @@ def tool(request, tool_id):
     return None
 
 
+def find_commander(request):
+    return tool(request, "jlink")
+
+
 def check_tool(request, tool_id, hint):
     missing = [] if tool(request, tool_id) else [{"id": tool_id, "message": hint}]
     return {"available": not missing, "missing": missing}
