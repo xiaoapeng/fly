@@ -236,14 +236,19 @@ def maintenance(composition, shells, host):
         f"[Direct CMake builds]({FLY_GUIDES}/application-workflow.md#直接运行-cmake)",
     ]
     if not host:
-        result.append(
+        result.extend((
             "The root [`CMakeLists.txt`](CMakeLists.txt) declares the `default` package and its `APP` partition. "
-            "A partition uses `NAME:VERSION:ADDRESS:CAPACITY:BIN`. To add a bootloader, append a `BOOT` entry, "
-            "register its build target in `DEPENDS` and add `SYMBOLS BOOT <target>` for its symbols. "
-            "Relative BIN paths use the CMake build directory. Use `make_img --artifact` with the path "
+            "Use `FIRMWARE_TARGETS` with `NAME:VERSION:ADDRESS:CAPACITY:CMAKE_TARGET` for firmware built by this project. "
+            "To add a bootloader, call `fly_add_target_bin(bootloader)` in the CMake directory that defines the "
+            "executable and add `BOOT:1.2.3:${BOOT_FLASH_ADDRESS}:${BOOT_FLASH_SIZE}:bootloader` to `FIRMWARE_TARGETS`. "
+            "Use the address and capacity from your partition layout. Packaging builds the target and collects its BIN, ELF, and `.debug`.",
+            "Use `FIRMWARE_LIST` with `NAME:VERSION:ADDRESS:CAPACITY:BIN` for prebuilt BINs. Relative BIN paths "
+            "use the CMake build directory of the package declaration. Add `EXTERNAL_SYMBOLS` to include an external "
+            "partition's ELF and optional debug file. Existing declarations using `SYMBOLS` and `DEPENDS` still work.",
+            "Use `make_img --artifact` with the path "
             "to an archive's `manifest.json` to validate it. Each target and build type has "
-            "its own `CURRENT.json` pointer. Package archives persist after `distclean`."
-        )
+            "its own `CURRENT.json` pointer. Package archives persist after `distclean`.",
+        ))
     if any("artifact" in action["inputs"] for action in composition.actions.values()):
         result.append("Use `--artifact` with an archive's `manifest.json` to select it for "
                       "tool operations that accept an archive.")
