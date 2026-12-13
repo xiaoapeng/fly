@@ -21,8 +21,8 @@ def request(build_dir):
     return True
 
 
-def configured_packages(project, build_dir, build_type):
-    """Return package names, or None when the target graph cannot be verified."""
+def configured_package_targets(project, build_dir, build_type):
+    """Return names inferred from target spelling, without assuming they publish."""
     reply = build_dir / '.cmake/api/v1/reply'
     index = max(reply.glob('index-*.json'), default=None)
     if index is None:

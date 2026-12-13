@@ -10,7 +10,7 @@ from time import monotonic
 
 from action_protocol import ActionError, HASH_PATTERN, ID_PATTERN, KEY_PATTERN, read_json, string
 from build_reporting import artifact_summary, package_choices, run_hints, run_summary
-from cmake_package_targets import configured_packages, request as request_package_targets
+from cmake_package_targets import configured_package_targets, request as request_package_targets
 from user_guidance import BuildOutput, app_path, emit, enabled
 from project_actions import (Dispatcher, binding_key, build_tree_lock, choose_profile, file_lock, parse_endpoint,
                              project_fingerprint, verify_build_symbols)
@@ -79,10 +79,14 @@ def _load_current(paths, target, build_type):
                           f'{error} — run ./build.sh make_img {target} --build-type {build_type}') from error
 
 
+def _sdk_packages(paths, cache):
+    names = cache(paths.cmake, 'FLY_FIRMWARE_IMAGE_TARGETS') or ''
+    return set(names.split(';')) - {''}
+
+
 def _package_result(paths, receipt, target, build_type, cache):
     if not receipt.exists():
-        declared = (cache(paths.cmake, 'FLY_FIRMWARE_IMAGE_TARGETS') or '').split(';')
-        if target in declared:
+        if target in _sdk_packages(paths, cache):
             raise ActionError('ARTIFACT_INVALID', 'The SDK packager did not report an artifact for this build.')
         # Application-defined packaging targets may publish CURRENT without
         # using the SDK packager. Verify the archive without claiming a new publish.
@@ -176,7 +180,7 @@ def execute(paths, args, *, cache, configure, build_target, started=None):
             receipt = Path(scratch) / 'receipt.json'
             output = BuildOutput() if pack_guided else None
             inspect_targets = pack_guided and request_package_targets(paths.cmake)
-            known = configured_packages(paths.project, paths.cmake, build_type) if inspect_targets else None
+            known = configured_package_targets(paths.project, paths.cmake, build_type) if inspect_targets else None
             # An unknown entry may be newly declared by CMake, for example
             # through a glob whose new files are not yet in the previous reply.
             force = inspect_targets and (known is None or target not in known)
@@ -192,9 +196,11 @@ def execute(paths, args, *, cache, configure, build_target, started=None):
             except (OSError, ValueError, CalledProcessError) as error:
                 if (inspect_targets and isinstance(error, CalledProcessError)
                         and error.cmd[:2] == ['cmake', '--build']):
-                    available = configured_packages(paths.project, paths.cmake, build_type)
-                    if available is not None and target not in available:
-                        package_choices(target, available, args.build_type)
+                    targets = configured_package_targets(paths.project, paths.cmake, build_type)
+                    if targets is not None and target not in targets:
+                        # A matching target name is enough to accept an explicit
+                        # request, but only SDK registration establishes a publisher.
+                        package_choices(target, targets & _sdk_packages(paths, cache), args.build_type)
                         raise MissingPackageTarget(error.returncode, error.cmd) from error
                 stage = output.stage if output else None
                 detail = f' Last reported stage: {stage}.' if stage else ''

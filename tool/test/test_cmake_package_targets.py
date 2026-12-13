@@ -1,25 +1,36 @@
 """Package guidance uses CMake's own target graph, including application targets."""
 
+from contextlib import redirect_stderr, redirect_stdout
+import io
+import json
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'python'))
 
-from cmake_package_targets import configured_packages, request
+from build import get_cmake_cache_value
+from build_actions import MissingPackageTarget, execute
+from cmake_package_targets import configured_package_targets, request
+from firmware_payload import load_artifact
+
+
+SDK = Path(__file__).resolve().parents[2]
+GENERATORS = [(name, tool) for name, tool in (('Unix Makefiles', 'make'), ('Ninja', 'ninja'))
+              if shutil.which(tool)]
 
 
 @unittest.skipUnless(shutil.which('cmake'), 'CMake is required')
 class PackageTargetsTests(unittest.TestCase):
     def test_latest_configuration_includes_app_targets_and_nested_edits(self):
-        generators = [(name, tool) for name, tool in (('Unix Makefiles', 'make'), ('Ninja', 'ninja'))
-                      if shutil.which(tool)]
-        if not generators:
+        if not GENERATORS:
             self.skipTest('Make or Ninja is required')
-        for generator, _ in generators:
+        for generator, _ in GENERATORS:
             with self.subTest(generator=generator), TemporaryDirectory(prefix='fly package targets ') as tmp:
                 project = Path(tmp).resolve()
                 build = project / 'out'
@@ -35,22 +46,90 @@ class PackageTargetsTests(unittest.TestCase):
                 declarations.write_text('add_custom_target(app-release_make_img)\n'
                                         'add_custom_target(local_make_img)\n', encoding='utf-8')
                 self.assertTrue(request(build))
-                self.assertIsNone(configured_packages(project, build, 'Debug'))
+                self.assertIsNone(configured_package_targets(project, build, 'Debug'))
                 configure = ['cmake', '-S', str(project), '-B', str(build), '-G', generator,
                              '-DCMAKE_BUILD_TYPE=Debug']
                 self.configure(configure)
-                self.assertEqual(configured_packages(project, build, 'Debug'), {'app-release', 'local'})
-                self.assertIsNone(configured_packages(project, build, 'Release'))
+                self.assertEqual(configured_package_targets(project, build, 'Debug'), {'app-release', 'local'})
+                self.assertIsNone(configured_package_targets(project, build, 'Release'))
 
                 declarations.write_text('add_custom_target(boot-release_make_img)\n', encoding='utf-8')
-                self.assertIsNone(configured_packages(project, build, 'Debug'))
+                self.assertIsNone(configured_package_targets(project, build, 'Debug'))
                 self.configure(configure)
-                self.assertEqual(configured_packages(project, build, 'Debug'), {'boot-release'})
+                self.assertEqual(configured_package_targets(project, build, 'Debug'), {'boot-release'})
 
                 # An unusable reply must never be mistaken for an empty graph.
                 reply = max((build / '.cmake/api/v1/reply').glob('index-*.json'))
                 reply.write_text('{}', encoding='utf-8')
-                self.assertIsNone(configured_packages(project, build, 'Debug'))
+                self.assertIsNone(configured_package_targets(project, build, 'Debug'))
+
+    def test_available_commands_require_sdk_registration(self):
+        if not GENERATORS:
+            self.skipTest('Make or Ninja is required')
+        for generator, _ in GENERATORS:
+            with self.subTest(generator=generator), TemporaryDirectory(prefix='fly publisher choices ') as tmp:
+                project = Path(tmp).resolve()
+                build = project / 'build'
+                paths = SimpleNamespace(project=project, cmake=build, sdk=SDK, images=project / 'image')
+                (project / 'raw.bin').write_bytes(b'firmware')
+                (project / 'CMakeLists.txt').write_text(f"""
+cmake_minimum_required(VERSION 3.21)
+project(fixture NONE)
+set(Python3_EXECUTABLE "{Path(sys.executable).as_posix()}")
+include("{SDK.as_posix()}/cmake/firmware-image.cmake")
+include(publishers.cmake)
+add_custom_target(asset-check_make_img COMMAND "${{CMAKE_COMMAND}}" -E touch "${{CMAKE_BINARY_DIR}}/asset-check-ran")
+add_custom_target(custom_make_img
+    COMMAND "${{Python3_EXECUTABLE}}" "{SDK.as_posix()}/tool/python/firmware_payload.py"
+        --project-root "${{CMAKE_SOURCE_DIR}}" --target custom --build-type "$<CONFIG>"
+        --board-id board/fixture --chip test --core-id core0 --firmware-name fixture
+        --firmware-parts "APP:1.0.0:0x0:0x1000:${{CMAKE_SOURCE_DIR}}/raw.bin"
+    VERBATIM)
+""", encoding='utf-8')
+                rules = project / 'publishers.cmake'
+                rules.write_text(f"""
+fly_add_firmware_image(app-release IMAGE_NAME fixture BOARD_ID board/fixture CHIP test CORE_ID core0
+    FIRMWARE_LIST "APP:1.0.0:0x0:0x1000:{(project / 'raw.bin').as_posix()}")
+""", encoding='utf-8')
+
+                def configure(_, build_type, *, force, guided):
+                    if force or not (build / 'CMakeCache.txt').exists():
+                        self.configure(['cmake', '-S', str(project), '-B', str(build), '-G', generator,
+                                        f'-DCMAKE_BUILD_TYPE={build_type}'])
+
+                def build_target(_, target, **_options):
+                    subprocess.run(['cmake', '--build', str(build), '--target', target], check=True,
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30)
+
+                args = SimpleNamespace(command='make_img', target='typo', build_type='Debug',
+                                       tool=[], list=False, via=None, artifact=None)
+                callbacks = dict(cache=get_cmake_cache_value, configure=configure, build_target=build_target)
+                with patch('build_actions.Dispatcher') as dispatcher, patch('build_actions.enabled', return_value=True), patch(
+                        'build_reporting.enabled', return_value=True), patch('user_guidance.enabled', return_value=True):
+                    dispatcher.return_value.artifact.side_effect = load_artifact
+                    with redirect_stderr(io.StringIO()) as stderr, self.assertRaises(MissingPackageTarget) as failure:
+                        execute(paths, args, **callbacks)
+                    self.assertEqual(failure.exception.returncode, 1 if generator == 'Ninja' else 2)
+                    self.assertIn('make_img app-release --build-type Debug', stderr.getvalue())
+                    self.assertNotIn('asset-check', stderr.getvalue())
+                    self.assertNotIn('custom', stderr.getvalue())
+                    self.assertFalse((build / 'asset-check-ran').exists())
+
+                    # Explicitly invoking the unregistered publisher still uses
+                    # its verified CURRENT archive when it supplies no receipt.
+                    args.target = 'custom'
+                    with redirect_stderr(io.StringIO()) as stderr, redirect_stdout(io.StringIO()) as stdout:
+                        execute(paths, args, **callbacks)
+                    self.assertIn('Current package verified', stderr.getvalue())
+                    self.assertEqual(json.loads(stdout.getvalue())['target'], 'custom')
+
+                    rules.write_text('# Applications can define only custom targets.\n', encoding='utf-8')
+                    args.target = 'typo'
+                    with redirect_stderr(io.StringIO()) as stderr, self.assertRaises(MissingPackageTarget):
+                        execute(paths, args, **callbacks)
+                    self.assertIn('No confirmed firmware packages', stderr.getvalue())
+                    self.assertNotIn('make_img ', stderr.getvalue())
+                    self.assertFalse((build / 'asset-check-ran').exists())
 
     def configure(self, command):
         result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
