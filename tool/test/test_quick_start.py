@@ -8,6 +8,7 @@ from unittest.mock import patch
 from check_quick_start import (
     EnvironmentUnavailable,
     SmokeFailure,
+    check_arm_toolchain,
     check_environment,
     check_run,
     command,
@@ -137,6 +138,13 @@ class QuickStartTest(unittest.TestCase):
                     with self.assertRaisesRegex(EnvironmentUnavailable, "renode unavailable"):
                         check_environment("bash", directory, directory)
             self.assertTrue((directory / "environment.json").is_file())
+    def test_arm_probe_recognizes_linker_fallback_to_incompatible_newlib(self):
+        output = ("/bin/ld: error: arm-check.elf uses VFP register arguments, "
+                  "/arm-none-eabi/lib/libc_nano.a(libc_a-atoi.o) does not\n")
+        with TemporaryDirectory() as temporary, patch("check_quick_start.command", return_value=(1, output, 0)):
+            with self.assertRaisesRegex(EnvironmentUnavailable, "ARM target headers or libraries"):
+                check_arm_toolchain("bash", README.parent, Path(temporary), {})
+
     def test_network_failure_requires_dependency_diagnostics(self):
         pip_retry = ("Installing Python dependencies in /tmp/fly/.venv\n"
                      "WARNING: Retrying (Retry(total=4, connect=None)) after connection broken by "

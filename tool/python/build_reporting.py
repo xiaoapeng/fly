@@ -70,7 +70,7 @@ def _check_ready(dispatcher, action, target, kind):
 
     try:
         return check_offline(dispatcher, action, target=target, input_kind=kind)
-    except (OSError, ValueError):
+    except (OSError, ValueError, subprocess.SubprocessError):
         return None
 
 
@@ -162,7 +162,12 @@ def run_summary(dispatcher, action, target, data, *, artifact_path=None, artifac
             if metadata['status'] != 'ok' or metadata['artifact_id'] != data['artifact_id']:
                 return
             logfile = record.parent / metadata['rtt_log']
-            if logfile.resolve().parent != record.parent.resolve():
+            try:
+                contained = logfile.resolve().parent == record.parent.resolve()
+            except RuntimeError:
+                contained = False
+            if not contained:
+                emit('Run completed. The RTT log path is unavailable.')
                 return
             if not logfile.is_file():
                 emit('Run completed. The RTT log file is unavailable.')

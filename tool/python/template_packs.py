@@ -300,7 +300,7 @@ def read_pack(path):
         "board": (("board",), ()),
         "app": (("app",), ()),
         "support": ((), ("config_defaults", "log_sink", "settings")),
-        "tool": ((), ("models", "settings")),
+        "tool": ((), ("models", "settings", "discovery")),
     }
     kind = data.get("kind") if isinstance(data, dict) else None
     require(isinstance(kind, str) and kind in category, path, "Unknown pack kind")
@@ -324,6 +324,15 @@ def read_pack(path):
         fields(item, path, "file", ("source", "destination"))
         for key in item:
             require(valid_relpath(item[key]), path, f"Invalid file {key}: {item[key]!r}")
+    if "discovery" in data:
+        discovery = data["discovery"]
+        fields(discovery, path, "discovery", ("label", "source", "function"))
+        require(text(discovery["label"]) and matches(IDENTIFIER, discovery["function"]),
+                path, "Invalid discovery label or function")
+        source = discovery["source"]
+        require(valid_relpath(source) and source.endswith(".py")
+                and any(item["source"] == source for item in data["files"]),
+                path, "Discovery source must be a declared Python file in the tool pack")
     if "cmake" in data:
         require(valid_relpath(data["cmake"]) and data["cmake"].endswith(".cmake"), path, "Invalid CMake entry")
     if "compatibility" in data:

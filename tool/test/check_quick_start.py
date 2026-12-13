@@ -296,7 +296,9 @@ def check_arm_toolchain(shell, sdk, evidence, env):
     if result:
         if re.search(r"fatal error: (?:stdint|stdlib|string)\.h:|"
                      r"cannot find (?:-l|[^\n]*?(?:\.specs|\.o))|"
-                     r"cannot read spec file", output, re.IGNORECASE):
+                     r"cannot read spec file|"
+                     r"ld: error: .* uses VFP register arguments, [^\n]*libc_nano\.a\(",
+                     output, re.IGNORECASE):
             raise EnvironmentUnavailable("ARM target headers or libraries are unavailable. See arm-toolchain/arm-check.log")
         raise SmokeFailure("The documented ARM toolchain probe failed. See arm-toolchain/arm-check.log")
     require((directory / "arm-check.elf").is_file(), "The documented ARM probe did not produce arm-check.elf")

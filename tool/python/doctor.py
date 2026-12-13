@@ -18,11 +18,12 @@ from arch_registry import discover, for_board, resolve_board
 from build import BuildPaths, get_cmake_cache_value, load_env
 from build_environment import DEPENDENCIES, configure_cli_output
 from project_actions import Dispatcher
-from template_packs import local_path, project_pack_path, read_pack
+from template_packs import discover as discover_packs, local_path, project_pack_path, read_pack
 
 
 SDK = Path(__file__).resolve().parents[2]
 MIN_CMAKE = (3, 21)
+COMPILER_VERSION_TIMEOUT = 6
 C_SOURCE = '''#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -181,7 +182,7 @@ def candidate_path(name):
     return None
 
 
-def version_check(probes, name, *, minimum=None):
+def version_check(probes, name, *, minimum=None, timeout=2):
     path = shutil.which(name)
     if not path:
         candidate = candidate_path(name)
@@ -189,7 +190,7 @@ def version_check(probes, name, *, minimum=None):
             raise ValueError(f'{candidate} cannot execute')
         raise ValueError(f'{name} was not found in PATH')
     path = os.path.abspath(path)
-    status, output = probes.run([path, '--version'])
+    status, output = probes.run([path, '--version'], timeout=timeout)
     if status:
         raise ValueError(f'{path} could not run: {first_line(output)}')
     if minimum:
@@ -404,8 +405,9 @@ def compiler_check(probes, sdk, architecture):
         # Apple ld's -v prints its version but exits with a missing-arguments error.
         if tool == 'LINKER' and architecture.host_system == 'Darwin':
             continue
+        timeout = COMPILER_VERSION_TIMEOUT if tool in ('C_COMPILER', 'CXX_COMPILER') else 2
         try:
-            status, output = probes.run([path, '--version'])
+            status, output = probes.run([path, '--version'], timeout=timeout)
         except OSError as error:
             raise ValueError(f'{path} cannot execute: {error.strerror}') from error
         if status:
@@ -445,7 +447,7 @@ def cache_check(probes, paths, current):
         raise ValueError(f'cached compiler {cached} cannot execute; current search selects {current or "no usable compiler"}. {recovery}')
     if current and not same_program(resolved, current):
         try:
-            version_check(probes, resolved)
+            version_check(probes, resolved, timeout=COMPILER_VERSION_TIMEOUT)
         except OSError as error:
             raise ValueError(f'cached compiler {cached} cannot execute; current compiler {current}. {recovery}') from error
         except ValueError as error:
@@ -456,17 +458,18 @@ def cache_check(probes, paths, current):
     return 'OK', f'cached and current compiler refer to the same program ({cached})'
 
 
-def _optional_discovery(probes, sdk, provider):
-    source = sdk / 'templates/tools' / provider
-    module, function = (('actions', 'find_renode') if provider == 'renode' else ('jlink_support', 'tool'))
-    arguments = "request" if provider == 'renode' else "request, 'jlink'"
+def _optional_discovery(probes, sdk, pack):
+    discovery = pack.data['discovery']
+    source = local_path(pack.path.parent, discovery['source'], pack.path)
     script = (
-        f'import sys; sys.path[:0] = {list(map(str, (source, sdk / "tool/python")))!r}; '
-        f'from {module} import {function}; '
-        f'request = {dict(tool_overrides={}, sdk_root=str(sdk))!r}; '
-        f'print({function}({arguments}) or "")'
+        'import runpy, sys; from pathlib import Path; '
+        'source, function, sdk = sys.argv[1:]; '
+        'sys.path[:0] = [str(Path(source).parent), str(Path(sdk) / "tool/python")]; '
+        'discover = runpy.run_path(source)[function]; '
+        'print(discover(dict(tool_overrides={}, sdk_root=sdk)) or "")'
     )
-    status, output = probes.run([sys.executable, '-I', '-B', '-c', script], env=dict(os.environ, FLY_SDK_DIR=str(sdk)))
+    status, output = probes.run([sys.executable, '-I', '-B', '-c', script, source, discovery['function'], sdk],
+                                env=dict(os.environ, FLY_SDK_DIR=str(sdk)))
     if status:
         raise ProbeTimeout(first_line(output))
     return ('OK', f'executable found at {output}') if output else ('INFO', 'executable not found (optional)')
@@ -589,8 +592,15 @@ def _run(sdk, project, options, sdk_info=None):
             _inspect_actions(report, probes, dispatcher, selected=selected, windows=os.name == 'nt',
                              cached_gdb=get_cmake_cache_value(paths.cmake, 'CMAKE_GDB'))
         else:
-            for provider in ('renode', 'jlink'):
-                report.inspect(provider, lambda: _optional_discovery(probes, sdk, provider), required=False)
+            try:
+                packs = discover_packs(sdk / 'templates')
+            except (OSError, ValueError) as error:
+                report.line('UNVERIFIED', 'Optional tools', str(error))
+            else:
+                for pack in packs.values():
+                    if 'discovery' in pack.data:
+                        report.inspect(pack.data['discovery']['label'], lambda: _optional_discovery(probes, sdk, pack),
+                                       required=False)
         if selected:
             return report.finish(f'{selected["provider"]} flash-run')
         return report.finish('Build' if project else 'Base build')
