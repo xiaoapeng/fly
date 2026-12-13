@@ -31,6 +31,18 @@ python3 tool/test/check_standalone_projects.py
 
 FRDM-MCXN947 的配置回归覆盖三个默认模板，包括菜单里的可用选项。尝试关闭必需的 nanosig 或切换到另一种调度器时，`loadconfig` 应报出声明约束的包和冲突选项，并保留原配置和生成的配置文件。独立测试包通过自己的清单声明必需项，并用模拟菜单保存检查冲突配置的处理。ARM 回归还会直接运行 CMake 配置和增量构建验证冲突拦截，恢复有效配置后重建，并在同一构建目录关闭可选的 Factory Data 后重新编译。
 
+<a name="quick-start"></a>
+
+## 首页快速开始冒烟
+
+准备[编译工具和 Renode 1.17.0](../../docs/guides/first-run-environment.md)。脚本使用 Make，在一个有写入权限的空工作目录内检出待测版本为 `fly/`，无需预建 SDK 虚拟环境或依赖缓存。从该工作目录执行下面的命令。macOS 的 zsh + Make 组合追加 `--shell zsh`。
+
+~~~sh
+python3 fly/tool/test/check_quick_start.py --sdk fly --expected-sha "$(git -C fly rev-parse HEAD)" --evidence quick-start-evidence
+~~~
+
+脚本按同版首页创建 FRDM-MCXN947 Core 0 的 `quick-demo`，执行两次打包与 6000 毫秒仿真，轮次之间只修改心跳间隔。查看证据目录的 `report.json` 和两轮 `result.json`。失败时按报告中的阶段定位对应日志，第一轮证据仍会保留。退出码 0 表示通过，1 表示行为失败，2 表示环境未验证。 [PR 作业](../../docs/CI.md#首页快速开始)
+
 ## GD32E535 官方外设库
 
 在 GD32E535 应用目录运行 `./build.sh build`，按提示确认许可并下载官方库到同一 SDK 的缓存。然后在 SDK 根目录运行普通 ARM 矩阵。该矩阵还会让 GD32E535 裸机工程的板级初始化调用官方 GPIO 和 RCU 驱动，检查编译和链接。普通 Renode 矩阵验证使用官方库构建的默认固件。

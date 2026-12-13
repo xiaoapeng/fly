@@ -152,3 +152,85 @@ jobs:
         run: .\.venv\Scripts\python.exe tool/test/check_standalone_projects.py --sdk-setup-only
       - name: Verify Windows package directory junctions
         run: .\.venv\Scripts\python.exe tool/test/check_standalone_projects.py --image-links-only
+
+  quick-start:
+    name: quick-start
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      EXPECTED_SHA: ${{ github.sha }}
+      EVIDENCE: ${{ github.workspace }}/quick-start-evidence
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: fly
+          persist-credentials: false
+      - name: Prepare Ubuntu and Renode 1.17.0
+        id: prepare
+        env:
+          RENODE_URL: https://github.com/renode/renode/releases/download/v1.17.0/renode-1.17.0.linux-portable.tar.gz
+          RENODE_SHA256: 4ba7c68b59e2447f188ef4b4b112fcccd2802582c460beedceb63b84e5605a5f
+        run: |
+          mkdir -p "$EVIDENCE"
+          exec > >(tee "$EVIDENCE/environment-install.log") 2>&1
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends git python3 python3-venv python3-pip \
+            cmake make gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi
+          installation="$RUNNER_TEMP/renode-1.17.0"
+          mkdir "$installation"
+          archive="$RUNNER_TEMP/renode.tar.gz"
+          curl --fail --location --retry 3 --silent --show-error --output "$archive" "$RENODE_URL"
+          printf '%s  %s\n' "$RENODE_SHA256" "$archive" | sha256sum --check
+          tar -xzf "$archive" --strip-components=1 -C "$installation"
+          printf '%s\n' "$installation" >> "$GITHUB_PATH"
+      - name: Run the README quick start
+        run: python3 fly/tool/test/check_quick_start.py --sdk fly --expected-sha "$EXPECTED_SHA" --evidence "$EVIDENCE"
+      - name: Report quick-start outcome
+        if: always()
+        env:
+          INSTALL_RESULT: ${{ steps.prepare.outcome }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          root = Path(os.environ["EVIDENCE"])
+          root.mkdir(parents=True, exist_ok=True)
+          path = root / "report.json"
+          if path.is_file():
+              result = json.loads(path.read_text())
+          else:
+              install_failed = os.environ["INSTALL_RESULT"] == "failure"
+              result = {
+                  "status": "environment unverified" if install_failed else "unverified",
+                  "expected_sha": os.environ["EXPECTED_SHA"],
+                  "stage": "environment installation" if install_failed else "missing smoke result",
+                  "message": "See environment-install.log" if install_failed else "See the preceding job steps",
+                  "runs": [],
+              }
+              path.write_text(json.dumps(result, indent=2) + "\n")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              print("## README quick start", file=summary)
+              print(f"\n**{result['status'].upper()}** · {result['stage']} · {result['message']}", file=summary)
+              print(f"\nCommit requested: `{result['expected_sha']}`", file=summary)
+              print(f"\nCommit tested: `{result.get('tested_sha', 'unverified')}`", file=summary)
+              for index, run in enumerate(result["runs"], 1):
+                  print(f"\n- Round {index} · CRC `{run['crc32']}` verified · {run['virtual_ms']} ms virtual · "
+                        f"{run['simulator_wall_seconds']:.2f} s wall · heartbeats {run['heartbeat_ms']} ms",
+                        file=summary)
+              print("\nSee the **quick-start-evidence** artifact for versions, raw command output, package "
+                    "manifests, binaries, Renode readback and RTT. An unverified result needs a rerun.",
+                    file=summary)
+          if result["status"] != "passed":
+              raise SystemExit(1)
+          PY
+      - name: Upload quick-start evidence
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quick-start-evidence
+          path: ${{ env.EVIDENCE }}
+          if-no-files-found: error

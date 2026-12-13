@@ -9,6 +9,7 @@
 
 ## 应用开发
 
+- [首次上手的环境与排错](guides/first-run-environment.md)按系统和任务列出安装、自检和恢复步骤。
 - [配置、构建、打包和运行应用](guides/application-workflow.md)涵盖环境安装、选包、实板烧录和 Renode 仿真。
 - [SDK 安装与升级](guides/sdk-setup-upgrade.md)涵盖 `fly.lock`、本地 SDK、工程共享和旧板卡迁移。
 - [VS Code 构建和调试](guides/vscode-debugging.md)涵盖任务、GDB 和 clangd。

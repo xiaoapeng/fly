@@ -27,6 +27,12 @@ PR 和夜间 ARM 作业使用 `--startup-only-licensed`。需要人工确认许�
 
 芯片源码、FreeRTOS 和 nanosig 等外部依赖在 CMake 配置时按版本拉取到 SDK 的 `dl/`。同一个 CI 工作区生成的多个应用复用下载结果，各自保留配置与构建产物。CI 的打包检查验证应用根目录 `image/` 下的固件产物和各目标与构建类型的 `CURRENT.json`，并确认 `distclean` 后仍可访问固件包。
 
+## 首页快速开始
+
+每个 PR 的 `quick-start` 在 Ubuntu 24.04 x64 上使用 Make 与 Renode 1.17.0。它检出 GitHub 此次待测提交，从当版首页读取创建、打包、运行和编辑步骤，在干净环境验证 FRDM-MCXN947 Core 0 的两轮启动。结果独立展示，仍使用上列五项必需检查。
+
+作业摘要列出提交、阶段、CRC、虚拟运行时间和心跳时间。下载 `quick-start-evidence` 可查看工具版本、终端输出、分区清单、原始与最终固件、Renode 内存读回证据和 RTT。行为失败与环境未验证分别标记。安装或网络问题修复后，对同一提交重跑。 [本地复现](../tool/test/README.md#quick-start)
+
 ## RV32 构建检查
 
 `rv32-build` 独立运行 CH582 回归。作业从 WCH 工具链索引选用 Linux x86_64 的 GCC 15.2.0，工作流固定下载地址并校验 SHA256。回归在临时工程中链接实际的 `arch-ch58x`、厂商启动代码和 ISP 库，生成 ELF 和固件包，并校验分区地址与尾部 CRC。 [WCH 工具链索引](https://github.com/openwch/board_manager_files/blob/1ca9500eef50846b88af4a638a9bbc308b5d4b0d/package_ch32v_index.json)
