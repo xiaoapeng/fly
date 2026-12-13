@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path, PureWindowsPath
 import re
+from shlex import quote
 import sys
 import tempfile
 import unittest
@@ -78,9 +79,10 @@ class ProjectReadmeTests(unittest.TestCase):
             self.assertEqual(available, self.generate(app="baremetal-nanosig", tools=(RENODE,)))
         for expected in (
             "Install Renode 1.17.0", "automatic selection", "--duration-ms 6000", "image/logs/renode/",
-            "heartbeat_period_us", "500000u", "app/biz/heartbeat.c", "log --via renode",
+            "heartbeat_period_us", "500000u", "app/biz/heartbeat.c", "log --via renode", "System (SYS)",
         ):
             self.assertIn(expected, available)
+        self.assertNotIn("With firmware logging and a compatible reader enabled, expect `heartbeat`.", available)
         for excluded in ("J-Link", "connected board", "offline ZIP", "tools available"):
             self.assertNotIn(excluded, available)
 
@@ -94,6 +96,15 @@ class ProjectReadmeTests(unittest.TestCase):
             self.assertIn(expected, readme)
         for excluded in ("simulation", "--duration-ms", "replay", "heartbeat.c"):
             self.assertNotIn(excluded, readme)
+
+    def test_jlink_export_always_requires_explicit_provider(self):
+        for tools, defaults in (((JLINK,), {}), ((RENODE, JLINK), {"export": "jlink"})):
+            with self.subTest(tools=tools, defaults=defaults):
+                readme = self.generate(tools=tools, defaults=defaults)
+                self.assertIn("publishes the common firmware package.", readme)
+                self.assertIn("Optional tool export — use `make_img --via jlink` explicitly.", readme)
+                self.assertNotIn("- `make_img` —", readme)
+                self.assertEqual("as the export default." in readme, bool(defaults))
 
     def test_shared_log_description_and_action_defaults_are_independent(self):
         for defaults in ({}, {"log": "renode"}, {"flash-run": "jlink"}):
@@ -128,7 +139,7 @@ class ProjectReadmeTests(unittest.TestCase):
                 for excluded in ("make_img", "flash-run", "CRC", "arm-none-eabi"):
                     self.assertNotIn(excluded, readme)
 
-    def test_extension_needs_only_declared_flash_run_action(self):
+    def extension_pack(self, **fields):
         pack = self.workspace / "pack.json"
         (pack.parent / "fixture.py").touch()
         pack.write_text(json.dumps({
@@ -138,13 +149,37 @@ class ProjectReadmeTests(unittest.TestCase):
                 "name": "flash-run", "provider": "fixture", "handler": "tool/fixture.py",
                 "inputs": ["artifact"], "help": "Run with the fixture adapter.",
             }],
+            **fields,
         }), encoding="utf-8")
-        with patch.dict(self.registry, {"tool/fixture": read_pack(pack)}):
+        return {"tool/fixture": read_pack(pack)}
+
+    def test_extension_needs_only_declared_flash_run_action(self):
+        with patch.dict(self.registry, self.extension_pack()):
             readme = self.generate(tools=("tool/fixture",))
         for expected in ("Fixture runner", "Run with the fixture adapter.", "flash-run --list", "--via fixture"):
             self.assertIn(expected, readme)
         for excluded in ("debug --", "Ctrl+C", "replay", "offline ZIP", "RTT"):
             self.assertNotIn(excluded, readme)
+
+    def test_extension_examples_fall_back_only_for_shells_that_cannot_quote_them(self):
+        paths = ("images/100%/manifest.json", "images/current!/manifest.json", "images/a folder/manifest.json")
+        readme_fields = {
+            "name": "Fixture runner",
+            "prerequisites": "Install the fixture adapter.",
+            "examples": [{
+                "action": "flash-run", "provider": "fixture", "description": f"Run example {index}.",
+                "args": ["--artifact", path],
+            } for index, path in enumerate(paths)],
+        }
+        with patch.dict(self.registry, self.extension_pack(readme=readme_fields)):
+            readme = self.generate(tools=("tool/fixture",))
+        for index, path in enumerate(paths):
+            self.assertIn(f"Run example {index}.", readme)
+            self.assertIn(f"./build.sh flash-run --via fixture --artifact {quote(path)}\n", readme)
+        self.assertNotIn("build.bat flash-run --via fixture --artifact images/100%", readme)
+        self.assertNotIn("build.bat flash-run --via fixture --artifact images/current!", readme)
+        self.assertIn(f'build.bat flash-run --via fixture --artifact "{paths[2]}"', readme)
+        self.assertEqual(readme.count("Use `build.bat flash-run --list` to check this action."), 2)
 
     def test_sdk_lock_instructions_include_local_install_and_recovery(self):
         readme = self.generate()

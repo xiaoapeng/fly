@@ -6,7 +6,7 @@ import shutil
 import subprocess
 
 from action_protocol import read_json
-from provider_runtime import ProviderError, executable
+from provider_runtime import ProviderError, executable, materialized
 
 
 OFFLINE_ASSETS = (
@@ -27,14 +27,6 @@ def device_settings(request):
 
 def asset_directory(request):
     return Path(request["sdk_root"]) / "templates" / "tools" / "jlink" / "assets"
-
-
-def materialized(path):
-    if not path.is_file():
-        return False
-    with path.open("rb") as stream:
-        header = stream.read(80)
-    return bool(header) and not header.startswith(b"version https://git-lfs.github.com/spec/v1")
 
 
 def offline_assets(request):
@@ -88,10 +80,6 @@ def tool(request, tool_id):
         if machine in {"i386", "i686", "x86"}:
             return _asset_executable(request, "linux-x86/rtt-shell")
     return None
-
-
-def find_commander(request):
-    return tool(request, "jlink")
 
 
 def check_tool(request, tool_id, hint):

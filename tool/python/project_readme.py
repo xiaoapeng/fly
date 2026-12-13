@@ -49,6 +49,13 @@ def introduction(composition, tools, host):
     statuses = []
     for action in dict.fromkeys(name for name, _ in composition.actions):
         providers = [provider for name, provider in composition.actions if name == action]
+        if action == "export":
+            commands = " or ".join(f"`{action_args(action, provider)}`" for provider in providers)
+            status = f"Optional tool export — use {commands} explicitly."
+            if action in composition.defaults:
+                status += f" The manifest records `{composition.defaults[action]}` as the export default."
+            statuses.append(f"- {status}")
+            continue
         if action in composition.defaults:
             status = f"explicit default `{composition.defaults[action]}`"
         elif len(providers) == 1:
@@ -97,7 +104,7 @@ def quick_start(composition, host_system, shells, lock):
     runs = [action for (name, _), action in composition.actions.items() if name == "flash-run"]
     if not runs:
         result.extend(("Compile without packaging.", *blocks(shells, "$build build")))
-    result.append("`make_img` compiles when needed and publishes the final package.")
+    result.append("`make_img` compiles when needed and publishes the common firmware package.")
     if len(runs) != 1 or not runs[0].get("run_hint", {}).get("duration_ms"):
         result.extend(blocks(shells, "$build make_img"))
     result.append("A successful package contains the final BIN, ELF, debug file and `manifest.json` "
@@ -143,19 +150,20 @@ def application(composition, project, host):
     if readme:
         result.append(readme["description"])
     logs = app["expected_log"]
-    if logs:
+    if host and logs:
         expected = ", ".join(f"`{line}`" for line in logs)
-        if host:
-            result.append(f"In the terminal, expect {expected}.")
-        else:
+        result.append(f"In the terminal, expect {expected}.")
+    elif (any(name == "log" for name, _ in composition.actions)
+          and any("log_sink" in pack.data for pack in composition.packs)):
+        docs = (pack.data.get("readme", {}) for pack in composition.packs)
+        examples = [doc for doc in docs if doc.get("example_log") in logs]
+        example_logs = {doc["example_log"] for doc in examples}
+        expected = ", ".join(f"`{line}`" for line in logs if line not in example_logs)
+        if expected:
             result.append(f"With firmware logging and a compatible reader enabled, expect {expected}.")
-    if ("log" in {name for name, _ in composition.actions} and
-            any("log_sink" in pack.data for pack in composition.packs)):
-        for pack in composition.packs:
-            doc = pack.data.get("readme", {})
-            if doc.get("example_log") in logs:
-                source = path_link(doc["example_source"])
-                result.append(doc["example_description"].replace("{source}", source))
+        for doc in examples:
+            source = path_link(doc["example_source"])
+            result.append(doc["example_description"].replace("{source}", source))
     return result
 
 
@@ -196,7 +204,13 @@ def tool_sections(composition, shells):
                 label, launcher = SHELLS[shell]
                 if len(shells) > 1:
                     result.append(label)
-                line = command_line((launcher, *args), windows=shell == "bat")
+                try:
+                    line = command_line((launcher, *args), windows=shell == "bat")
+                except ValueError:
+                    query = f"{launcher} {args[0]} --list"
+                    result.append(f"Use `{query}` to check this action. This example's arguments cannot be "
+                                  f"shown as a copyable {label} command.")
+                    continue
                 result.append(f"```{shell}\n{line}\n```")
         documented = {example["action"] for example in examples}
         for action in actions:

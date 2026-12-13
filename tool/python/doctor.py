@@ -14,10 +14,11 @@ from tempfile import TemporaryDirectory
 from time import monotonic, time
 
 from action_protocol import ActionError, read_json, validate_result, write_json
-from arch_registry import discover, for_board, resolve_board
-from build import BuildPaths, get_cmake_cache_value, load_env
+from arch_registry import ArchitectureSelection, discover, for_board
+from build import BuildPaths, configured_sdk_path, get_cmake_cache_value, load_env
 from build_environment import DEPENDENCIES, configure_cli_output
 from project_actions import Dispatcher
+from provider_runtime import executable, materialized
 from template_packs import discover as discover_packs, local_path, project_pack_path, read_pack
 
 
@@ -73,8 +74,13 @@ class Probes:
                     os.killpg(process.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
+            try:
+                process.wait(timeout=0.75)
+            except subprocess.TimeoutExpired:
+                if isinstance(error, KeyboardInterrupt):
+                    raise error
+                raise ProbeTimeout(f'{command[0]} exceeded its deadline and did not confirm termination') from error
             process.stdout.close()
-            process.wait(timeout=0.75)
             if isinstance(error, KeyboardInterrupt):
                 raise
             raise ProbeTimeout(f'{command[0]} did not respond before its probe deadline') from error
@@ -91,6 +97,11 @@ def _check_sdk_action(probes, dispatcher, action, target, input_kind, profile):
     provider, name = action['provider'], action['name']
     pack = next((pack for pack in dispatcher.composition.packs if action in pack.data.get('actions', [])), None)
     if pack is None or 'tool_check' not in action:
+        return None
+    # The SDK records audited implementations separately from package metadata.
+    # An extension cannot authorize its own executable check by declaring it.
+    approval = local_path(dispatcher.sdk, 'tool/python/doctor-audited-packs.json', pack.path)
+    if not approval.is_file() or pack.id not in read_json(approval):
         return None
     registry = dispatcher.sdk / 'templates/tools'
     sdk_manifest = local_path(registry, pack.id.split('/', 1)[1] + '/pack.json', pack.path)
@@ -120,9 +131,12 @@ def _check_sdk_action(probes, dispatcher, action, target, input_kind, profile):
         script = Path(action['tool_check']).relative_to(package_dir)
     except ValueError:
         return None
-    if (script not in python_sources or
-            (dispatcher.project / action['tool_check']).read_bytes() != python_sources[script].read_bytes()):
+    if script not in python_sources:
         return None
+    for relative, source in python_sources.items():
+        installed = dispatcher.project / package_dir / relative
+        if not installed.is_file() or installed.read_bytes() != source.read_bytes():
+            return None
     with TemporaryDirectory(prefix=f'{provider}-', dir=probes.directory) as directory:
         scratch = Path(directory)
         for relative, source in python_sources.items():
@@ -202,8 +216,8 @@ def version_check(probes, name, *, minimum=None, timeout=2):
     return f'{first_line(output)} at {path}'
 
 
-def python_check(probes, sdk):
-    active = Path(sys.executable)
+def python_check(probes, sdk, build_python=None):
+    active = Path(build_python or sys.executable)
     venv = sdk / '.venv'
     venv_python = venv / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
     command = f'import sys\nif sys.version_info < (3, 8): sys.exit(1)\nimport {", ".join(DEPENDENCIES)}'
@@ -227,11 +241,7 @@ def python_check(probes, sdk):
         if not status:
             usable = python
             break
-    if usable:
-        detail = f'{", ".join(DEPENDENCIES)} available in {usable}'
-        if usable != venv_python and (usable != active or
-                (venv_python.is_file() and not os.environ.get('FLY_PYTHON'))):
-            detail += f'; set FLY_PYTHON to {usable} to select this prepared interpreter'
+    if usable in (venv_python, active):
         if os.name == 'nt':
             try:
                 status, _ = probes.run([usable, '-B', '-c', 'import curses'])
@@ -239,23 +249,25 @@ def python_check(probes, sdk):
                 status = 1
             if status:
                 print('[INFO] Interactive menu: install windows-curses in the build interpreter if needed.', flush=True)
-        return 'OK', detail
+        return 'OK', f'{", ".join(DEPENDENCIES)} available in {usable}'
+    recovery = (f'Set FLY_PYTHON to {usable} to select the prepared interpreter.' if usable else
+                'Select an interpreter with the dependencies or enable automatic preparation.')
     if uncertainties:
         raise ProbeTimeout('; '.join(uncertainties))
     if os.environ.get('FLY_AUTO_SETUP_PY', '1') != '1':
-        raise ValueError(f'{", ".join(DEPENDENCIES)} missing and automatic preparation is disabled. '
-                         'Select an interpreter with the dependencies or enable automatic preparation.')
+        raise ValueError(f'{", ".join(DEPENDENCIES)} missing from the selected interpreter {active}; '
+                         f'automatic preparation is disabled. {recovery}')
     cache = sdk / '.cache'
     lock = cache / 'python-venv.lock'
     if ((cache.exists() and (not cache.is_dir() or not os.access(cache, os.W_OK))) or
             (lock.exists() and (not lock.is_file() or not os.access(lock, os.W_OK))) or
             (not cache.exists() and not os.access(sdk, os.W_OK))):
-        raise ValueError(f'Cannot use the local Python preparation lock at {lock}. Select a writable SDK or prepared interpreter.')
+        raise ValueError(f'Cannot use the local Python preparation lock at {lock}. {recovery}')
     destination = venv if venv.exists() else sdk
     if ((venv.exists() and not venv.is_dir()) or
             not os.access(destination, os.W_OK) or
             (not venv_python.is_file() and os.path.lexists(venv_python))):
-        raise ValueError(f'Cannot prepare the SDK Python environment at {venv}. Select a writable SDK or use a prepared interpreter.')
+        raise ValueError(f'Cannot prepare the SDK Python environment at {venv}. {recovery}')
     if venv_python.is_file():
         status, _ = probes.run([venv_python, '-B', '-I', '-c', 'import sys; sys.exit(sys.version_info < (3, 8))'])
         if status:
@@ -309,13 +321,23 @@ class Report:
         return int(self.failed)
 
 
-def cmake_builder(probes, paths):
-    cached = get_cmake_cache_value(paths.cmake, 'CMAKE_MAKE_PROGRAM') if paths else None
-    generator = get_cmake_cache_value(paths.cmake, 'CMAKE_GENERATOR') if paths else None
-    if generator is None and os.name != 'nt':
+def _effective_cache(paths):
+    if not paths:
+        return None
+    source = get_cmake_cache_value(paths.cmake, 'CMAKE_HOME_DIRECTORY')
+    sdk = configured_sdk_path(paths.cmake)
+    if source and (Path(source).resolve() != paths.project or not sdk or Path(sdk).resolve() != paths.sdk):
+        return None
+    return paths.cmake
+
+
+def cmake_builder(probes, cache):
+    cached = get_cmake_cache_value(cache, 'CMAKE_MAKE_PROGRAM') if cache else None
+    generator = get_cmake_cache_value(cache, 'CMAKE_GENERATOR') if cache else None
+    if not generator:
         generator = os.environ.get('CMAKE_GENERATOR')
-        if generator is None:
-            generator = 'Ninja' if not shutil.which('make') and shutil.which('ninja') else 'Unix Makefiles'
+    if not generator and platform.system() != 'Windows':
+        generator = 'Ninja' if not shutil.which('make') and shutil.which('ninja') else 'Unix Makefiles'
     if cached:
         names = [cached]
     elif generator is None:
@@ -324,6 +346,8 @@ def cmake_builder(probes, paths):
         names = ['ninja', 'ninja-build']
     elif generator == 'Unix Makefiles':
         names = ['gmake', 'make', 'smake']
+    elif generator == 'MinGW Makefiles':
+        names = ['mingw32-make']
     else:
         raise ProbeTimeout(f'readiness for CMake generator {generator} has not been checked')
     for name in names:
@@ -382,18 +406,38 @@ def toolchain_config(probes, sdk, architecture):
     return dict(line.split('=', 1) for line in output.read_text(encoding='utf-8').splitlines())
 
 
-def compiler_check(probes, sdk, architecture):
+def compiler_check(probes, sdk, architecture, *, cache=None):
     if architecture.host_system and architecture.host_system != platform.system():
         raise ValueError(f'{architecture.id} requires {architecture.host_system}, current system is {platform.system()}')
     settings = toolchain_config(probes, sdk, architecture)
-    compiler = settings['CMAKE_C_COMPILER']
+    current = settings['CMAKE_C_COMPILER']
+    cached = get_cmake_cache_value(cache, 'CMAKE_C_COMPILER') if cache else None
+    compiler = current
+    if cached:
+        recovery = ('Search starts with SDK .PATH.env.json entries, then PATH and CMake search paths. '
+                    'Save configuration outside build/ with saveconfig before cleaning, then restore with loadconfig.')
+        compiler = shutil.which(cached)
+        if not compiler:
+            raise ValueError(f'cached compiler {cached} cannot execute; current search selects {current or "no compiler"}. {recovery}')
+        if current and not current.endswith('-NOTFOUND') and same_program(compiler, current):
+            print(f'[OK] Build cache: cached and current compiler refer to the same program ({cached}, {current})', flush=True)
+        else:
+            alternate = current if current and not current.endswith('-NOTFOUND') else 'no compiler'
+            print(f'[WARN] Build cache: cached compiler {cached}; current search selects {alternate}. {recovery}', flush=True)
+        for setting in settings:
+            if setting.startswith('CMAKE_'):
+                settings[setting] = get_cmake_cache_value(cache, setting) or settings[setting]
+        settings['CMAKE_C_COMPILER'] = compiler
+    elif cache is not None:
+        print('[OK] Build cache: no cached compiler (normal for a fresh build)', flush=True)
     suffix = 'clang' if architecture.toolchain == 'clang-host-darwin' else 'gcc'
     expected = settings['CROSS_COMPILE_PREFIX'] + suffix
     if not compiler or compiler.endswith('-NOTFOUND'):
         candidate = candidate_path(expected)
         raise ValueError(f'{candidate} cannot execute' if candidate else
                          f'{expected} could not be found. Install the {architecture.toolchain} toolchain or check its search path.')
-    print(f'[INFO] Compiler selected: {compiler} (SDK .PATH.env.json entries, then PATH and CMake search paths)', flush=True)
+    origin = 'CMake cache' if cached else 'SDK .PATH.env.json entries, then PATH and CMake search paths'
+    print(f'[INFO] Compiler selected: {compiler} ({origin})', flush=True)
     versions = {}
     required_tools = ('CXX_COMPILER', 'LINKER')
     if architecture.isa != 'host':
@@ -436,43 +480,36 @@ def compiler_check(probes, sdk, architecture):
     return compiler, f'{versions["C_COMPILER"]}; target C headers and C library passed'
 
 
-def cache_check(probes, paths, current):
-    cached = get_cmake_cache_value(paths.cmake, 'CMAKE_C_COMPILER')
-    if not cached:
-        return 'OK', 'no cached compiler (normal for a fresh build)'
-    recovery = ('Search starts with SDK .PATH.env.json entries, then PATH and CMake search paths. '
-                'Save configuration outside build/ with saveconfig before cleaning, then restore with loadconfig.')
-    resolved = shutil.which(cached)
-    if not resolved:
-        raise ValueError(f'cached compiler {cached} cannot execute; current search selects {current or "no usable compiler"}. {recovery}')
-    if current and not same_program(resolved, current):
-        try:
-            version_check(probes, resolved, timeout=COMPILER_VERSION_TIMEOUT)
-        except OSError as error:
-            raise ValueError(f'cached compiler {cached} cannot execute; current compiler {current}. {recovery}') from error
-        except ValueError as error:
-            raise type(error)(f'{error}; current compiler {current}. {recovery}') from error
-        return 'WARN', f'cached compiler {cached} differs from current compiler {current}. {recovery}'
-    if not current:
-        raise ProbeTimeout(f'cached compiler {cached} found; current compiler could not be verified. {recovery}')
-    return 'OK', f'cached and current compiler refer to the same program ({cached})'
+def _optional_discovery(pack):
+    system = platform.system()
+    machine = platform.machine().casefold()
+    for candidate in pack.data['discovery']['candidates']:
+        if candidate.get('system', system) != system:
+            continue
+        if 'machines' in candidate and machine not in {value.casefold() for value in candidate['machines']}:
+            continue
+        root, relative = candidate['root'], candidate['path']
+        if root == 'path':
+            path = executable(shutil.which(relative))
+        elif root == 'pack':
+            bundled = local_path(pack.path.parent, relative, pack.path)
+            path = executable(bundled)
+        else:
+            directory = Path.home() if root == 'home' else Path(Path(sys.executable).anchor)
+            path = executable(directory / relative)
+        if path and materialized(path):
+            return 'OK', f'executable found at {path}'
+    return 'INFO', 'executable not found (optional)'
 
 
-def _optional_discovery(probes, sdk, pack):
-    discovery = pack.data['discovery']
-    source = local_path(pack.path.parent, discovery['source'], pack.path)
-    script = (
-        'import runpy, sys; from pathlib import Path; '
-        'source, function, sdk = sys.argv[1:]; '
-        'sys.path[:0] = [str(Path(source).parent), str(Path(sdk) / "tool/python")]; '
-        'discover = runpy.run_path(source)[function]; '
-        'print(discover(dict(tool_overrides={}, sdk_root=sdk)) or "")'
-    )
-    status, output = probes.run([sys.executable, '-I', '-B', '-c', script, source, discovery['function'], sdk],
-                                env=dict(os.environ, FLY_SDK_DIR=str(sdk)))
-    if status:
-        raise ProbeTimeout(first_line(output))
-    return ('OK', f'executable found at {output}') if output else ('INFO', 'executable not found (optional)')
+def _cross_toolchains(sdk):
+    seen = set()
+    for architecture in discover(sdk / 'arch').values():
+        if architecture.isa == 'host' or architecture.toolchain in seen:
+            continue
+        seen.add(architecture.toolchain)
+        profile = next(iter(architecture.profiles))
+        yield ArchitectureSelection(**vars(architecture), profile=profile, **architecture.profiles[profile])
 
 
 def _inspect_actions(report, probes, dispatcher, *, selected=None, windows=False, cached_gdb=None):
@@ -512,14 +549,15 @@ def _inspect_actions(report, probes, dispatcher, *, selected=None, windows=False
             report.inspect(label, inspect, required=selected is not None)
 
 
-def application(sdk, project, options, sdk_info):
-    return _run(sdk, project, options, sdk_info)
+def application(sdk, project, options, sdk_info, *, build_python=None):
+    return _run(sdk, project, options, sdk_info, build_python=build_python)
 
 
-def _run(sdk, project, options, sdk_info=None):
+def _run(sdk, project, options, sdk_info=None, *, build_python=None):
     configure_cli_output()
     report = Report()
     paths = BuildPaths(sdk, project) if project else None
+    cache = _effective_cache(paths)
     seconds = 19
     if os.environ.get('FLY_DOCTOR_DEADLINE'):
         seconds = min(seconds, float(os.environ['FLY_DOCTOR_DEADLINE']) - time())
@@ -561,13 +599,12 @@ def _run(sdk, project, options, sdk_info=None):
             report.line('OK', 'Python', f'{platform.python_version()} at {sys.executable}')
             report.inspect('Git', lambda: ('OK', version_check(probes, 'git')))
             cmake = report.inspect('CMake', lambda: ('OK', version_check(probes, 'cmake', minimum=MIN_CMAKE)))
-            report.inspect('Build program', lambda: cmake_builder(probes, paths))
-            report.inspect('Python packages', lambda: python_check(probes, sdk))
+            report.inspect('Build program', lambda: cmake_builder(probes, cache))
+            report.inspect('Python packages', lambda: python_check(probes, sdk, build_python))
             if dispatcher:
-                compiler = None
                 if cmake:
                     try:
-                        compiler, detail = compiler_check(probes, sdk, architecture)
+                        _, detail = compiler_check(probes, sdk, architecture, cache=cache)
                         report.line('OK', 'Target toolchain', detail)
                     except (OSError, ValueError) as error:
                         report.failed = True
@@ -575,19 +612,11 @@ def _run(sdk, project, options, sdk_info=None):
                         report.line(status, 'Target toolchain', str(error))
                 else:
                     report.line('INFO', 'Target toolchain', 'compiler selection was not checked because CMake is unavailable')
-                report.inspect('Build cache', lambda: cache_check(probes, paths, compiler))
             elif cmake:
-                architectures = discover(sdk / 'arch')
-                for arch_id in ('mcxn947', 'ch58x', 'gd32vf103'):
-                    architecture = architectures.get(arch_id)
-                    if architecture:
-                        architecture = resolve_board(architectures, arch_id, {
-                            'arch': arch_id, 'target_kind': 'firmware',
-                            'core': {'architecture': f'arm-{next(iter(architecture.profiles.values()))["cpu"]}'},
-                        })
-                        isa = 'ARM' if architecture.isa == 'arm' else 'RISC-V'
-                        report.inspect(f'{isa} {architecture.toolchain}',
-                                       lambda: ('OK', compiler_check(probes, sdk, architecture)[1]), required=False)
+                for architecture in _cross_toolchains(sdk):
+                    isa = 'ARM' if architecture.isa == 'arm' else 'RISC-V'
+                    report.inspect(f'{isa} {architecture.toolchain} ({architecture.id}/{architecture.profile})',
+                                   lambda: ('OK', compiler_check(probes, sdk, architecture)[1]), required=False)
         if dispatcher:
             _inspect_actions(report, probes, dispatcher, selected=selected, windows=os.name == 'nt',
                              cached_gdb=get_cmake_cache_value(paths.cmake, 'CMAKE_GDB'))
@@ -599,7 +628,7 @@ def _run(sdk, project, options, sdk_info=None):
             else:
                 for pack in packs.values():
                     if 'discovery' in pack.data:
-                        report.inspect(pack.data['discovery']['label'], lambda: _optional_discovery(probes, sdk, pack),
+                        report.inspect(pack.data['discovery']['label'], lambda: _optional_discovery(pack),
                                        required=False)
         if selected:
             return report.finish(f'{selected["provider"]} flash-run')

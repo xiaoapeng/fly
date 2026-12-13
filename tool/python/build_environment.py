@@ -37,25 +37,33 @@ def _install_dependencies(python, output, guided):
     if not guided:
         subprocess.run(command, stdout=output, check=True)
         return
-    failure = None
-    with subprocess.Popen(command, stdout=output, stderr=subprocess.PIPE, text=True, errors="replace") as process:
+    saw_tls = False
+    saw_missing = False
+    # Both streams go to the terminal in this mode. Inspect them in the
+    # original order without intercepting either stream in redirected mode.
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          text=True, errors="replace") as process:
         try:
-            for line in process.stderr:
-                print(line, end="", file=sys.stderr, flush=True)
+            for line in process.stdout:
+                print(line, end="", file=output or sys.stdout, flush=True)
                 value = line.casefold()
                 if any(word in value for word in ("sslerror", "ssleoferror", "certificate_verify_failed",
                                                   "certificate verify failed", "ssl certificate", "tls handshake")):
-                    failure = "The Python package index could not be reached over TLS. Check the index, proxy and certificates."
-                elif failure is None and "no matching distribution found" in value:
-                    failure = "No compatible distribution was found. Check the Python version and configured package index."
+                    saw_tls = True
+                if "no matching distribution found" in value:
+                    saw_missing = True
         except KeyboardInterrupt:
             if process.poll() is None:
                 process.terminate()
             raise
         status = process.wait()
     if status:
-        if failure:
-            print(failure, file=sys.stderr, flush=True)
+        if saw_tls:
+            print("The Python package index could not be reached over TLS. Check the index, proxy and certificates.",
+                  file=sys.stderr, flush=True)
+        elif saw_missing:
+            print("No compatible distribution was found. Check the Python version and configured package index.",
+                  file=sys.stderr, flush=True)
         raise subprocess.CalledProcessError(status, command)
 
 

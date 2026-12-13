@@ -10,6 +10,7 @@ FLY_DOCTOR_DEADLINE=$((started + 24))
 export FLY_DOCTOR_DEADLINE
 child=
 watchdog=
+phase=version
 
 descendants() {
     if command -p -v ps >/dev/null 2>&1 && command -p -v awk >/dev/null 2>&1; then
@@ -32,6 +33,11 @@ finish() {
     fi
     if [ -n "$child" ]; then
         children=$(descendants "$child")
+        if [ "$phase" = version ]; then
+            # Keep the version wrapper in place until its children have been
+            # stopped, so a signal cannot hand them to an unrelated parent.
+            for pid in $children; do kill -KILL "$pid" 2>/dev/null || true; done
+        fi
         kill -TERM "$child" 2>/dev/null || true
         (command -p sleep 1; kill -KILL "$child" 2>/dev/null || true) &
         killer=$!
@@ -62,7 +68,10 @@ start_watchdog() {
 try_python() {
     [ -n "$1" ] || return 1
     command -v "$1" >/dev/null 2>&1 || return 1
-    "$1" -I -B -c 'import sys; sys.exit(sys.version_info < (3, 8))' </dev/null >/dev/null 2>&1 &
+    (
+        trap '' INT
+        exec "$1" -I -B -c 'import sys; sys.exit(sys.version_info < (3, 8))'
+    ) </dev/null >/dev/null 2>&1 &
     child=$!
     start_watchdog 1.5 version
     outcome=0
@@ -115,6 +124,7 @@ if [ "$remaining" -le 0 ]; then
     printf '%s\n' '[UNVERIFIED] FLY doctor exceeded its startup deadline.' >&2
     exit 1
 fi
+phase=diagnostic
 if [ "$scope" = sdk ]; then
     "$python" -B "$root/tool/python/doctor.py" "$@" </dev/null &
 else

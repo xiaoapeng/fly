@@ -22,9 +22,9 @@ J-Link 工具包的 `assets/` 存放 SDK 随附的 Git LFS 二进制。生成应
 
 生成的 `README.md` 根据编排后的清单、默认提供者以及 SDK 锁定信息写入一次。APP 和宿主板卡可用 `readme.entry` 与 `readme.description` 说明入口文件和工作方式。共享包可用 `readme.example_source`、`readme.example_log` 与 `readme.example_description` 声明日志练习。描述中的 `{source}` 会替换为工程内源码链接，只有所选 APP 声明对应日志、工程同时提供日志传输与读取动作时才展示练习。工具包可用 `readme.name`、`readme.prerequisites` 和 `readme.examples` 提供名称、前置条件与命令示例。每条示例填写已注册的 `action`、`provider`、简短的 `description` 和所需的 `args`。无需文档元数据也可添加工具，生成器会展示清单里注册的动作帮助。
 
-工具包可以用 `discovery.label`、`discovery.source` 和 `discovery.function` 将本机程序发现能力接入 SDK 的 `doctor`。`source` 必须是包内已声明的 Python 源文件。函数接收含 `sdk_root` 和 `tool_overrides` 的请求对象，只读取本机状态，返回找到的可执行文件路径或 `None`。SDK 诊断读取 SDK 自带的包清单和源码。
+工具包可用 `discovery.label` 和有序的 `discovery.candidates` 声明 SDK 的离线工具发现。候选项的 `root` 为 `path`、`home`、`system` 或 `pack`，分别对应 PATH、用户目录、系统根目录和 SDK 工具包目录。填写文件 `path`，可用 `system` 或 `machines` 限定平台。诊断只检查本地文件与执行权限，包内的 Git LFS 指针不算已安装的程序。
 
-工具包用 `discovery` 声明 SDK 的离线工具发现，填写显示名、已登记的 Python 源文件和接收探测请求的函数。动作可声明 `offline_check`，由 SDK 的可信工具实现执行有限时的本机检查。运行提示来自 `flash-run` 动作的 `run_hint`。日志包可声明 `log_sink.symbol`，供烧写后检查相应归档是否包含日志实现。
+动作可声明 `offline_check`。只有经过审定并登记在 SDK `tool/python/doctor-audited-packs.json` 的工具包才会执行限时的本机检查。其他扩展仍可声明用于 SDK 总览的文件候选项。运行提示来自 `flash-run` 动作的 `run_hint`。日志包可声明 `log_sink.symbol`，供烧写后检查相应归档是否包含日志实现。
 
 板卡与 APP 通过 `provides` 和 `requires` 声明能力，工具包可声明器件表和仿真模型的适用范围。多个工具提供同一动作时，**Default providers by action** 才为该动作显示默认项，初始保留 **Automatic**。
 

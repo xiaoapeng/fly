@@ -237,6 +237,7 @@ def run_cmake(paths, command, *, output=None, guided=False, receipt=None):
     # persisting an explicit CMake override.
     sdk = paths.sdk.as_posix()
     env = dict(os.environ, FLY_APP_SDK_DIR=sdk, FLY_ROOT=sdk)
+    env.pop('_FLY_APPLICATION_LAUNCHER', None)
     env.pop('FLY_INTERACTIVE_BUILD', None)
     env.pop(PACKAGE_RECEIPT, None)
     if receipt is not None:

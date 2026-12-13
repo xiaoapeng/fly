@@ -58,6 +58,14 @@ def executable(path):
     return path.resolve() if path.is_file() and os.access(path, os.X_OK) else None
 
 
+def materialized(path):
+    if not path.is_file():
+        return False
+    with path.open('rb') as stream:
+        header = stream.read(80)
+    return bool(header) and not header.startswith(b'version https://git-lfs.github.com/spec/v1')
+
+
 def stop_child(process):
     if process.poll() is not None:
         return

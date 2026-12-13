@@ -228,15 +228,16 @@ def require_sdk(project, explicit=None):
     return selected.resolve()
 
 
-def build_python(sdk):
+def build_python(sdk, *, timeout=None):
     venv_python = sdk / (".venv/Scripts/python.exe" if os.name == "nt" else ".venv/bin/python")
     for candidate in (os.environ.get("FLY_PYTHON"), str(venv_python)):
         python = shutil.which(candidate) if candidate else None
         if python:
             try:
                 result = subprocess.run(
-                    [python, "-c", "import sys; sys.exit(sys.version_info < (3, 8))"],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    [python, *(["-B"] if timeout is not None else []),
+                     "-c", "import sys; sys.exit(sys.version_info < (3, 8))"],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout,
                 )
             except OSError:
                 continue
@@ -249,9 +250,10 @@ def run_build(project, arguments):
     sdk = require_sdk(project)
     python = build_python(sdk)
     command = [python, "-B", str(sdk / "tool/python/build.py"), "--project-dir", str(project), *arguments]
+    environment = dict(os.environ, _FLY_APPLICATION_LAUNCHER="1")
     if os.name != "nt":
-        os.execv(python, command)
-    return subprocess.call(command)
+        os.execve(python, command, environment)
+    return subprocess.call(command, env=environment)
 
 
 def run_doctor(project, arguments):
@@ -284,7 +286,14 @@ def run_doctor(project, arguments):
     sys.path.insert(0, str(sdk / "tool/python"))
     from doctor import application
 
-    return application(sdk, project, options, (source, expected, actual))
+    selected_python = sys.executable
+    if options.action is None:
+        try:
+            selected_python = build_python(sdk, timeout=2)
+        except subprocess.TimeoutExpired as error:
+            print(f"[UNVERIFIED] Build Python: {error.cmd[0]} did not respond during interpreter selection.", file=sys.stderr)
+            return 1
+    return application(sdk, project, options, (source, expected, actual), build_python=selected_python)
 
 
 def checkout(directory, commit):

@@ -19,6 +19,7 @@ def enter_application(project, outer_directory):
 
 def enabled():
     return (os.environ.get('FLY_GUIDANCE') != '0' and
+            (_application is None or os.environ.get('_FLY_APPLICATION_LAUNCHER') == '1') and
             sys.stdout.isatty() and sys.stderr.isatty())
 
 

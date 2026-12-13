@@ -31,6 +31,15 @@ class GuidanceTests(unittest.TestCase):
             with patch('sys.stdout.isatty', return_value=False):
                 self.assertFalse(enabled())
 
+    @patch('user_guidance._application', Path('/tmp/fixture'))
+    @patch('sys.stdout.isatty', return_value=True)
+    @patch('sys.stderr.isatty', return_value=True)
+    def test_cmake_does_not_enable_application_guidance(self, stderr_tty, stdout_tty):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertFalse(enabled())
+        with patch.dict(os.environ, {'_FLY_APPLICATION_LAUNCHER': '1'}, clear=True):
+            self.assertTrue(enabled())
+
     def test_shell_arguments_keep_spaces(self):
         args = ['./build.sh', '--artifact', "an app's path/manifest.json"]
         self.assertEqual(shlex.split(command_line(args, windows=False)), args)

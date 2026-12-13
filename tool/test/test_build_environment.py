@@ -4,7 +4,7 @@ import sys
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack, redirect_stderr
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from threading import Barrier
@@ -14,6 +14,26 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 
 import build_environment
+
+
+class PipGuidanceTests(unittest.TestCase):
+    def test_transport_error_on_either_pip_stream_precedes_missing_wheel(self):
+        launch = subprocess.Popen
+        for stream in ('stdout', 'stderr', None):
+            with self.subTest(stream=stream):
+                child = ('import sys\n'
+                         'print("ERROR: No matching distribution found for kconfiglib", file=sys.stderr)\n'
+                         + (f'print("There was a problem confirming the SSL certificate: 证书不受信任", '
+                            f'file=sys.{stream})\n' if stream else '')
+                         + 'sys.exit(1)')
+                with redirect_stdout(StringIO()) as raw, redirect_stderr(StringIO()) as note, patch(
+                        'build_environment.subprocess.Popen',
+                        side_effect=lambda command, **options: launch([sys.executable, '-c', child], **options)):
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        build_environment._install_dependencies(Path(sys.executable), None, True)
+                self.assertIn('No matching distribution found', raw.getvalue())
+                self.assertEqual('could not be reached over TLS' in note.getvalue(), stream is not None)
+                self.assertEqual('No compatible distribution' in note.getvalue(), stream is None)
 
 
 class SharedPythonEnvironmentTests(unittest.TestCase):
