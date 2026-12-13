@@ -24,13 +24,10 @@ def _debug_profile(request):
     return next(profile for profile in debug["debug_profiles"] if profile["id"] == request["options"]["profile"])
 
 
-def _archive_elf(request, memories):
+def _archive_elf(request):
     path = find_artifact(request["project_root"], request["target"], request["build_type"])
-    board = request["board"]
-    payload = load_artifact(
-        path, board_id=board["id"], chip=board["chip"], core_id=board["core_id"],
-        target=request["target"], build_type=request["build_type"], memories=memories,
-    )
+    payload = load_artifact(path, chip=request["board"]["chip"],
+                            target=request["target"], build_type=request["build_type"])
     symbols = next((part["symbols"] for part in payload["partitions"] if part["name"] == "APP"), None)
     return manifest_file(path, symbols["elf"]) if symbols else None
 
@@ -71,9 +68,9 @@ def _rtt_args(request):
     if nm:
         # A published image best describes the firmware that was last flashed.
         # A checked build ELF is still useful before a package has been created.
-        for resolve_elf in (lambda: _archive_elf(request, board["memories"]), lambda: _build_elf(request)):
+        for resolve_elf in (_archive_elf, _build_elf):
             try:
-                elf = resolve_elf()
+                elf = resolve_elf(request)
                 if not elf:
                     continue
                 output = subprocess.check_output([nm, "--defined-only", elf], timeout=5, text=True)

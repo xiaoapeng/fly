@@ -20,6 +20,10 @@ import firmware_payload as payload
 
 ARM_GCC = shutil.which("arm-none-eabi-gcc")
 ARM_OBJCOPY = shutil.which("arm-none-eabi-objcopy")
+# Produced by the schema-1 packager at 841796d, with external APP and BOOT binaries.
+LEGACY_ZIP = Path(__file__).with_name("fixtures") / "firmware-schema-v1.zip"
+LEGACY_ZIP_SHA = "83321d320de2c77b28d1586422b226073d4e5b7ad29bcae6a3c6867461016847"
+LEGACY_ID = "dd6469c7544fc1e50b3ce361a6318c20a9bdfab19f904829d3e22ed022c39508"
 
 
 class PayloadTests(unittest.TestCase):
@@ -32,8 +36,8 @@ class PayloadTests(unittest.TestCase):
 
     def package(self, *parts, **changes):
         options = {
-            "target": "default", "build_type": "Release", "board_id": "board/model", "chip": "CHIP",
-            "core_id": "core0", "firmware_name": "test", "firmware_parts": parts or (self.part(),),
+            "target": "default", "build_type": "Release", "chip": "CHIP",
+            "firmware_name": "test", "firmware_parts": parts or (self.part(),),
         }
         options.update(changes)
         return payload.create_payload(self.project, **options)
@@ -45,7 +49,11 @@ class PayloadTests(unittest.TestCase):
         created = self.package(self.part(), self.part("BOOT", "0x2000"))
         manifest_path = Path(created["manifest_path"])
         self.assertEqual(payload.find_artifact(self.project, "default", "Release"), manifest_path)
-        manifest = payload.load_artifact(manifest_path, artifact_id=created["artifact_id"])
+        manifest = payload.load_artifact(manifest_path, artifact_id=created["artifact_id"], chip="CHIP",
+                                         board_id="board/unrelated", core_id="other",
+                                         memories=[{"kind": "flash", "address": 0, "size": 32}])
+        self.assertEqual(manifest["schema_version"], 2)
+        self.assertTrue({"board_id", "core_id"}.isdisjoint(manifest))
         with ZipFile(manifest_path.parent.with_suffix(".zip")) as archive:
             extracted = self.project / "published archive"
             archive.extractall(extracted)
@@ -53,6 +61,7 @@ class PayloadTests(unittest.TestCase):
         self.assertEqual(payload.load_artifact(extracted / "manifest.json"), manifest)
         self.assertEqual([part["name"] for part in manifest["partitions"]], ["APP", "BOOT"])
         for part in manifest["partitions"]:
+            self.assertTrue({"board_id", "core_id"}.isdisjoint(part))
             self.assertEqual(part["origin"], "external")
             self.assertIsNone(part["symbols"])
             self.assertEqual(part["bin"]["size"], 160)
@@ -178,9 +187,10 @@ class PayloadTests(unittest.TestCase):
         result = self.package()
         path = Path(result["manifest_path"])
         manifest = payload.load_artifact(path)
-        with self.assertRaises(payload.ArtifactError) as wrong:
-            payload.load_artifact(path, core_id="core1")
-        self.assertEqual(wrong.exception.code, "ARTIFACT_MISMATCH")
+        for field, value in (("chip", "other"), ("target", "other"), ("build_type", "Debug")):
+            with self.subTest(field=field), self.assertRaises(payload.ArtifactError) as wrong:
+                payload.load_artifact(path, **{field: value})
+            self.assertEqual(wrong.exception.code, "ARTIFACT_MISMATCH")
         manifest["partitions"][0]["bin"]["path"] = "../APP.bin"
         path.write_text(json.dumps(manifest), encoding="utf-8")
         with self.assertRaisesRegex(payload.ArtifactError, "Unsafe archive path"):
@@ -189,47 +199,107 @@ class PayloadTests(unittest.TestCase):
         with self.assertRaisesRegex(payload.ArtifactError, "Repeated JSON key"):
             payload.load_artifact(path)
 
-    def test_declared_board_flash_range_is_enforced_on_both_ends(self):
-        regions = [{"kind": "flash", "address": 0x1000, "size": 160}]
-        original = self.package(memories=regions)
-        manifest = payload.load_artifact(original["manifest_path"], memories=regions)
-        self.assertEqual(manifest["partitions"][0]["capacity"], 160)
-        with self.assertRaisesRegex(payload.ArtifactError, "exceeds board flash"):
-            self.package(self.part(address="0x2000"), memories=regions)
-        other = self.package(self.part(address="0x2000"))
-        with self.assertRaisesRegex(payload.ArtifactError, "exceeds board flash"):
-            payload.load_artifact(other["manifest_path"], memories=regions)
+    def test_schema_2_rejects_legacy_fields_and_unknown_versions(self):
+        path = Path(self.package()["manifest_path"])
+        original = path.read_text(encoding="utf-8")
+        for partition, field, value in (
+            (False, "board_id", "board/model"),
+            (False, "core_id", "core0"),
+            (True, "core_id", "core0"),
+            (True, "board_id", "board/model"),
+            (False, "schema_version", 3),
+        ):
+            with self.subTest(partition=partition, field=field):
+                manifest = json.loads(original)
+                item = manifest["partitions"][0] if partition else manifest
+                item[field] = value
+                manifest["artifact_id"] = payload._artifact_id(manifest)
+                path.write_text(json.dumps(manifest), encoding="utf-8")
+                with self.assertRaises(payload.ArtifactError):
+                    payload.load_artifact(path)
 
-    def test_adjacent_partitions_fit_exactly_within_one_flash_region(self):
-        regions = [{"kind": "flash", "address": 0x1000, "size": 320}]
+    def extract_legacy(self):
+        with ZipFile(LEGACY_ZIP) as archive:
+            archive.extractall(self.project)
+        return self.project / "manifest.json"
+
+    def test_schema_1_archive_keeps_the_original_id_and_bytes(self):
+        path = self.extract_legacy()
+        original = path.read_bytes()
+        self.assertEqual(sha256(LEGACY_ZIP.read_bytes()).hexdigest(), LEGACY_ZIP_SHA)
+        manifest = payload.load_artifact(path, artifact_id=LEGACY_ID, chip="fixture", target="default",
+                                         build_type="Release", board_id="board/recipient", core_id="core1",
+                                         memories=[{"kind": "flash", "address": 0, "size": 16}])
+        self.assertEqual(manifest, json.loads(original))
+        self.assertEqual(manifest["schema_version"], 1)
+        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(sha256(LEGACY_ZIP.read_bytes()).hexdigest(), LEGACY_ZIP_SHA)
+
+    def test_schema_1_board_and_core_values_are_opaque_and_part_of_its_id(self):
+        path = self.extract_legacy()
+        manifest = json.loads(path.read_bytes())
+        manifest["board_id"] = "Legacy board nickname"
+        manifest["core_id"] = "Legacy image core"
+        manifest["partitions"][0]["core_id"] = "Different partition core"
+
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+        with self.assertRaisesRegex(payload.ArtifactError, "Artifact ID differs"):
+            payload.load_artifact(path)
+
+        data = {key: value for key, value in manifest.items() if key != "artifact_id"}
+        data["partitions"] = sorted(data["partitions"], key=lambda part: part["name"])
+        canonical = json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        manifest["artifact_id"] = sha256(canonical).hexdigest()
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+        self.assertEqual(payload.load_artifact(path), manifest)
+
+        valid = path.read_bytes()
+        for partition, key in ((False, "board_id"), (False, "core_id"), (True, "core_id")):
+            with self.subTest(partition=partition, key=key):
+                data = json.loads(valid)
+                fields = data["partitions"][0] if partition else data
+                del fields[key]
+                data["artifact_id"] = payload._artifact_id(data)
+                path.write_text(json.dumps(data), encoding="utf-8")
+                with self.assertRaisesRegex(payload.ArtifactError, "expected only the fields"):
+                    payload.load_artifact(path)
+
+    def test_schema_1_still_validates_regions_and_binary_hash(self):
+        path = self.extract_legacy()
+        original = path.read_bytes()
+        for index, key, value, diagnostic in (
+            (0, "address", "0x90000004", "8-byte aligned"),
+            (0, "capacity", 159, "exceeds capacity"),
+            (1, "address", "0x90000080", "overlap"),
+        ):
+            with self.subTest(key=key, value=value):
+                manifest = json.loads(original)
+                manifest["partitions"][index][key] = value
+                manifest["artifact_id"] = payload._artifact_id(manifest)
+                path.write_text(json.dumps(manifest), encoding="utf-8")
+                with self.assertRaisesRegex(payload.ArtifactError, diagnostic):
+                    payload.load_artifact(path)
+        path.write_bytes(original)
+        part = payload.load_artifact(path)["partitions"][0]
+        binary = payload.manifest_file(path, part["bin"])
+        binary.write_bytes(binary.read_bytes()[:-1] + b"X")
+        with self.assertRaisesRegex(payload.ArtifactError, "hash"):
+            payload.load_artifact(path)
+
+    def test_adjacent_partitions_fit_without_overlap(self):
         app = self.part(address="0x1000")
         boot = self.part("BOOT", "0x10a0")
-        result = self.package(boot, app, memories=regions)
+        result = self.package(boot, app)
         path = Path(result["manifest_path"])
-        manifest = payload.load_artifact(path, memories=regions)
+        manifest = payload.load_artifact(path)
         bounds = [(int(part["address"], 16), part["capacity"]) for part in manifest["partitions"]]
         self.assertCountEqual(bounds, [(0x1000, 160), (0x10A0, 160)])
 
-        for changed_app, changed_boot, diagnostic in (
-            (self.part(address="0xff8"), boot, "exceeds board flash"),
-            (app, self.part("BOOT", "0x10a8"), "exceeds board flash"),
-            (app, self.part("BOOT", "0x1098"), "overlap"),
-        ):
-            with self.subTest(app=changed_app, boot=changed_boot):
-                with self.assertRaisesRegex(payload.ArtifactError, diagnostic):
-                    self.package(changed_boot, changed_app, memories=regions)
+        with self.assertRaisesRegex(payload.ArtifactError, "overlap"):
+            self.package(app, self.part("BOOT", "0x1098"))
+        with self.assertRaisesRegex(ValueError, "was specified more than once"):
+            self.package(app, self.part("app", "0x2000"))
         self.assertEqual(payload.find_artifact(self.project, "default", "Release"), path)
-
-    def test_ram_image_requires_explicit_loadable_region(self):
-        ram = {"kind": "ram", "address": 0x1000, "size": 160}
-        with self.assertRaisesRegex(payload.ArtifactError, "loadable RAM"):
-            self.package(memories=[ram])
-        regions = [dict(ram, loadable=True)]
-        created = self.package(memories=regions)
-        manifest = payload.load_artifact(created["manifest_path"], memories=regions)
-        self.assertEqual(int(manifest["partitions"][0]["address"], 16), ram["address"])
-        with self.assertRaisesRegex(payload.ArtifactError, "loadable RAM"):
-            payload.load_artifact(created["manifest_path"], memories=[ram])
 
     def test_target_and_type_are_distinct_and_current_is_pinned(self):
         release = self.package()
@@ -244,8 +314,8 @@ class PayloadTests(unittest.TestCase):
     def test_concurrent_publication_reuses_one_complete_pair(self):
         command = [
             sys.executable, str(Path(payload.__file__)), "--project-root", str(self.project),
-            "--target", "default", "--build-type", "Release", "--board-id", "board/model",
-            "--chip", "CHIP", "--core-id", "core0", "--firmware-name", "test", "--firmware-parts", self.part(),
+            "--target", "default", "--build-type", "Release", "--chip", "CHIP",
+            "--firmware-name", "test", "--firmware-parts", self.part(),
         ]
         with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as a:
             with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as b:

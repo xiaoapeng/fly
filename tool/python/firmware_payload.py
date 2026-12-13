@@ -24,17 +24,19 @@ from mk_mcu_firmware_factory_data import (
 )
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+_LEGACY_SCHEMA_VERSION = 1
 TRAILER_FORMAT = "fly-factory-v1"
 OBJCOPY_ARGS = ("--strip-debug", "--strip-unneeded", "-O", "binary")
 OBJCOPY_RULE_VERSION = 1
 
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
-_BOARD_ID = re.compile(r"board/[a-z0-9][a-z0-9-]*")
 _HEX_ADDRESS = re.compile(r"0x(?:0|[1-9a-f][0-9a-f]*)")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _VERSION = re.compile(r"v(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})")
 _TRAILER_SIZE = struct.calcsize(struct_format)
+_MANIFEST_FIELDS = "schema_version artifact_id chip target build_type firmware_name created_at source partitions"
+_PARTITION_FIELDS = "name version address capacity raw bin trailer origin symbols objcopy"
 
 PACKAGE_RECEIPT = "_FLY_PACKAGE_RECEIPT"
 
@@ -174,11 +176,8 @@ def _capacity_failed(name, actual, limit):
                          "CAPACITY_EXCEEDED", partition=name, packed_size=actual, capacity=limit)
 
 
-def _verify_partition(manifest_path, part, firmware_name, core_id, claimed):
-    _keys(part, "name core_id version address capacity raw bin trailer origin symbols objcopy", "partition")
-    name = _fixed_field(_string(part["name"], "partition name", _NAME), FC_PART_NAME_MAX_SIZE, "partition name")
-    if part["core_id"] != core_id:
-        raise ArtifactError(f"Partition {name}: wrong core", "ARTIFACT_MISMATCH", partition=name)
+def _verify_partition(manifest_path, part, firmware_name, claimed):
+    name = _fixed_field(part["name"], FC_PART_NAME_MAX_SIZE, "partition name")
     _keys(part["raw"], "sha256 size", f"{name} raw BIN")
     _string(part["raw"]["sha256"], f"{name} raw BIN hash", _SHA256)
     raw_size = _uint(part["raw"]["size"], f"{name} raw BIN size", 1)
@@ -234,15 +233,12 @@ def _verify_partition(manifest_path, part, firmware_name, core_id, claimed):
         raise ArtifactError(f"Partition {name}: {error}", "ARTIFACT_MISMATCH", partition=name) from error
 
 
-def _validate_ranges(partitions, memories):
+def _validate_ranges(partitions, *, legacy=False):
     names = set()
     regions = []
-    loadable = None if memories is None else [
-        (region["address"], region["address"] + region["size"])
-        for region in memories if region.get("loadable", region["kind"] == "flash") is True
-    ]
+    fields = _PARTITION_FIELDS + (" core_id" if legacy else "")
     for part in partitions:
-        _keys(part, "name core_id version address capacity raw bin trailer origin symbols objcopy", "partition")
+        _keys(part, fields, "partition")
         name = _string(part["name"], "partition name", _NAME)
         if name.casefold() in names:
             raise ArtifactError(f"Repeated partition {name!r}")
@@ -253,10 +249,6 @@ def _validate_ranges(partitions, memories):
                 f"Partition {name}: start address {address:#x} must be {FC_TRAILER_ALIGNMENT}-byte aligned",
                 partition=name)
         capacity = _uint(part["capacity"], f"{name} capacity", 1)
-        if loadable is not None and not any(start <= address and address + capacity <= end for start, end in loadable):
-            raise ArtifactError(
-                f"Partition {name}: [{address:#x}, {address + capacity:#x}) exceeds board flash or loadable RAM",
-                "ARTIFACT_MISMATCH", partition=name)
         regions.append((address, address + capacity, name))
     regions.sort()
     for previous, current in zip(regions, regions[1:]):
@@ -264,21 +256,26 @@ def _validate_ranges(partitions, memories):
             raise ArtifactError(f"Partitions {previous[2]} and {current[2]} overlap")
 
 
-def load_artifact(manifest_path, *, board_id=None, chip=None, core_id=None, artifact_id=None,
-                  target=None, build_type=None, memories=None):
-    """Validate a published firmware archive and return its manifest."""
+def load_artifact(manifest_path, *, chip=None, artifact_id=None, target=None, build_type=None,
+                  board_id=None, core_id=None, memories=None):
+    """Validate a published firmware archive and return its manifest unchanged.
+
+    Older generated provider copies may pass board_id, core_id, or memories.
+    Those compatibility keywords are ignored.
+    """
     path = Path(manifest_path)
     manifest = _read_json(path)
-    _keys(manifest, "schema_version artifact_id board_id chip core_id target build_type firmware_name "
-          "created_at source partitions", "firmware manifest")
-    if type(manifest["schema_version"]) is not int or manifest["schema_version"] != SCHEMA_VERSION:
+    version = manifest.get("schema_version") if isinstance(manifest, dict) else None
+    if type(version) is not int or version not in (_LEGACY_SCHEMA_VERSION, SCHEMA_VERSION):
         raise ArtifactError("Unsupported firmware manifest version")
+    legacy = version == _LEGACY_SCHEMA_VERSION
+    # Legacy fields are opaque and keep their original place in the artifact ID.
+    legacy_fields = " board_id core_id" if legacy else ""
+    _keys(manifest, _MANIFEST_FIELDS + legacy_fields, "firmware manifest")
     _string(manifest["artifact_id"], "artifact ID", _SHA256)
-    _string(manifest["board_id"], "board ID", _BOARD_ID)
-    for field in ("chip", "core_id", "target", "build_type"):
+    for field in ("chip", "target", "build_type"):
         _string(manifest[field], field, _NAME)
-    for field, expected in (("board_id", board_id), ("chip", chip), ("core_id", core_id),
-                            ("artifact_id", artifact_id), ("target", target), ("build_type", build_type)):
+    for field, expected in (("chip", chip), ("artifact_id", artifact_id), ("target", target), ("build_type", build_type)):
         if expected is not None and manifest[field] != expected:
             raise ArtifactError(f"Artifact {field} is {manifest[field]!r}, expected {expected!r}", "ARTIFACT_MISMATCH")
     name = _fixed_field(manifest["firmware_name"], FC_FIRMWARE_NAME_MAX_SIZE, "firmware name")
@@ -297,10 +294,10 @@ def load_artifact(manifest_path, *, board_id=None, chip=None, core_id=None, arti
     partitions = manifest["partitions"]
     if not isinstance(partitions, list) or not partitions:
         raise ArtifactError("Expected a nonempty partition array")
-    _validate_ranges(partitions, memories)
+    _validate_ranges(partitions, legacy=legacy)
     claimed = set()
     for part in partitions:
-        _verify_partition(path, part, name, manifest["core_id"], claimed)
+        _verify_partition(path, part, name, claimed)
     if _artifact_id(manifest) != manifest["artifact_id"]:
         raise ArtifactError("Artifact ID differs from the manifest content", "ARTIFACT_MISMATCH")
     return manifest
@@ -470,13 +467,12 @@ def _cache_lookup(output, key):
     return None
 
 
-def create_payload(project_root, *, target, build_type, board_id, chip, core_id, firmware_name,
-                   firmware_parts, symbols=None, external_symbols=None, objcopy=None, memories=None, receipt=None):
+def create_payload(project_root, *, target, build_type, chip, firmware_name,
+                   firmware_parts, symbols=None, external_symbols=None, objcopy=None, receipt=None):
     """Package raw binaries and paired symbols, then publish one artifact atomically."""
     project_root = Path(project_root).resolve(strict=True)
-    for value, field in ((target, "target"), (build_type, "build type"), (chip, "chip"), (core_id, "core ID")):
+    for value, field in ((target, "target"), (build_type, "build type"), (chip, "chip")):
         _string(value, field, _NAME)
-    _string(board_id, "board ID", _BOARD_ID)
     _fixed_field(firmware_name, FC_FIRMWARE_NAME_MAX_SIZE, "firmware name")
     parts = parse_firmware_parts(firmware_parts)
     if not parts:
@@ -489,7 +485,7 @@ def create_payload(project_root, *, target, build_type, board_id, chip, core_id,
     if all_symbols.keys() - {part.bin_name for part in parts}:
         raise ArtifactError("Symbol declaration refers to an unknown partition")
     manifest = {
-        "schema_version": SCHEMA_VERSION, "board_id": board_id, "chip": chip, "core_id": core_id,
+        "schema_version": SCHEMA_VERSION, "chip": chip,
         "target": target, "build_type": build_type, "firmware_name": firmware_name,
         "source": _git_source(project_root), "partitions": [],
     }
@@ -498,12 +494,12 @@ def create_payload(project_root, *, target, build_type, board_id, chip, core_id,
         text = part.start_addr
         address = int(text, 16 if text.lower().startswith("0x") else 10)
         manifest["partitions"].append({
-            "name": part.bin_name, "core_id": core_id, "version": part.bin_version_str,
+            "name": part.bin_name, "version": part.bin_version_str,
             "address": hex(address), "capacity": part.capacity, "raw": None, "bin": None,
             "trailer": None, "origin": "built" if part.bin_name in symbols else "external",
             "symbols": None, "objcopy": None,
         })
-    _validate_ranges(manifest["partitions"], memories)
+    _validate_ranges(manifest["partitions"])
     snapshot = _snapshot(parts, all_symbols)
     tool_version = _objcopy_version(objcopy) if all_symbols else None
 
@@ -608,12 +604,11 @@ def _publish(output, package, archive, identity, key, zip_hash):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for option in ("project-root", "target", "build-type", "board-id", "chip", "core-id", "firmware-name"):
+    for option in ("project-root", "target", "build-type", "chip", "firmware-name"):
         parser.add_argument("--" + option, required=True)
     parser.add_argument("--firmware-parts", nargs="+", required=True)
     parser.add_argument("--symbols", nargs=3, action="append", default=[], metavar=("NAME", "ELF", "DEBUG"))
     parser.add_argument("--external-symbols", nargs=3, action="append", default=[], metavar=("NAME", "ELF", "DEBUG"))
-    parser.add_argument("--board-manifest")
     parser.add_argument("--objcopy")
     options = vars(parser.parse_args())
     try:
@@ -623,16 +618,6 @@ def main():
             if len(symbols) != len(pairs):
                 raise ArtifactError("Repeated symbols declaration")
             options[field] = symbols
-        board_path = options.pop("board_manifest")
-        if board_path:
-            board = _read_json(board_path)
-            try:
-                if (board["id"] != options["board_id"] or board["board"]["chip"] != options["chip"]
-                        or board["board"]["core"]["id"] != options["core_id"]):
-                    raise ArtifactError("Board manifest does not match the firmware board or core")
-                options["memories"] = board["board"]["memories"]
-            except (KeyError, TypeError) as error:
-                raise ArtifactError(f"Invalid board manifest: {error}") from error
         receipt = os.environ.get(PACKAGE_RECEIPT)
         print(json.dumps(create_payload(**options, receipt=Path(receipt) if receipt else None)))
     except (OSError, ValueError) as error:

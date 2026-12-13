@@ -89,7 +89,7 @@ cmake --build build/cmake
 
 ### 配置固件分区
 
-在应用根目录的 `CMakeLists.txt` 中，每次调用 `fly_add_firmware_image()` 声明一份可独立发布的固件包。一个包可以包含多个分区。
+在应用根目录的 `CMakeLists.txt` 中，每次调用 `fly_add_firmware_image()` 声明一份可独立发布的固件包。一个包可以包含多个分区。新版归档清单的 `schema_version` 为 `2`，芯片型号由 `CHIP` 提供。
 
 | 名称 | 示例 | 用途 |
 | --- | --- | --- |
@@ -118,8 +118,7 @@ fly_add_target_bin(bootloader)
 ```cmake
 fly_add_firmware_image(default
     IMAGE_NAME "${FLY_FIRMWARE_NAME}"
-    BOARD_ID "${FLY_BOARD_ID}" CHIP "${FLY_BOARD_CHIP}" CORE_ID "${FLY_BOARD_CORE_ID}"
-    BOARD_MANIFEST "${FLY_BOARD_MANIFEST}"
+    CHIP "${FLY_BOARD_CHIP}"
     FIRMWARE_TARGETS
         "APP:${FLY_FIRMWARE_VERSION}:${FLY_FLASH_ADDRESS}:${FLY_FLASH_SIZE}:${FLY_PACK_TARGET}"
         "BOOT:1.2.3:${BOOT_FLASH_ADDRESS}:${BOOT_FLASH_SIZE}:bootloader"
@@ -133,15 +132,13 @@ fly_add_firmware_image(default
 ```cmake
 fly_add_firmware_image(app-release
     IMAGE_NAME "${FLY_FIRMWARE_NAME}"
-    BOARD_ID "${FLY_BOARD_ID}" CHIP "${FLY_BOARD_CHIP}" CORE_ID "${FLY_BOARD_CORE_ID}"
-    BOARD_MANIFEST "${FLY_BOARD_MANIFEST}"
+    CHIP "${FLY_BOARD_CHIP}"
     FIRMWARE_TARGETS
         "APP:${FLY_FIRMWARE_VERSION}:${FLY_FLASH_ADDRESS}:${FLY_FLASH_SIZE}:${FLY_PACK_TARGET}"
 )
 fly_add_firmware_image(boot-release
     IMAGE_NAME "${FLY_FIRMWARE_NAME}"
-    BOARD_ID "${FLY_BOARD_ID}" CHIP "${FLY_BOARD_CHIP}" CORE_ID "${FLY_BOARD_CORE_ID}"
-    BOARD_MANIFEST "${FLY_BOARD_MANIFEST}"
+    CHIP "${FLY_BOARD_CHIP}"
     FIRMWARE_TARGETS
         "BOOT:1.2.3:${BOOT_FLASH_ADDRESS}:${BOOT_FLASH_SIZE}:bootloader"
 )
@@ -159,8 +156,7 @@ fly_add_firmware_image(boot-release
 ```cmake
 fly_add_firmware_image(default
     IMAGE_NAME "${FLY_FIRMWARE_NAME}"
-    BOARD_ID "${FLY_BOARD_ID}" CHIP "${FLY_BOARD_CHIP}" CORE_ID "${FLY_BOARD_CORE_ID}"
-    BOARD_MANIFEST "${FLY_BOARD_MANIFEST}"
+    CHIP "${FLY_BOARD_CHIP}"
     FIRMWARE_TARGETS
         "APP:${FLY_FIRMWARE_VERSION}:${FLY_FLASH_ADDRESS}:${FLY_FLASH_SIZE}:${FLY_PACK_TARGET}"
     FIRMWARE_LIST
@@ -170,7 +166,7 @@ fly_add_firmware_image(default
 
 此处 BOOT 只随包提供 BIN，无法用归档定位 BOOT 源码行。可用 `EXTERNAL_SYMBOLS BOOT <ELF 路径> <调试文件路径>` 为外部 BOOT 分区提供配套符号。若 ELF 没有 `.gnu_debuglink`，可用 `-` 代替调试文件路径。现有 `FIRMWARE_LIST` 配合 `SYMBOLS`、`DEPENDS` 的声明仍可使用。
 
-地址和容量支持十进制或十六进制。分区须符合板卡存储布局，彼此不得重叠，起始地址须按 8 字节对齐。打包器校验带填充和尾部的最终 BIN 容量、CRC 及配套 ELF 的加载地址。若调整 APP 起始地址，同时更新应用链接脚本和板卡的 `FLY_FLASH_ADDRESS`、`FLY_FLASH_SIZE`。工具包通过 `pack.json` 注册各自的导出动作。
+地址和容量支持十进制或十六进制。起始地址须按 8 字节对齐，同一包内的分区名称须唯一且地址范围不得重叠。打包器核对带填充和尾部的最终 BIN 是否装得下、CRC 是否正确，以及配套 ELF 的加载地址是否与分区地址一致。打包前请按实际设备或仿真模型的存储布局核对分区地址和容量。若调整 APP 起始地址，同时更新应用链接脚本和板卡的 `FLY_FLASH_ADDRESS`、`FLY_FLASH_SIZE`。工具包通过 `pack.json` 注册各自的导出动作。
 
 ## 烧录或仿真
 

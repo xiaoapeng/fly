@@ -522,7 +522,7 @@ add_custom_command(OUTPUT "${boot_bin}"
 add_custom_target(test_bootloader DEPENDS "${boot_bin}")
 fly_add_firmware_image(bundle
     IMAGE_NAME "${FLY_FIRMWARE_NAME}"
-    BOARD_ID "${FLY_BOARD_ID}" CHIP "${FLY_BOARD_CHIP}" CORE_ID "${FLY_BOARD_CORE_ID}"
+    CHIP "${FLY_BOARD_CHIP}"
     FIRMWARE_LIST
         "APP:${FLY_FIRMWARE_VERSION}:${FLY_FLASH_ADDRESS}:${FLY_FLASH_SIZE}:fly_app.bin"
         "BOOT:1.2.3:0x00100000:${TEST_BOOT_CAPACITY}:${boot_bin}"

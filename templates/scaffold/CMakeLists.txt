@@ -72,9 +72,7 @@ if(NOT FLY_BOARD_HOST)
     )
     fly_add_target_memory_report("${FLY_PACK_TARGET}")
     fly_add_firmware_image(default
-        IMAGE_NAME "${FLY_FIRMWARE_NAME}"
-        BOARD_ID "${FLY_BOARD_ID}" CHIP "${FLY_BOARD_CHIP}" CORE_ID "${FLY_BOARD_CORE_ID}"
-        BOARD_MANIFEST "${FLY_BOARD_MANIFEST}"
+        IMAGE_NAME "${FLY_FIRMWARE_NAME}" CHIP "${FLY_BOARD_CHIP}"
         FIRMWARE_TARGETS
             "APP:${FLY_FIRMWARE_VERSION}:${FLY_FLASH_ADDRESS}:${FLY_FLASH_SIZE}:${FLY_PACK_TARGET}"
     )

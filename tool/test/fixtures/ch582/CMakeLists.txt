@@ -23,9 +23,7 @@ set_property(TARGET ch582-smoke APPEND PROPERTY LINK_DEPENDS "${linker_script}")
 fly_add_target_bin(ch582-smoke)
 fly_add_firmware_image(ch582
     IMAGE_NAME ch582-smoke
-    BOARD_ID board/ch582-smoke
     CHIP ch582
-    CORE_ID core0
     FIRMWARE_LIST "APP:1.0.0:0:0x70000:ch582-smoke.bin"
     SYMBOLS APP ch582-smoke
 )
