@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from subprocess import TimeoutExpired
 from tempfile import TemporaryDirectory
@@ -8,6 +9,7 @@ from check_quick_start import (
     EnvironmentUnavailable,
     SmokeFailure,
     check_environment,
+    check_run,
     command,
     heartbeat_times,
     published_steps,
@@ -59,12 +61,54 @@ class QuickStartTest(unittest.TestCase):
             "stops after three heartbeats": (CRC + heartbeat(.5, 1, 1.5),) * 2,
             "starts late": (CRC + heartbeat(1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5),) * 2,
             "gap before the end": (valid.replace(heartbeat(3), ""),) * 2,
+            "first heartbeat slightly early": (valid.replace(heartbeat(.5), heartbeat(.479600)),) * 2,
+            "fractionally excessive interval": (valid.replace(heartbeat(1), heartbeat(1.020400)),) * 2,
+            "sequence differs below rounding precision": (valid, valid.replace(heartbeat(1), heartbeat(1.000001))),
             "terminal and RTT differ": (valid + heartbeat(6), valid),
             "old heartbeat interval": (CRC + heartbeat(1, 2, 3, 4, 5),) * 2,
         }
         for scenario, (terminal, rtt) in examples.items():
             with self.subTest(scenario=scenario), self.assertRaises(SmokeFailure):
                 heartbeat_times(terminal, rtt, 500, "0x0123abcd")
+
+    def test_accepts_exact_heartbeat_boundaries(self):
+        for start in (.480, .520):
+            with self.subTest(start=start):
+                timestamps = [start + n * .5 for n in range(11)]
+                log = CRC + heartbeat(*timestamps)
+                self.assertEqual(heartbeat_times(log, log, 500, "0x0123abcd")[-1], round(timestamps[-1] * 1000))
+
+    def test_wall_time_comes_from_the_renode_process_and_enforces_48_seconds(self):
+        with TemporaryDirectory() as temporary:
+            directory = Path(temporary).resolve()
+            manifest_path = directory / "current-id/manifest.json"
+            record_path = directory / "record.json"
+            sha = "a" * 64
+            partition = {"name": "APP", "address": "0x0", "sha256": sha}
+            manifest = {"artifact_id": "current-id", "partitions": [
+                {"name": "APP", "address": "0x0", "bin": {"sha256": sha}, "trailer": {"crc32": "0x0123abcd"}}]}
+            observed = {"address": "0x0", "final": {"size": 16, "sha256": sha}}
+            boot = CRC + heartbeat(*(stamp / 1000 for stamp in range(500, 6000, 500)))
+            result = {"record_path": str(record_path), "artifact_id": "current-id", "virtual_ms": 6000,
+                      "partitions": [partition]}
+            record = {"manifest_path": str(manifest_path), "artifact_id": "current-id", "status": "ok",
+                      "exit_code": 0, "provider": "renode", "target": "default", "build_type": "Release",
+                      "virtual_ms": 6000, "requested_virtual_ms": 6000, "partitions": [partition]}
+            (directory / "run.complete").write_text("6000")
+            (directory / "console.log").write_text(f"FLY_BIN_READBACK 0 16 {sha}\n")
+            (directory / "rtt.log").write_text(boot)
+            terminal = boot + json.dumps(result)
+            for passed in (3, 48):
+                with self.subTest(seconds=passed):
+                    record_path.write_text(json.dumps(dict(record, simulator_wall_seconds=passed)))
+                    detail = check_run(terminal, record_path, directory, manifest_path, manifest, observed, 500, 55)
+                    self.assertEqual(detail["simulator_wall_seconds"], passed)
+            for failed in (None, 48.000001, 49):
+                with self.subTest(seconds=failed), self.assertRaisesRegex(SmokeFailure, "at most 48"):
+                    record_path.write_text(json.dumps(dict(record, simulator_wall_seconds=failed)))
+                    check_run(terminal, record_path, directory, manifest_path, manifest, observed, 500, 55)
+            self.assertTrue((directory / "readback.json").is_file())
+            self.assertTrue((directory / "rtt.log").is_file())
 
     def test_rejects_old_package_and_unfinished_run(self):
         path = Path("/package/current-id/manifest.json")
@@ -91,8 +135,23 @@ class QuickStartTest(unittest.TestCase):
                     with self.assertRaisesRegex(EnvironmentUnavailable, "renode unavailable"):
                         check_environment("bash", directory, directory)
             self.assertTrue((directory / "environment.json").is_file())
-        with self.assertRaises(EnvironmentUnavailable):
-            require_success(1, "fatal: Could not resolve host", "package.log", downloads_dependencies=True)
-        with self.assertRaises(SmokeFailure) as raised:
-            require_success(1, "kconfiglib has no matching distribution", "package.log", downloads_dependencies=True)
-        self.assertNotIsInstance(raised.exception, EnvironmentUnavailable)
+    def test_network_failure_requires_dependency_diagnostics(self):
+        pip_retry = ("Installing Python dependencies in /tmp/fly/.venv\n"
+                     "WARNING: Retrying (Retry(total=4, connect=None)) after connection broken by "
+                     "SSLCertVerificationError('[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed')\n")
+        pip_failed = pip_retry + "ERROR: No matching distribution found for kconfiglib\n"
+        for output in ("fatal: Could not resolve host: github.com",
+                       "[fly_fetch_git_project] nanosig: fatal: unable to access 'https://example.com/': "
+                       "SSL certificate problem: unable to get local issuer certificate",
+                       pip_failed):
+            with self.subTest(output=output), self.assertRaises(EnvironmentUnavailable):
+                require_success(1, output, "package.log", downloads_dependencies=True)
+        for output in ("ERROR: No matching distribution found for kconfiglib",
+                       "main.c:1:2: error: #error certificate verify failed",
+                       "main.c:1:2: error: #error could not resolve host",
+                       pip_retry + "main.c:1:2: error: #error certificate verify failed",
+                       pip_failed + "Could not prepare the SDK Python environment. Using /usr/bin/python3.\n"
+                       "main.c:1:2: error: #error certificate verify failed"):
+            with self.subTest(output=output), self.assertRaises(SmokeFailure) as raised:
+                require_success(1, output, "package.log", downloads_dependencies=True)
+            self.assertNotIsInstance(raised.exception, EnvironmentUnavailable)
