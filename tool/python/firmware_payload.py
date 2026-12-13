@@ -36,6 +36,7 @@ _SHA256 = re.compile(r"[0-9a-f]{64}")
 _VERSION = re.compile(r"v(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})")
 _TRAILER_SIZE = struct.calcsize(struct_format)
 
+PACKAGE_RECEIPT = "_FLY_PACKAGE_RECEIPT"
 
 class ArtifactError(ValueError):
     def __init__(self, message, code="ARTIFACT_INVALID", **details):
@@ -470,7 +471,7 @@ def _cache_lookup(output, key):
 
 
 def create_payload(project_root, *, target, build_type, board_id, chip, core_id, firmware_name,
-                   firmware_parts, symbols=None, external_symbols=None, objcopy=None, memories=None):
+                   firmware_parts, symbols=None, external_symbols=None, objcopy=None, memories=None, receipt=None):
     """Package raw binaries and paired symbols, then publish one artifact atomically."""
     project_root = Path(project_root).resolve(strict=True)
     for value, field in ((target, "target"), (build_type, "build type"), (chip, "chip"), (core_id, "core ID")):
@@ -526,6 +527,8 @@ def create_payload(project_root, *, target, build_type, board_id, chip, core_id,
             manifest["created_at"] = datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
             path, identity = _package(output, manifest, snapshot, objcopy, tool_version, key)
         _publish_browse_pointer(project_root, target, path, identity)
+        if receipt is not None:
+            _atomic_json(receipt, {"artifact_id": identity, "reused": cached is not None})
         return {"artifact_id": identity, "manifest_path": str(path)}
 
 
@@ -630,7 +633,8 @@ def main():
                 options["memories"] = board["board"]["memories"]
             except (KeyError, TypeError) as error:
                 raise ArtifactError(f"Invalid board manifest: {error}") from error
-        print(json.dumps(create_payload(**options)))
+        receipt = os.environ.get(PACKAGE_RECEIPT)
+        print(json.dumps(create_payload(**options, receipt=Path(receipt) if receipt else None)))
     except (OSError, ValueError) as error:
         parser.exit(1, f"{getattr(error, 'code', 'ARTIFACT_INVALID')}: {error}\n")
 

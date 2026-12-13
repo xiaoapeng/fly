@@ -2,7 +2,7 @@
 
 运行 `./fly.sh new` 打开生成菜单。Windows 使用 `fly.bat new`。在 **Project path** 填写新工程目录，最后一级目录名用于生成工程名和固件名。命令行传入工程名、`--board` 和 `--template` 生成基础工程，再用一个或多个 `--pack` 选工具包。运行 `./fly.sh packs` 查看清单，可用 `--board` 和 `--template` 筛选。
 
-固件名字段最多存放 32 字节。命令行显式传入的工程名须在此范围内，可用 `--output` 单独指定目录。生成菜单会将路径的最后一级转换为合法工程名，超过上限时截取到 32 字节。
+嵌入式工程名用于固件名字段，上限为 32 字节。命令行可用 `--output` 单独指定目录。生成菜单将路径的最后一级转换为合法工程名，嵌入式工程名超过上限时截取到 32 字节。宿主工程沿用完整的合法名称。
 
 | 目录 | 内容 |
 | --- | --- |
@@ -19,6 +19,8 @@
 应用仓的 `fly.project.json` 记录选包及动作默认值，包清单按 ID 安装到 `tool/packs/`。J-Link 和 Renode 的包 ID 分别是 `tool/jlink` 和 `tool/renode`，在生成菜单 **Tools** 各选一次。新增探针或仿真器时，把工具探测、器件映射、启动命令和模型放进它自己的工具包，按需声明 `flash-run`、`log`、`debug` 或 `export`。公共脚本按 `(action, provider)` 分派并逐项检查本机的工具状态，应用中用 `./build.sh capabilities` 查看结果。
 
 J-Link 工具包的 `assets/` 存放 SDK 随附的 Git LFS 二进制。生成应用时只复制清单 `files` 中列出的文件，J-Link 在运行和按需导出离线 ZIP 时从 SDK 读取这些资源。
+
+生成的 `README.md` 根据编排后的清单、默认提供者以及 SDK 锁定信息写入一次。APP 和宿主板卡可用 `readme.entry` 与 `readme.description` 说明入口文件和工作方式。共享包可用 `readme.example_source`、`readme.example_log` 与 `readme.example_description` 声明日志练习。描述中的 `{source}` 会替换为工程内源码链接，只有所选 APP 声明对应日志、工程同时提供日志传输与读取动作时才展示练习。工具包可用 `readme.name`、`readme.prerequisites` 和 `readme.examples` 提供名称、前置条件与命令示例。每条示例填写已注册的 `action`、`provider`、简短的 `description` 和所需的 `args`。无需文档元数据也可添加工具，生成器会展示清单里注册的动作帮助。
 
 板卡与 APP 通过 `provides` 和 `requires` 声明能力，工具包可声明器件表和仿真模型的适用范围。多个工具提供同一动作时，**Default providers by action** 才为该动作显示默认项，初始保留 **Automatic**。
 

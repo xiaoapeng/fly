@@ -2,6 +2,10 @@
 set -eu
 
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+if [ "${1:-}" = doctor ]; then
+    shift
+    exec sh "$project_dir/tool/python/doctor-launch.sh" app "$project_dir" "$@"
+fi
 try_python() {
     [ -n "$1" ] && command -v "$1" >/dev/null 2>&1 &&
         "$1" -c 'import sys; sys.exit(sys.version_info < (3, 8))' >/dev/null 2>&1

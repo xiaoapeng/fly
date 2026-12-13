@@ -3,6 +3,28 @@
   "id": "tool/renode",
   "kind": "tool",
   "label": "Renode 启动验证、日志和 GDB",
+  "readme": {
+    "name": "Renode",
+    "prerequisites": "Install Renode 1.17.0 and make the `renode` executable available on PATH. A bounded run ends after the requested virtual time. Look for the firmware CRC followed by `(OK)` when RTT is enabled.",
+    "examples": [
+      {
+        "action": "flash-run",
+        "provider": "renode",
+        "description": "Start a continuous simulation. Press Ctrl+C to stop it."
+      },
+      {
+        "action": "log",
+        "provider": "renode",
+        "description": "Follow the active run for the current package or replay its latest saved log. RTT records are written under `image/logs/renode/` by package and run. An explicit `--artifact` selects records for that archive."
+      },
+      {
+        "action": "debug",
+        "provider": "renode",
+        "args": ["--profile", "archive"],
+        "description": "With the target's GDB installed, start a paused simulation and use the packaged ELF. Quit GDB to stop the owned simulation."
+      }
+    ]
+  },
   "dependencies": [
     "support/rtt"
   ],
@@ -566,11 +588,13 @@
     {
       "name": "flash-run",
       "provider": "renode",
+      "run_hint": {"label": "Simulate in Renode", "duration_ms": 6000},
       "handler": "tool/packs/tool/renode/actions.py",
       "inputs": [
         "artifact"
       ],
       "help": "加载最终 BIN，边运行边显示和保存 RTT，可用 Ctrl+C 停止",
+      "offline_check": true,
       "tool_check": "tool/packs/tool/renode/actions.py"
     },
     {
@@ -581,6 +605,7 @@
         "artifact"
       ],
       "help": "实时跟随选定固件的仿真 RTT，结束后可回看",
+      "offline_check": true,
       "tool_check": "tool/packs/tool/renode/actions.py"
     },
     {
@@ -591,6 +616,7 @@
         "artifact"
       ],
       "help": "启动暂停的仿真并用归档 ELF 调试",
+      "offline_check": true,
       "tool_check": "tool/packs/tool/renode/actions.py",
       "debug_profiles": [
         {

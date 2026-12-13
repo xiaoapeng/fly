@@ -1,0 +1,257 @@
+"""Standalone generation and creation guidance regressions."""
+
+from argparse import Namespace
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
+import json
+import os
+from pathlib import Path, PureWindowsPath
+import re
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+from urllib.parse import unquote
+
+SDK = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(SDK / "tool/python"))
+
+import project_new
+from template_packs import discover, from_registry, read_pack
+
+
+FRDM = "board/frdm-mcxn947-core0"
+RENODE = "tool/renode"
+JLINK = "tool/jlink"
+LOCK = {"url": "https://example.invalid/sdk.git", "commit": "0" * 40}
+
+
+class Terminal(StringIO):
+    def isatty(self):
+        return True
+
+
+class ProjectReadmeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.registry = discover(SDK / "templates")
+
+    def setUp(self):
+        workspace = tempfile.TemporaryDirectory(prefix="fly readme tests ")
+        self.addCleanup(workspace.cleanup)
+        self.workspace = Path(workspace.name).resolve()
+
+    def generate(self, board=FRDM, app="baremetal", tools=(), defaults=None, lock=None, name="sample"):
+        selection = [board, f"app/{app}", *tools]
+        defaults = defaults or {}
+        composition = from_registry(self.registry, selection, defaults)
+        copies, config = project_new.project_inputs(SDK / "templates/scaffold", composition)
+        destination = Path(tempfile.mkdtemp(dir=self.workspace)) / name
+        with patch.object(project_new, "sdk_lock", return_value=LOCK if lock is None else lock):
+            project_new.generate(SDK, destination, name, composition, selection, defaults, copies, config)
+        readme = (destination / "README.md").read_text(encoding="utf-8")
+        self.assertTrue(readme.startswith(f"# {name}\n"))
+        self.assertIn("Configuration at creation", readme)
+        self.assertNotIn(str(SDK), readme)
+        self.assertNotIn(str(destination), readme)
+        self.assertNotRegex(readme, r"@[A-Z_]+@|\{source\}")
+        for path in re.findall(r"\]\((?!https?://)([^)]+)\)", readme):
+            self.assertTrue((destination / unquote(path)).exists(), path)
+        return readme
+
+    def test_firmware_without_tools_is_only_built_and_packaged(self):
+        readme = self.generate()
+        for expected in ("./build.sh make_img", "build.bat make_img", "final BIN", "No run tool", "app/main.c"):
+            self.assertIn(expected, readme)
+        for excluded in ("flash-run", "Renode", "J-Link", "debug --", "SEGGER RTT"):
+            self.assertNotIn(excluded, readme)
+
+    def test_renode_documentation_is_independent_of_program_availability(self):
+        path = os.environ.get("PATH", "")
+        bin_dir = self.workspace / "pretend tools"
+        bin_dir.mkdir()
+        renode = bin_dir / ("renode.exe" if os.name == "nt" else "renode")
+        renode.touch(mode=0o755)
+        with patch.dict(os.environ, PATH=str(bin_dir) + os.pathsep + path):
+            available = self.generate(app="baremetal-nanosig", tools=(RENODE,))
+        with patch.dict(os.environ, PATH=path):
+            self.assertEqual(available, self.generate(app="baremetal-nanosig", tools=(RENODE,)))
+        for expected in (
+            "Install Renode 1.17.0", "automatic selection", "--duration-ms 6000", "image/logs/renode/",
+            "heartbeat_period_us", "500000u", "app/biz/heartbeat.c", "log --via renode",
+        ):
+            self.assertIn(expected, available)
+        for excluded in ("J-Link", "connected board", "offline ZIP", "tools available"):
+            self.assertNotIn(excluded, available)
+
+    def test_jlink_operations_distinguish_live_log_attach_and_write(self):
+        readme = self.generate(tools=(JLINK,))
+        for expected in (
+            "Write firmware to the connected board", "boot ok", "flash-run --via jlink",
+            "log --via jlink", "live RTT", "debug --via jlink --profile attach",
+            "flash-and-attach", "offline ZIP", "make_img --via jlink",
+        ):
+            self.assertIn(expected, readme)
+        for excluded in ("simulation", "--duration-ms", "replay", "heartbeat.c"):
+            self.assertNotIn(excluded, readme)
+
+    def test_shared_log_description_and_action_defaults_are_independent(self):
+        for defaults in ({}, {"log": "renode"}, {"flash-run": "jlink"}):
+            with self.subTest(defaults=defaults):
+                readme = self.generate(app="baremetal-nanosig", tools=(RENODE, JLINK), defaults=defaults)
+                for action in ("log", "flash-run"):
+                    state = f"explicit default `{defaults[action]}`" if action in defaults else "no default"
+                    self.assertIn(f"`{action}` — {state}", readme)
+                self.assertEqual(readme.count("CONFIG_PACKAGE_SEGGER_RTT=y"), 1)
+                self.assertIn("./build.sh flash-run --via jlink\n", readme)
+                self.assertIn("./build.sh flash-run --via renode --duration-ms 6000", readme)
+                self.assertNotRegex(readme, r"build(?:\.sh|\.bat) flash-run\s*\n")
+
+    def test_freertos_has_task_and_heartbeat_source(self):
+        readme = self.generate(app="freertos-nanosig", tools=(RENODE,))
+        self.assertIn("FreeRTOS application task `run_app`", readme)
+        self.assertIn("app/biz/heartbeat.c", readme)
+        self.assertNotIn("bare-metal main loop", readme)
+
+    def test_all_host_targets_use_native_launchers_and_entry_source(self):
+        for board in ("host-linux-x64", "host-macos-arm64", "host-windows-x64"):
+            with self.subTest(board=board):
+                readme = self.generate(board=f"board/{board}")
+                self.assertIn("board/app_main.c", readme)
+                self.assertIn("expect `boot ok`", readme)
+                if "windows" in board:
+                    self.assertIn(r"build.bat build && build\cmake\fly_app.exe", readme)
+                    self.assertNotIn("./build.sh", readme)
+                else:
+                    self.assertIn("./build.sh build && ./build/cmake/fly_app", readme)
+                    self.assertNotIn("build.bat", readme)
+                for excluded in ("make_img", "flash-run", "CRC", "arm-none-eabi"):
+                    self.assertNotIn(excluded, readme)
+
+    def test_extension_needs_only_declared_flash_run_action(self):
+        pack = self.workspace / "pack.json"
+        (pack.parent / "fixture.py").touch()
+        pack.write_text(json.dumps({
+            "schema_version": 1, "id": "tool/fixture", "kind": "tool", "label": "Fixture runner",
+            "files": [{"source": "fixture.py", "destination": "tool/fixture.py"}],
+            "actions": [{
+                "name": "flash-run", "provider": "fixture", "handler": "tool/fixture.py",
+                "inputs": ["artifact"], "help": "Run with the fixture adapter.",
+            }],
+        }), encoding="utf-8")
+        with patch.dict(self.registry, {"tool/fixture": read_pack(pack)}):
+            readme = self.generate(tools=("tool/fixture",))
+        for expected in ("Fixture runner", "Run with the fixture adapter.", "flash-run --list", "--via fixture"):
+            self.assertIn(expected, readme)
+        for excluded in ("debug --", "Ctrl+C", "replay", "offline ZIP", "RTT"):
+            self.assertNotIn(excluded, readme)
+
+    def test_sdk_lock_instructions_include_local_install_and_recovery(self):
+        readme = self.generate()
+        self.assertIn("Just created here with a matching SDK", readme)
+        self.assertIn("./build.sh setup", readme)
+        self.assertIn("commit cannot be fetched", readme)
+        for lock in ({"url": None, "commit": LOCK["commit"]}, {"url": LOCK["url"], "commit": None}):
+            readme = self.generate(lock=lock)
+            self.assertIn("without a repository URL or full commit", readme)
+            self.assertIn("ask the maintainer", readme)
+            self.assertNotIn("./build.sh setup", readme)
+
+    def assert_project_name(self, project, name):
+        cmake = (project / "CMakeLists.txt").read_text(encoding="utf-8")
+        self.assertIn(f'project("{name}" LANGUAGES', cmake)
+        self.assertIn(f'set(FLY_FIRMWARE_NAME "{name}")', cmake)
+        self.assertTrue((project / "README.md").read_text(encoding="utf-8").startswith(f"# {name}\n"))
+
+    def test_firmware_field_accepts_32_bytes_and_rejects_33_at_cli(self):
+        destination = self.workspace / ("long output directory " + "b" * 33)
+        args = Namespace(name="a" * 32, board="frdm-mcxn947-core0", template="baremetal", pack=None,
+                         no_tools=True, default=[], output=destination)
+        with redirect_stdout(StringIO()), redirect_stderr(StringIO()) as errors:
+            self.assertEqual(project_new.run(SDK, self.registry, args), 0, errors.getvalue())
+        self.assert_project_name(destination, args.name)
+        args.name += "a"
+        args.output = self.workspace / "new project parent" / "app"
+        with redirect_stdout(StringIO()), redirect_stderr(StringIO()) as errors:
+            self.assertEqual(project_new.run(SDK, self.registry, args), 1)
+        self.assertRegex(errors.getvalue(), r"\b32\b[^\n]*bytes")
+        self.assertFalse(args.output.parent.exists())
+
+    def test_native_cli_preserves_project_name_longer_than_32_bytes(self):
+        destination = self.workspace / "host output"
+        args = Namespace(name="long-native-application-name-for-tool-testing", board="host-macos-arm64",
+                         template="baremetal", pack=None, no_tools=True, default=[], output=destination)
+        with redirect_stdout(StringIO()), redirect_stderr(StringIO()) as errors:
+            self.assertEqual(project_new.run(SDK, self.registry, args), 0, errors.getvalue())
+        self.assert_project_name(destination, args.name)
+
+    def test_menu_limits_embedded_names_only(self):
+        name = "a" * 40
+        args = Namespace(name=None, board=None, template=None, pack=None, no_tools=False, default=[], output=None)
+        for board, expected in ((FRDM, name[:32]), ("board/host-macos-arm64", name)):
+            with self.subTest(board=board):
+                destination = self.workspace / board.split("/")[1] / name
+                picked = destination, [board, "app/baremetal"], {}
+                with patch.object(project_new, "prepare_python", return_value=None), \
+                        patch.object(project_new, "select_interactively", return_value=picked), \
+                        patch("builtins.input", return_value="y"), patch.object(sys, "stdin", Terminal()), \
+                        redirect_stdout(Terminal()), redirect_stderr(Terminal()) as errors:
+                    self.assertEqual(project_new.run(SDK, self.registry, args), 0, errors.getvalue())
+                self.assert_project_name(destination, expected)
+
+
+class CreationGuidanceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.registry = discover(SDK / "templates")
+
+    def setUp(self):
+        workspace = tempfile.TemporaryDirectory(prefix="fly create guidance ")
+        self.addCleanup(workspace.cleanup)
+        self.workspace = Path(workspace.name).resolve()
+
+    def test_windows_cross_drive_uses_cd_with_drive_switch_and_quotes(self):
+        selection = ["board/host-windows-x64", "app/baremetal"]
+        composition = from_registry(self.registry, selection, {})
+        with patch.object(project_new.os, "name", "nt"):
+            result = project_new.creation_guidance(PureWindowsPath(r"Z:\FLY apps\demo"), composition, selection)
+        self.assertIn(r'cd /d "Z:\FLY apps\demo" && build.bat build', result)
+
+    def test_cli_guidance_only_follows_success_in_interactive_output(self):
+        destination = self.workspace / "app folder"
+        args = Namespace(name="demonstration", board="frdm-mcxn947-core0", template="baremetal",
+                         pack=[], no_tools=False, default=[], output=destination)
+        with patch.dict(os.environ, FLY_GUIDANCE="1"):
+            with redirect_stdout(Terminal()), redirect_stderr(Terminal()) as stderr:
+                self.assertEqual(project_new.run(SDK, self.registry, args), 0)
+                self.assertIn("Next · package your firmware", stderr.getvalue())
+                self.assertIn(str(destination), stderr.getvalue())
+            with redirect_stdout(Terminal()), redirect_stderr(Terminal()) as stderr:
+                self.assertEqual(project_new.run(SDK, self.registry, args), 1)
+                self.assertNotIn("Next", stderr.getvalue())
+            for stdout, stderr, policy in ((Terminal(), StringIO(), "1"), (StringIO(), Terminal(), "1"),
+                                           (Terminal(), Terminal(), "0")):
+                with self.subTest(policy=policy, stdout=type(stdout), stderr=type(stderr)):
+                    args.output = self.workspace / f"quiet-{len(list(self.workspace.iterdir()))}"
+                    with patch.dict(os.environ, FLY_GUIDANCE=policy):
+                        with redirect_stdout(stdout), redirect_stderr(stderr):
+                            self.assertEqual(project_new.run(SDK, self.registry, args), 0)
+                    self.assertNotIn("Next", stderr.getvalue())
+
+    def test_menu_confirmation_and_cancellation(self):
+        selection = [FRDM, "app/baremetal", RENODE]
+        destination = self.workspace / "menu output"
+        args = Namespace(name=None, board=None, template=None, pack=None, no_tools=False, default=[], output=None)
+        for response in ("n", "y"):
+            with self.subTest(response=response), patch.dict(os.environ, FLY_GUIDANCE="1"):
+                with patch.object(project_new, "prepare_python", return_value=None), \
+                        patch.object(project_new, "select_interactively", return_value=(destination, selection, {})), \
+                        patch("builtins.input", return_value=response), patch.object(sys, "stdin", Terminal()), \
+                        redirect_stdout(Terminal()), redirect_stderr(Terminal()) as stderr:
+                    self.assertEqual(project_new.run(SDK, self.registry, args), 0)
+                    self.assertEqual("Next" in stderr.getvalue(), response == "y")
+                    self.assertEqual(destination.is_dir(), response == "y")
+
+
+if __name__ == "__main__":
+    unittest.main()

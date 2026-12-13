@@ -21,6 +21,10 @@ Windows 运行 `build.bat setup` 和 `build.bat build Debug`。`setup` 将锁定
 
 遇到版本不匹配时，可以切换到与锁文件一致的本地工作树，或清除 `FLY_ROOT` 和 `.fly-root` 等本地路径设置，移开手动放置的 `fly/` 后重新运行 `setup`。如果直接配置 CMake 时使用过 `FLY_SDK_DIR`，也应更新或清除缓存中的这一项。
 
+## 旧版应用的环境排查
+
+`./build.sh doctor` 和 `build.bat doctor` 需要锁定的 SDK 与应用内启动器均支持诊断。仅修改 `fly.lock` 不会同步应用中的 `build.sh`、`build.bat` 和 `tool/python/`。保留旧版锁定时，可先运行原版的 `./build.sh --help` 和 `./build.sh build --help`，根据构建错误排查环境。支持包动作查询的版本可运行 `./build.sh capabilities` 或 `./build.sh flash-run --list`。Windows 用对应的 `build.bat` 命令。也可按[平台环境指南](first-run-environment.md)手动核对编译和运行工具。
+
 ## 升级 SDK
 
 1. 用当前 SDK 将需要保留的构建配置存入 `defconfig`，保存应用改动。

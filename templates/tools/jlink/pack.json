@@ -3,6 +3,34 @@
   "id": "tool/jlink",
   "kind": "tool",
   "label": "J-Link 实板烧写、GDB 调试、RTT 日志和离线导出",
+  "readme": {
+    "name": "J-Link",
+    "prerequisites": "Install the SEGGER J-Link Software and Documentation Pack or use the applicable SDK bundled tools. Fetch the SDK's Git LFS assets when using bundled tools or exporting an offline ZIP. For device operations, connect the J-Link probe to the powered target board and confirm the board before writing.",
+    "examples": [
+      {
+        "action": "log",
+        "provider": "jlink",
+        "description": "Read live RTT from the connected board with the J-Link RTT tools. Press Ctrl+C to stop reading."
+      },
+      {
+        "action": "debug",
+        "provider": "jlink",
+        "args": ["--profile", "attach"],
+        "description": "With the J-Link GDB Server and target GDB installed, attach to the existing firmware using symbols from the current build. Quit GDB to end the session."
+      },
+      {
+        "action": "debug",
+        "provider": "jlink",
+        "args": ["--profile", "flash-and-attach"],
+        "description": "Flash-and-attach writes the packaged firmware to the connected board before attaching GDB."
+      },
+      {
+        "action": "export",
+        "provider": "jlink",
+        "description": "Create a J-Link offline ZIP from the packaged firmware and SDK assets. The command reports the ZIP path under `image/exports/jlink/`."
+      }
+    ]
+  },
   "dependencies": [
     "support/rtt"
   ],
@@ -61,11 +89,13 @@
     {
       "name": "flash-run",
       "provider": "jlink",
+      "run_hint": {"label": "Write firmware to the connected board using J-Link"},
       "handler": "tool/packs/tool/jlink/flash_actions.py",
       "inputs": [
         "artifact"
       ],
       "help": "烧写已打包的最终 BIN，复位并启动实板",
+      "offline_check": true,
       "tool_check": "tool/packs/tool/jlink/flash_actions.py"
     },
     {
@@ -76,6 +106,7 @@
         "artifact"
       ],
       "help": "从同一固件归档导出 J-Link 离线 ZIP",
+      "offline_check": true,
       "tool_check": "tool/packs/tool/jlink/flash_actions.py"
     },
     {
@@ -86,6 +117,7 @@
         "none"
       ],
       "help": "实时读取 J-Link RTT，不构建或烧录",
+      "offline_check": true,
       "tool_check": "tool/packs/tool/jlink/debug_actions.py"
     },
     {
@@ -97,6 +129,7 @@
         "artifact"
       ],
       "help": "附加 J-Link GDB，按选中的调试配置确定符号来源",
+      "offline_check": true,
       "tool_check": "tool/packs/tool/jlink/debug_actions.py",
       "debug_profiles": [
         {

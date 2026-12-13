@@ -3,6 +3,10 @@
   "id": "app/baremetal-nanosig",
   "kind": "app",
   "label": "Bare metal + nanosig",
+  "readme": {
+    "entry": "app/main.c",
+    "description": "The bare-metal main loop polls nanosig and idles the board between events."
+  },
   "files": [
     {
       "source": "app/configure.cmake",

@@ -3,6 +3,11 @@
   "id": "support/nanosig-app",
   "kind": "support",
   "label": "Shared nanosig application support",
+  "readme": {
+    "example_source": "app/biz/heartbeat.c",
+    "example_log": "heartbeat",
+    "example_description": "For a visible heartbeat, keep firmware logging enabled and run with an available log reader. Change `heartbeat_period_us` from `1000000u` to `500000u` in {source}. Save, run `make_img` again and repeat the run for the new package. The time between consecutive heartbeats changes from about one second to half a second."
+  },
   "cmake": "app/size.cmake",
   "config_requires": [
     "CONFIG_PACKAGE_NANOSIG"

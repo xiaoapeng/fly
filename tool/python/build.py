@@ -9,11 +9,15 @@ from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import monotonic
 
 from action_protocol import ActionError, write_json
 from arch_registry import for_board, validate_choice
 from build_environment import configure_cli_output, prepare_python
 from build_actions import add_commands, execute as execute_action
+from build_reporting import built, header
+from firmware_payload import PACKAGE_RECEIPT
+from user_guidance import BuildOutput, describe_failure, emit, enabled, enter_application
 from project_actions import build_tree_lock, cmake_value, parse_endpoint, project_fingerprint
 from template_packs import load_project
 
@@ -21,6 +25,7 @@ ENV_PATH_CONFIG_JSON_FILE_PATH = '.PATH.env.json'
 GIT_MIRROR_SOURCE_JSON_FILE_PATH = '.git.mirror-source.json'
 GIT_MIRROR_SOURCE_JSON_FILE_PATH_INIT = 'resource/git.mirror-source.json'
 REQUIRED_CONFIG_ENV_PREFIX = 'FLY_REQUIRED_CONFIG_'
+BOOTSTRAP_SECONDS = '_FLY_BOOTSTRAP_SECONDS'
 
 
 @dataclass(frozen=True)
@@ -150,14 +155,14 @@ def refresh_config(paths):
     return run_loadconfig(paths, selected)
 
 
-def _prefetch_vendor_archive(paths, kconf):
+def _prefetch_vendor_archive(paths, kconf, *, guided=False):
     fields = ('LABEL', 'URL', 'SHA256', 'LICENSE_URL')
     symbols = (kconf.syms.get(f'ARCH_VENDOR_ARCHIVE_{field}') for field in fields)
     archive = [sym.str_value if sym is not None else '' for sym in symbols]
     if any(archive):
         from fetch_source_archive import prefetch_licensed_archive
 
-        prefetch_licensed_archive(*archive, cache_dir=paths.sdk / 'dl/archives')
+        prefetch_licensed_archive(*archive, cache_dir=paths.sdk / 'dl/archives', guided=guided)
 
 
 def check_managed_sdk(paths):
@@ -227,12 +232,33 @@ def require_cmake():
         raise ValueError('cmake not installed. Please install cmake first.')
 
 
-def run_cmake(paths, command):
+def run_cmake(paths, command, *, output=None, guided=False, receipt=None):
     # Reconfigure and build with the SDK that launched this command, without
     # persisting an explicit CMake override.
     sdk = paths.sdk.as_posix()
     env = dict(os.environ, FLY_APP_SDK_DIR=sdk, FLY_ROOT=sdk)
-    subprocess.run(command, cwd=paths.project, env=env, check=True)
+    env.pop('FLY_INTERACTIVE_BUILD', None)
+    env.pop(PACKAGE_RECEIPT, None)
+    if receipt is not None:
+        env[PACKAGE_RECEIPT] = str(receipt)
+    if guided:
+        env['FLY_INTERACTIVE_BUILD'] = '1'
+    if output is None:
+        subprocess.run(command, cwd=paths.project, env=env, check=True)
+        return
+    with subprocess.Popen(command, cwd=paths.project, env=env, stdout=subprocess.PIPE,
+                          text=True, errors='replace') as process:
+        try:
+            for line in process.stdout:
+                print(line, end='', flush=True)
+                output.read(line)
+        except KeyboardInterrupt:
+            if process.poll() is None:
+                process.terminate()
+            raise
+        code = process.wait()
+        if code:
+            raise subprocess.CalledProcessError(code, command)
 
 
 def configured_sdk_path(build_dir):
@@ -257,9 +283,9 @@ def action_index_changed(paths):
         return True
 
 
-def configure_project(paths, build_type=None, *, force=False):
+def configure_project(paths, build_type=None, *, force=False, guided=False):
     require_cmake()
-    _prefetch_vendor_archive(paths, refresh_config(paths))
+    _prefetch_vendor_archive(paths, refresh_config(paths), guided=guided)
 
     previous_source = get_cmake_cache_value(paths.cmake, 'CMAKE_HOME_DIRECTORY')
     previous_type = get_cmake_cache_value(paths.cmake, 'CMAKE_BUILD_TYPE')
@@ -300,14 +326,17 @@ def configure_project(paths, build_type=None, *, force=False):
         ]
         if retained_override:
             command.append(f'-DFLY_SDK_DIR:PATH={retained_override}')
-        if platform.system() == 'Windows' and not build_tool:
+        if not build_tool and not os.environ.get('CMAKE_GENERATOR') and (
+                platform.system() == 'Windows' or not shutil.which('make') and shutil.which('ninja')):
             if shutil.which('ninja'):
                 command.extend(['-G', 'Ninja'])
             elif shutil.which('make'):
                 command.extend(['-G', 'Unix Makefiles'])
             else:
                 raise ValueError('No build tool found. Please install ninja or make.')
-        run_cmake(paths, command)
+        if guided:
+            emit(f'Configure · {build_type}')
+        run_cmake(paths, command, guided=guided)
 
 
 def update_vscode(paths, tool_paths):
@@ -322,8 +351,19 @@ def update_vscode(paths, tool_paths):
     write_vscode_project(paths.project, paths.cmake, cache, tool_paths)
 
 
-def run_build(paths, build_type=None, jobs=None, tool_paths=()):
-    configure_project(paths, build_type)
+def run_build(paths, build_type=None, jobs=None, tool_paths=(), *, started=None):
+    if started is None:
+        started = monotonic()
+    guided = enabled()
+    composition = load_project(paths.project) if guided else None
+    if guided:
+        header(composition, paths.project, build_type or
+               get_cmake_cache_value(paths.cmake, 'CMAKE_BUILD_TYPE') or 'Release')
+    try:
+        configure_project(paths, build_type, guided=guided)
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        emit('Could not configure the build. Check the configuration or toolchain diagnostic above.')
+        raise
     if (paths.project / 'build.sh').is_file() or (paths.project / 'build.bat').is_file():
         try:
             update_vscode(paths, tool_paths)
@@ -334,12 +374,22 @@ def run_build(paths, build_type=None, jobs=None, tool_paths=()):
         except (OSError, ValueError) as error:
             print(f'Could not update VS Code configuration: {error}', file=sys.stderr)
     jobs = jobs if jobs is not None else (os.cpu_count() or 1)
-    run_cmake(paths, [
-        'cmake', '--build', str(paths.cmake), '--target', 'all', f'-j{jobs}', '--',
-    ])
+    output = BuildOutput() if guided else None
+    if guided:
+        emit('Build · running the configured build')
+    try:
+        run_cmake(paths, [
+            'cmake', '--build', str(paths.cmake), '--target', 'all', f'-j{jobs}', '--',
+        ], output=output, guided=guided)
+    except subprocess.CalledProcessError:
+        if output and output.stage:
+            emit(f'Native build failed. Last reported stage: {output.stage}.')
+        raise
+    if guided:
+        built(paths, composition, output, get_cmake_cache_value, started)
 
 
-def run_target(paths, target):
+def run_target(paths, target, *, output=None, guided=False, receipt=None):
     require_cmake()
     if not (paths.cmake / 'CMakeCache.txt').is_file():
         raise ValueError('Build directory is not configured. Run build first.')
@@ -351,8 +401,9 @@ def run_target(paths, target):
         raise ValueError('The project location changed. Run build first.')
     # Older Make versions can miss same-second edits to app packaging settings.
     if target.endswith('_make_img') and (project_rules_changed(paths) or action_index_changed(paths)):
-        run_cmake(paths, ['cmake', '-S', str(paths.project), '-B', str(paths.cmake)])
-    run_cmake(paths, ['cmake', '--build', str(paths.cmake), '--target', target])
+        run_cmake(paths, ['cmake', '-S', str(paths.project), '-B', str(paths.cmake)], guided=guided)
+    run_cmake(paths, ['cmake', '--build', str(paths.cmake), '--target', target],
+              output=output, guided=guided, receipt=receipt)
 
 
 def run_append_path_env(source_dir, env_path):
@@ -408,8 +459,18 @@ def load_env(source_dir):
 
 
 def main():
+    started = monotonic()
+    try:
+        bootstrap = float(os.environ.pop(BOOTSTRAP_SECONDS, '0'))
+        if 0 <= bootstrap < 86400:
+            started -= bootstrap
+    except ValueError:
+        pass
     configure_cli_output()
-    parser = argparse.ArgumentParser(description='Build a FLY application.')
+    parser = argparse.ArgumentParser(
+        description='Build a FLY application.',
+        epilog='Use the application launcher with doctor to check prerequisites offline.',
+    )
     parser.add_argument('--project-dir', type=Path, required=True, help='Path to the application repository.')
     
     subparsers = parser.add_subparsers(dest='command', help='Command to execute.', required=False)
@@ -474,8 +535,20 @@ def main():
     os.environ['FLY_SDK_DIR'] = sdk.as_posix()
     os.environ['PYTHONDONTWRITEBYTECODE'] = '1'
 
+    display_command = args.command or 'build'
+    display_args = sys.argv[sys.argv.index(args.command) + 1:] if args.command in sys.argv else []
+
+    def report_failure(error):
+        if ((display_command == 'build' or display_command == 'make_img' and not args.list)
+                and enabled()):
+            try:
+                describe_failure(display_command, display_args, started, error)
+            except ValueError:
+                pass
+
     try:
         launch_dir = Path.cwd()
+        enter_application(paths.project, launch_dir)
         os.chdir(paths.project)
         tool_paths = load_env(paths.sdk)
         if args.command == 'distclean':
@@ -489,54 +562,62 @@ def main():
             print('rttlog is deprecated. Use ./build.sh log instead.', file=sys.stderr)
         if (args.command in ('capabilities', 'flash-run', 'log', 'debug', 'rttlog')
                 or args.command == 'make_img' and (args.list or args.artifact is not None)):
-            run_project_action(paths, args)
+            run_project_action(paths, args, started=started)
             return 0
 
         if args.command == 'prepare':
             check_managed_sdk(paths)
-        interpreter = prepare_python(paths.sdk, output=sys.stderr if args.command == 'prepare' else None)
+        interpreter = prepare_python(paths.sdk, output=sys.stderr if args.command == 'prepare' else None,
+                                     guided=display_command in ('build', 'make_img') and enabled())
         if interpreter is not None:
-            return subprocess.call([str(interpreter), '-B', str(Path(__file__).resolve()), *sys.argv[1:]], cwd=launch_dir)
+            child_env = dict(os.environ)
+            if display_command in ('build', 'make_img') and enabled():
+                child_env[BOOTSTRAP_SECONDS] = str(monotonic() - started)
+            return subprocess.call([str(interpreter), '-B', str(Path(__file__).resolve()), *sys.argv[1:]],
+                                   cwd=launch_dir, env=child_env)
 
         import kconfiglib
 
         try:
-            run_command(paths, args, tool_paths)
+            run_command(paths, args, tool_paths, started=started)
         except kconfiglib.KconfigError as error:
             raise ValueError(str(error)) from error
     except ActionError as error:
         print(f'Error: {error}', file=sys.stderr)
+        report_failure(error)
         return error.exit_code
     except KeyboardInterrupt:
         print('Cancelled.', file=sys.stderr)
         return 130
     except (OSError, ValueError) as error:
         print(f'Error: {error}', file=sys.stderr)
+        report_failure(error)
         return 1
     except subprocess.CalledProcessError as error:
         print(f'Build command failed with exit code {error.returncode}', file=sys.stderr)
+        report_failure(error)
         return error.returncode
     return 0
 
 
-def run_project_action(paths, args):
+def run_project_action(paths, args, *, started=None):
     execute_action(paths, args, cache=get_cmake_cache_value,
-                   configure=configure_project, build_target=run_target)
+                   configure=configure_project, build_target=run_target, started=started)
 
 
-def run_command(paths, args, tool_paths):
+def run_command(paths, args, tool_paths, *, started=None):
     if args.command == 'prepare':
         refresh_config(paths)
         print(Path(sys.executable).as_posix())
         return
     if args.command == 'make_img':
-        run_project_action(paths, args)
+        run_project_action(paths, args, started=started)
         return
     with build_tree_lock(paths.project):
-        run_build_command(paths, args, tool_paths)
+        run_build_command(paths, args, tool_paths, started=started)
 
 
-def run_build_command(paths, args, tool_paths):
+def run_build_command(paths, args, tool_paths, *, started=None):
     if args.command == 'menuconfig':
         run_menuconfig(paths)
     elif args.command == 'saveconfig':
@@ -564,7 +645,7 @@ def run_build_command(paths, args, tool_paths):
         write_debug_configs(paths.project, paths.sdk, paths.cmake,
                             get_cmake_cache_value(paths.cmake, 'CMAKE_GDB'))
     else:
-        run_build(paths, getattr(args, 'build_type', None), args.jobs, tool_paths)
+        run_build(paths, getattr(args, 'build_type', None), args.jobs, tool_paths, started=started)
 
 
 if __name__ == '__main__':

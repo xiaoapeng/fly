@@ -17,7 +17,7 @@ sys.path.insert(0, str(SDK / "tool/python"))
 sys.path.insert(0, str(SDK / "tool/test"))
 
 import check_standalone_projects as standalone
-from project_new import project_inputs, project_name_from_path, run
+from project_new import project_inputs, run
 from template_packs import AvailablePacks, IncompatiblePacks, Pack, discover, from_registry, load_project, read_pack
 
 
@@ -31,7 +31,7 @@ class TemplateCompositionTests(unittest.TestCase):
         self.board = {
             "target_kind": "host", "chip": None,
             "core": {"id": "native", "architecture": "fixture"},
-            "arch": "fixture", "toolchain": "fixture", "clock_hz": None, "memories": [],
+            "arch": "x64-linux", "toolchain": "fixture", "clock_hz": None, "memories": [],
         }
         self.app = {"firmware_target": "fly_app", "config_defaults": [], "expected_log": []}
         self.make_pack("board/fixture", board=self.board)
@@ -132,32 +132,6 @@ class TemplateCompositionTests(unittest.TestCase):
                 self.assertIn(diagnostic, errors.getvalue())
                 self.assertIn(second, errors.getvalue())
                 self.assertFalse(output.parent.exists())
-
-    def test_max_length_project_name_is_preserved_with_long_output_directory(self):
-        name = "a" * 32
-        output = self.root / ("directory-" + "b" * 32)
-        args = Namespace(name=name, board="fixture", template="fixture", pack=None,
-                         no_tools=True, default=[], output=output)
-        errors = StringIO()
-        with redirect_stdout(StringIO()), redirect_stderr(errors):
-            self.assertEqual(run(SDK, self.registry, args), 0, errors.getvalue())
-        cmake = (output / "CMakeLists.txt").read_text(encoding="utf-8")
-        self.assertIn(f'project("{name}" LANGUAGES', cmake)
-        self.assertIn(f'set(FLY_FIRMWARE_NAME "{name}")', cmake)
-
-    def test_project_name_over_firmware_field_limit_leaves_no_project(self):
-        output = self.root / "projects" / "fixture"
-        args = Namespace(name="a" * 33, board="fixture", template="fixture", pack=None,
-                         no_tools=True, default=[], output=output)
-        errors = StringIO()
-        with redirect_stdout(StringIO()), redirect_stderr(errors):
-            self.assertEqual(run(SDK, self.registry, args), 1, errors.getvalue())
-        self.assertRegex(errors.getvalue(), r"\b32\b[^\n]*bytes")
-        self.assertFalse(output.parent.exists())
-
-    def test_menu_project_name_is_shortened_to_firmware_field_limit(self):
-        name = "a" * 32
-        self.assertEqual(project_name_from_path(self.root / (name + "b")), name)
 
     def test_failed_copy_cleans_partial_project_and_a_retry_can_generate(self):
         first, second = "app/shared.c", "app/mid/log.c"

@@ -297,6 +297,10 @@ def check_sdk_setup(sdk, workspace):
         raise RuntimeError(f"Build did not direct the user to SDK setup:\n{missing.stdout}")
 
     installed = clone / "fly"
+    readme = clone / "README.md"
+    with readme.open("ab") as output:
+        output.write(b"\n## Maintainer's working notes\n")
+    readme_before = readme.read_bytes()
     setup = entrypoint(clone, "build", "setup")
     build = entrypoint(clone, "build", "build")
     check_sdk_pin_mismatch(build, clone, dict(env, FLY_ROOT=str(origin)),
@@ -318,6 +322,8 @@ def check_sdk_setup(sdk, workspace):
     run(setup, clone, env)
     if run(["git", "rev-parse", "HEAD"], installed).strip() != pinned:
         raise RuntimeError("Setup must install the locked SDK revision")
+    if readme.read_bytes() != readme_before:
+        raise RuntimeError("Installing the pinned SDK changed the application's README")
     run(setup, clone, env)
     output = run(build, clone, env)
     if "sdk-one --project-dir" not in output:
@@ -332,6 +338,8 @@ def check_sdk_setup(sdk, workspace):
     output = run(build, clone, env)
     if "sdk-two --project-dir" not in output:
         raise RuntimeError(f"Build did not use the updated SDK revision:\n{output}")
+    if readme.read_bytes() != readme_before:
+        raise RuntimeError("Upgrading the pinned SDK changed the application's README")
 
     # A manual checkout can carry developer edits when its HEAD matches the lock.
     (unmanaged / "tool/python/build.py").write_text('import sys\nprint("sdk-local", *sys.argv[1:])\n',
@@ -1115,10 +1123,19 @@ def check_board_build(sdk, workspace, board, template, build_type, *, startup_on
     name = f"{board['id']}-{template}"
     project = workspace / name
     generate(sdk, project, project_name_from_path(project), board["id"], template)
+    host = board["target_kind"] == "host"
+    if host:
+        for directory, launcher in ((sdk, "fly"), (project, "build")):
+            help_text = run(entrypoint(directory, launcher, "doctor", "--help"), directory, timeout=30)
+            if "prerequisites offline" not in help_text:
+                raise RuntimeError(f"Unexpected {launcher} doctor help:\n{help_text}")
+        diagnosis = run(entrypoint(project, "build", "doctor"), project, timeout=30)
+        if "[OK] Target toolchain:" not in diagnosis or "Build prerequisites met" not in diagnosis:
+            raise RuntimeError(f"{name} did not verify its native toolchain:\n{diagnosis}")
+        print(f"{name}: native doctor and launcher help PASS", flush=True)
     if startup_only_licensed:
         use_archive_free_startup(project)
     run(entrypoint(project, "build", "build", build_type, "-j", "2"), project)
-    host = board["target_kind"] == "host"
     cache = check_build_outputs(sdk, project, host=host)
     if board["id"] == "gd32f103rc" and template == "baremetal":
         check_gd32f10x_variants(project)

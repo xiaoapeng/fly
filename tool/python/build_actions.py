@@ -3,9 +3,14 @@
 import argparse
 import json
 from contextlib import nullcontext
+from subprocess import CalledProcessError
+from tempfile import TemporaryDirectory
 from pathlib import Path
+from time import monotonic
 
-from action_protocol import ActionError, ID_PATTERN, KEY_PATTERN, read_json, string
+from action_protocol import ActionError, HASH_PATTERN, ID_PATTERN, KEY_PATTERN, read_json, string
+from build_reporting import artifact_summary, header, run_hints, run_summary
+from user_guidance import BuildOutput, app_path, emit, enabled
 from project_actions import (Dispatcher, binding_key, build_tree_lock, choose_profile, file_lock, parse_endpoint,
                              project_fingerprint, verify_build_symbols)
 
@@ -67,6 +72,24 @@ def _load_current(paths, target, build_type):
                           f'{error} — run ./build.sh make_img {target} --build-type {build_type}') from error
 
 
+def _package_result(paths, receipt, target, build_type, cache):
+    if not receipt.exists():
+        declared = (cache(paths.cmake, 'FLY_FIRMWARE_IMAGE_TARGETS') or '').split(';')
+        if target in declared:
+            raise ActionError('ARTIFACT_INVALID', 'The SDK packager did not report an artifact for this build.')
+        # Application-defined packaging targets may publish CURRENT without
+        # using the SDK packager. Verify the archive without claiming a new publish.
+        return _load_current(paths, target, build_type), 'Current package verified'
+    value = read_json(receipt)
+    if not isinstance(value, dict) or set(value) != {'artifact_id', 'reused'} or type(value['reused']) is not bool:
+        raise ActionError('ARTIFACT_INVALID', 'Invalid packaging result')
+    identity = string(value['artifact_id'], 'artifact ID', pattern=HASH_PATTERN)
+    archive = paths.images / target / build_type / identity / 'manifest.json'
+    if not archive.is_file() or archive.resolve() != archive:
+        raise ActionError('ARTIFACT_INVALID', f'Package produced by this build is unavailable: {archive}')
+    return archive, 'Package reused' if value['reused'] else 'Package published'
+
+
 def _build_elf(paths, build_type, dispatcher):
     try:
         index = read_json(paths.generated / 'actions.json')
@@ -90,7 +113,7 @@ def _build_elf(paths, build_type, dispatcher):
     return elf, debug_file
 
 
-def execute(paths, args, *, cache, configure, build_target):
+def execute(paths, args, *, cache, configure, build_target, started=None):
     command = 'log' if args.command == 'rttlog' else args.command
     target = string(args.target or 'default', 'target', pattern=KEY_PATTERN)
     build_type = string(args.build_type or cache(paths.cmake, 'CMAKE_BUILD_TYPE') or 'Release',
@@ -130,13 +153,37 @@ def execute(paths, args, *, cache, configure, build_target):
     action = dispatcher.select(name, args.via) if command != 'make_img' or args.via else None
     profile = None
     artifact_path = args.artifact
+    pack_guided = command == 'make_img' and enabled()
+    if started is None:
+        started = monotonic()
+    output = None
+    disposition = 'Existing package verified'
     if command == 'make_img' and artifact_path is None:
+        if pack_guided:
+            header(dispatcher.composition, paths.project, build_type)
         if action:
-            dispatcher.require_tools(action, target, 'artifact')
-        with build_tree_lock(paths.project):
-            configure(paths, build_type)
-            build_target(paths, f'{target}_make_img')
-            artifact_path = _load_current(paths, target, build_type)
+            try:
+                dispatcher.require_tools(action, target, 'artifact')
+            except (OSError, ValueError):
+                emit('Export prerequisites failed. No new common package was published.')
+                raise
+        with build_tree_lock(paths.project), TemporaryDirectory(prefix='fly-package-result-') as scratch:
+            receipt = Path(scratch) / 'receipt.json'
+            output = BuildOutput() if pack_guided else None
+            try:
+                configure(paths, build_type, guided=pack_guided)
+            except (OSError, ValueError, CalledProcessError):
+                emit('Configuration failed. No new package was published.')
+                raise
+            try:
+                emit(f'Build · preparing inputs for {target}')
+                build_target(paths, f'{target}_make_img', output=output, guided=pack_guided, receipt=receipt)
+                artifact_path, disposition = _package_result(paths, receipt, target, build_type, cache)
+            except (OSError, ValueError, CalledProcessError):
+                stage = output.stage if output else None
+                detail = f' Last reported stage: {stage}.' if stage else ''
+                emit(f'Packaging did not complete.{detail} An older package may still be current.')
+                raise
 
     if command == 'debug':
         desired = 'artifact' if artifact_path else None
@@ -157,14 +204,29 @@ def execute(paths, args, *, cache, configure, build_target):
     artifact = None
     if kind == 'artifact':
         artifact_path = Path(artifact_path or _load_current(paths, target, build_type)).resolve()
-        artifact = dispatcher.artifact(artifact_path, target=args.target, build_type=args.build_type)
+        artifact = dispatcher.artifact(
+            artifact_path,
+            target=target if command == 'make_img' and args.artifact is None else args.target,
+            build_type=build_type if command == 'make_img' and args.artifact is None else args.build_type,
+        )
+        if command == 'make_img' and args.artifact is None and artifact['artifact_id'] != artifact_path.parent.name:
+            raise ActionError('ARTIFACT_MISMATCH', 'Packaged output does not match its intended artifact ID')
         target, build_type = artifact['target'], artifact['build_type']
         input_data.update(manifest_path=str(artifact_path), artifact_id=artifact['artifact_id'])
+    if pack_guided:
+        artifact_summary(paths.project, artifact, artifact_path, disposition, started, output)
     if not action:
+        if pack_guided and disposition != 'Current package verified':
+            run_hints(dispatcher, target, artifact_path)
         print(json.dumps({**input_data, 'target': target, 'build_type': build_type}))
         return
 
-    dispatcher.require_tools(action, target, kind, profile)
+    try:
+        dispatcher.require_tools(action, target, kind, profile)
+    except (OSError, ValueError):
+        if pack_guided:
+            emit(f'Export did not complete. {disposition}. Manifest {app_path(paths.project, artifact_path)}')
+        raise
     options = {}
     if command == 'flash-run' and args.duration_ms is not None:
         options['duration_ms'] = args.duration_ms
@@ -188,8 +250,20 @@ def execute(paths, args, *, cache, configure, build_target):
     else:
         request = dispatcher.request(action, 'execute', target=target, input_data=input_data,
                                      options=options, build_type=build_type)
-        data = (dispatcher.flash_run(action, request, artifact) if name == 'flash-run'
-                else dispatcher.invoke(action, request))
+        try:
+            data = (dispatcher.flash_run(action, request, artifact) if name == 'flash-run'
+                    else dispatcher.invoke(action, request))
+        except (OSError, ValueError):
+            if pack_guided:
+                emit(f'Export did not complete. {disposition}. Manifest {app_path(paths.project, artifact_path)}')
+            raise
+    if pack_guided:
+        emit(f'Export ready · {action["provider"]} · {target} / {build_type}\n'
+             f'  {app_path(paths.project, data["archive_path"])}')
+        if disposition != 'Current package verified':
+            run_hints(dispatcher, target, artifact_path)
+    elif name == 'flash-run':
+        run_summary(dispatcher, action, target, data, artifact_path=artifact_path, artifact=artifact)
     if name != 'log':
         print(json.dumps(data))
 
