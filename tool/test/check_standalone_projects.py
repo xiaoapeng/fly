@@ -981,8 +981,11 @@ config FIXTURE_REQUIRED
     tasks = json.loads((project / ".vscode/tasks.json").read_text(encoding="utf-8"))["tasks"]
     if not any(task["args"] == ["flash-run", "--via", "fixture-flash"] for task in tasks):
         raise RuntimeError("VS Code did not discover the installed anonymous provider")
-    if "fixture says hello" not in (project / "README.md").read_text(encoding="utf-8"):
-        raise RuntimeError("The generated README did not use the manifest's expected log")
+    readme = (project / "README.md").read_text(encoding="utf-8")
+    if ("fixture says hello" in readme) != bool(build_type):
+        raise RuntimeError("The generated README did not match the fixture's actual logging support")
+    if "flash-run --via fixture-flash" not in readme:
+        raise RuntimeError("The generated README did not describe the run-only fixture action")
     run(entrypoint(project, "build", "loadconfig", "defconfig"), project)
     config_path = project / "build/config/.config"
     config = config_path.read_text(encoding="utf-8")

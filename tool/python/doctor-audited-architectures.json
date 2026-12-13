@@ -1,0 +1,94 @@
+{
+  "arm64-macos": {
+    "path": "arm64/macos",
+    "toolchain": "clang-host-darwin"
+  },
+  "cc2538": {
+    "path": "ti/cc2538",
+    "toolchain": "gcc-arm-none-eabi"
+  },
+  "ch58x": {
+    "path": "ch58x",
+    "toolchain": "gcc-mrs-riscv-none-elf"
+  },
+  "efr32mg26": {
+    "path": "silabs/efr32mg26",
+    "toolchain": "gcc-arm-none-eabi"
+  },
+  "gd32e23x": {
+    "path": "gd32/arm/gd32e23x",
+    "toolchain": "gcc-arm-none-eabi"
+  },
+  "gd32e53x": {
+    "path": "gd32/arm/gd32e53x",
+    "toolchain": "gcc-arm-none-eabi"
+  },
+  "gd32f10x": {
+    "path": "gd32/arm/gd32f10x",
+    "toolchain": "gcc-arm-none-eabi"
+  },
+  "gd32vf103": {
+    "path": "gd32/risc-v/gd32vf103",
+    "toolchain": "gcc-riscv-none-embed"
+  },
+  "hc32f460": {
+    "path": "xhsc/hc32f460",
+    "toolchain": "gcc-arm-none-eabi"
+  },
+  "max32650": {
+    "path": "analog/max32650",
+    "toolchain": "gcc-arm-none-eabi"
+  },
+  "mcxn947": {
+    "path": "mcxn947",
+    "toolchain": "gcc-arm-none-eabi"
+  },
+  "nordic-nrf52": {
+    "path": "nordic/nrf52",
+    "toolchain": "gcc-arm-none-eabi"
+  },
+  "nuvoton-npcx9": {
+    "path": "nuvoton/npcx9",
+    "toolchain": "gcc-arm-none-eabi"
+  },
+  "quicklogic-eos-s3": {
+    "path": "quicklogic/eos-s3",
+    "toolchain": "gcc-arm-none-eabi"
+  },
+  "ra2e1": {
+    "path": "renesas/ra2e1",
+    "toolchain": "gcc-arm-none-eabi"
+  },
+  "ra4m1": {
+    "path": "renesas/ra4m1",
+    "toolchain": "gcc-arm-none-eabi"
+  },
+  "stm32f0xx": {
+    "path": "stm32/stm32f0xx",
+    "toolchain": "gcc-arm-none-eabi"
+  },
+  "stm32f1xx": {
+    "path": "stm32/stm32f1xx",
+    "toolchain": "gcc-arm-none-eabi"
+  },
+  "stm32f4xx": {
+    "path": "stm32/stm32f4xx",
+    "toolchain": "gcc-arm-none-eabi"
+  },
+  "stm32f7xx": {
+    "path": "stm32/stm32f7xx",
+    "toolchain": "gcc-arm-none-eabi"
+  },
+  "stm32h7xx": {
+    "path": "stm32/stm32h7xx",
+    "toolchain": "gcc-arm-none-eabi"
+  },
+  "x64-linux": {
+    "path": "x64/linux",
+    "toolchain": "gcc-host-linux"
+  },
+  "x64-windows": {
+    "path": "x64/windows",
+    "toolchain": "gcc-host-windows"
+  }
+}

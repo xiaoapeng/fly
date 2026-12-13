@@ -357,9 +357,6 @@ def run_build(paths, build_type=None, jobs=None, tool_paths=(), *, started=None)
         started = monotonic()
     guided = enabled()
     composition = load_project(paths.project) if guided else None
-    if guided:
-        header(composition, paths.project, build_type or
-               get_cmake_cache_value(paths.cmake, 'CMAKE_BUILD_TYPE') or 'Release')
     try:
         configure_project(paths, build_type, guided=guided)
     except (OSError, ValueError, subprocess.CalledProcessError):
@@ -461,8 +458,9 @@ def load_env(source_dir):
 
 def main():
     started = monotonic()
+    continuation = os.environ.pop(BOOTSTRAP_SECONDS, None)
     try:
-        bootstrap = float(os.environ.pop(BOOTSTRAP_SECONDS, '0'))
+        bootstrap = float(continuation or '0')
         if 0 <= bootstrap < 86400:
             started -= bootstrap
     except ValueError:
@@ -568,8 +566,19 @@ def main():
 
         if args.command == 'prepare':
             check_managed_sdk(paths)
+        if (continuation is None and enabled() and display_command in ('build', 'make_img')):
+            try:
+                composition = load_project(paths.project)
+            except (OSError, ValueError):
+                # The usual configuration path reports what could not be loaded.
+                pass
+            else:
+                build_type = (getattr(args, 'build_type', None)
+                              or get_cmake_cache_value(paths.cmake, 'CMAKE_BUILD_TYPE') or 'Release')
+                header(composition, paths.project, build_type)
         interpreter = prepare_python(paths.sdk, output=sys.stderr if args.command == 'prepare' else None,
-                                     guided=display_command in ('build', 'make_img') and enabled())
+                                     guided=display_command in ('build', 'make_img') and enabled(),
+                                     project_name=paths.project.name)
         if interpreter is not None:
             child_env = dict(os.environ)
             if display_command in ('build', 'make_img') and enabled():

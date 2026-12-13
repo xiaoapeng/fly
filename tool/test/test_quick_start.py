@@ -63,6 +63,14 @@ class QuickStartTest(unittest.TestCase):
                                              f"{extra}<!-- /quick-start:create -->", 1)
                     published_steps(changed)
 
+    def test_readme_rejects_quoted_and_indented_command_blocks(self):
+        readme = README.read_text(encoding="utf-8")
+        for extra in ("> ```sh\n> ./fly.sh typo\n> ```\n", "    ./fly.sh typo\n", "\t./fly.sh typo\n"):
+            with self.subTest(extra=extra), self.assertRaisesRegex(SmokeFailure, "quoted or indented blocks"):
+                changed = readme.replace("<!-- /quick-start:create -->",
+                                         f"\n{extra}\n<!-- /quick-start:create -->", 1)
+                published_steps(changed)
+
     def test_readme_accepts_documented_command_with_longer_closing_fence(self):
         readme = README.read_text(encoding="utf-8")
         changed = readme.replace("&& cd fly\n```", "&& cd fly\n````", 1)
@@ -170,6 +178,24 @@ class QuickStartTest(unittest.TestCase):
                     with self.assertRaises(expected) as raised:
                         check_arm_toolchain("bash", README.parent, Path(temporary), {})
                 self.assertIs(type(raised.exception), expected)
+
+    def test_captured_pip_certificate_diagnostic_distinguishes_fallback_and_build_failures(self):
+        install = "Installing Python dependencies in /tmp/fly/.venv\n"
+        no_match = ("ERROR: Could not find a version that satisfies the requirement kconfiglib (from versions: none)\n"
+                    "ERROR: No matching distribution found for kconfiglib\n")
+        tls = ("Could not fetch URL https://127.0.0.1:60580/simple/kconfiglib/: "
+               "There was a problem confirming the ssl certificate: ('“127.0.0.1”证书不受信任',) - skipping\n")
+        failure = install + tls + no_match
+        with self.assertRaisesRegex(EnvironmentUnavailable, "problem confirming the ssl certificate"):
+            require_success(1, failure, "package.log", downloads_dependencies=True)
+        require_success(0, failure, "package.log", downloads_dependencies=True)
+        for output in (install + no_match,
+                       failure + "Collecting kconfiglib\nmain.c:1:2: error: syntax error\n",
+                       failure + "Could not prepare the SDK Python environment. Using /usr/bin/python3.\n"
+                       "CMake Error: Application configuration failed\n"):
+            with self.subTest(output=output), self.assertRaises(SmokeFailure) as raised:
+                require_success(1, output, "package.log", downloads_dependencies=True)
+            self.assertIs(type(raised.exception), SmokeFailure)
 
     def test_network_failure_requires_dependency_diagnostics(self):
         pip_retry = ("Installing Python dependencies in /tmp/fly/.venv\n"

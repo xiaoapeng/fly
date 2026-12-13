@@ -13,16 +13,16 @@ watchdog=
 phase=version
 
 descendants() {
-    if command -p -v ps >/dev/null 2>&1 && command -p -v awk >/dev/null 2>&1; then
-        command -p ps -A -o pid= -o ppid= | command -p awk -v root="$1" '
-            function show(parent, pid) {
-                for (pid in parents)
-                    if (parents[pid] == parent) { show(pid); print pid }
-            }
-            NF == 2 { parents[$1] = $2 }
-            END { show(root) }
-        '
-    fi
+    # Invoke the system utilities directly through the default search path.
+    # Some shells still consult the caller's PATH for `command -p -v`.
+    command -p ps -A -o pid= -o ppid= | command -p awk -v root="$1" '
+        function show(parent, pid) {
+            for (pid in parents)
+                if (parents[pid] == parent) { show(pid); print pid }
+        }
+        NF == 2 { parents[$1] = $2 }
+        END { show(root) }
+    '
 }
 
 finish() {

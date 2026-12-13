@@ -19,7 +19,7 @@ from build import BuildPaths, configured_sdk_path, get_cmake_cache_value, load_e
 from build_environment import DEPENDENCIES, configure_cli_output
 from project_actions import Dispatcher
 from provider_runtime import executable, materialized
-from template_packs import discover as discover_packs, local_path, project_pack_path, read_pack
+from template_packs import PACKAGE_ID, discover as discover_packs, local_path, matches, project_pack_path, read_pack
 
 
 SDK = Path(__file__).resolve().parents[2]
@@ -101,7 +101,13 @@ def _check_sdk_action(probes, dispatcher, action, target, input_kind, profile):
     # The SDK records audited implementations separately from package metadata.
     # An extension cannot authorize its own executable check by declaring it.
     approval = local_path(dispatcher.sdk, 'tool/python/doctor-audited-packs.json', pack.path)
-    if not approval.is_file() or pack.id not in read_json(approval):
+    if not approval.is_file():
+        return None
+    approved_packs = read_json(approval)
+    if not isinstance(approved_packs, list) or not all(
+            matches(PACKAGE_ID, item) and item.startswith('tool/') for item in approved_packs):
+        raise ValueError(f'Invalid audit registry {approval}. Restore its list of audited tool pack IDs.')
+    if pack.id not in approved_packs:
         return None
     registry = dispatcher.sdk / 'templates/tools'
     sdk_manifest = local_path(registry, pack.id.split('/', 1)[1] + '/pack.json', pack.path)
@@ -135,7 +141,9 @@ def _check_sdk_action(probes, dispatcher, action, target, input_kind, profile):
         return None
     for relative, source in python_sources.items():
         installed = dispatcher.project / package_dir / relative
-        if not installed.is_file() or installed.read_bytes() != source.read_bytes():
+        if not installed.is_file():
+            return None
+        if installed.read_bytes().replace(b'\r\n', b'\n') != source.read_bytes().replace(b'\r\n', b'\n'):
             return None
     with TemporaryDirectory(prefix=f'{provider}-', dir=probes.directory) as directory:
         scratch = Path(directory)
@@ -366,8 +374,24 @@ def _cmake_quote(value):
     return f'[{level}[{value}]{level}]'
 
 
+def _architecture_audit(sdk):
+    registry = local_path(sdk, 'tool/python/doctor-audited-architectures.json', sdk)
+    if not registry.is_file():
+        return {}
+    approved = read_json(registry)
+    if not isinstance(approved, dict):
+        raise ProbeTimeout(f'invalid architecture audit registry {registry}')
+    return approved
+
+
+def _architecture_approved(architecture, approved):
+    return approved.get(architecture.id) == {'path': architecture.relative_path, 'toolchain': architecture.toolchain}
+
+
 def toolchain_config(probes, sdk, architecture):
     """Read compiler paths and flags from the build's own CMake selection."""
+    if not _architecture_approved(architecture, _architecture_audit(sdk)):
+        raise ProbeTimeout(f'architecture {architecture.id} has no audited offline CMake toolchain probe')
     config = probes.directory / 'toolchain.cmake'
     output = probes.directory / 'toolchain.txt'
     variables = {
@@ -406,9 +430,28 @@ def toolchain_config(probes, sdk, architecture):
     return dict(line.split('=', 1) for line in output.read_text(encoding='utf-8').splitlines())
 
 
+def _cached_compiler_flags(cache):
+    if not cache:
+        return []
+    build_type = (get_cmake_cache_value(cache, 'CMAKE_BUILD_TYPE') or 'Release').upper()
+    unsupported = ('CMAKE_C_COMPILER_ARG1', 'CMAKE_SYSROOT', 'CMAKE_SYSROOT_COMPILE', 'CMAKE_SYSROOT_LINK',
+                   'CMAKE_OSX_SYSROOT', 'CMAKE_EXE_LINKER_FLAGS', f'CMAKE_EXE_LINKER_FLAGS_{build_type}')
+    for key in unsupported:
+        if get_cmake_cache_value(cache, key):
+            raise ProbeTimeout(f'cached compiler setting {key} requires checking the actual CMake build')
+    flags = []
+    for key in ('CMAKE_C_FLAGS', f'CMAKE_C_FLAGS_{build_type}'):
+        values = (get_cmake_cache_value(cache, key) or '').split()
+        if any(not re.fullmatch(r'-g|-O[0-3sgz]|-DNDEBUG', value) for value in values):
+            raise ProbeTimeout(f'cached compiler flags in {key} require checking the actual CMake build')
+        flags.extend(values)
+    return flags
+
+
 def compiler_check(probes, sdk, architecture, *, cache=None):
     if architecture.host_system and architecture.host_system != platform.system():
         raise ValueError(f'{architecture.id} requires {architecture.host_system}, current system is {platform.system()}')
+    cached_flags = _cached_compiler_flags(cache)
     settings = toolchain_config(probes, sdk, architecture)
     current = settings['CMAKE_C_COMPILER']
     cached = get_cmake_cache_value(cache, 'CMAKE_C_COMPILER') if cache else None
@@ -465,7 +508,7 @@ def compiler_check(probes, sdk, architecture, *, cache=None):
     compile_flags = [flag for flag in settings['COMPILE_FLAGS'].split(';') if flag]
     link_flags = [flag for flag in settings['LINK_FLAGS'].split(';') if flag]
     env = dict(os.environ, CCACHE_DISABLE='1')
-    status, output = probes.run([compiler, *compile_flags, '-c', source, '-o', obj], timeout=3, env=env)
+    status, output = probes.run([compiler, *cached_flags, *compile_flags, '-c', source, '-o', obj], timeout=3, env=env)
     if status or not obj.is_file():
         raise ValueError(f'{compiler} could not compile the target C headers (<stdint.h>, <stdlib.h>, <string.h>):\n'
                          f'{output}\nInstall the complete {architecture.toolchain} toolchain.')
@@ -473,7 +516,7 @@ def compiler_check(probes, sdk, architecture, *, cache=None):
     # our probe entry point, then exercise the same target C library selection.
     if '-nostartfiles' in link_flags:
         link_flags.append('-Wl,-e,main')
-    status, output = probes.run([compiler, *link_flags, obj, '-o', binary], timeout=3, env=env)
+    status, output = probes.run([compiler, *cached_flags, *link_flags, obj, '-o', binary], timeout=3, env=env)
     if status or not binary.is_file():
         raise ValueError(f'{compiler} could not link the target C library:\n{output}\n'
                          f'Install the complete {architecture.toolchain} toolchain and its target C library.')
@@ -504,10 +547,14 @@ def _optional_discovery(pack):
 
 def _cross_toolchains(sdk):
     seen = set()
+    approved = _architecture_audit(sdk)
     for architecture in discover(sdk / 'arch').values():
-        if architecture.isa == 'host' or architecture.toolchain in seen:
+        if architecture.isa == 'host':
             continue
-        seen.add(architecture.toolchain)
+        if _architecture_approved(architecture, approved):
+            if architecture.toolchain in seen:
+                continue
+            seen.add(architecture.toolchain)
         profile = next(iter(architecture.profiles))
         yield ArchitectureSelection(**vars(architecture), profile=profile, **architecture.profiles[profile])
 

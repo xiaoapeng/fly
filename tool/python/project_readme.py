@@ -127,8 +127,6 @@ def quick_start(composition, host_system, shells, lock):
             else:
                 command = f"$build {args} --duration-ms {duration}"
         else:
-            if not tool:
-                result.append(action["help"])
             command = f"$build {args}"
         result.extend(blocks(shells, command))
     return result
@@ -192,6 +190,9 @@ def tool_sections(composition, shells):
         result.append(f"### {tool_name(pack)}")
         if readme and not any(action["name"] == "flash-run" for action in actions):
             result.append(readme["prerequisites"])
+        result.append("\n".join(
+            f"- `{action_args(action['name'], action['provider'])}` — {action['help']}" for action in actions
+        ))
         for model in pack.data.get("models", []):
             if model["board"] == composition.board.id and composition.app.id in model["apps"]:
                 result.append(f"Board model: {path_link(model['path'])} (`{model['level']}`).")
@@ -212,11 +213,6 @@ def tool_sections(composition, shells):
                                   f"shown as a copyable {label} command.")
                     continue
                 result.append(f"```{shell}\n{line}\n```")
-        documented = {example["action"] for example in examples}
-        for action in actions:
-            if action["name"] not in documented and action["name"] != "flash-run":
-                args = action_args(action["name"], action["provider"])
-                result.append(f"- `{args}` — {action['help']}")
     return result
 
 
