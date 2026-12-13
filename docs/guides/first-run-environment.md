@@ -66,7 +66,7 @@ make --version
 
 ## 工具链自检
 
-在一个临时目录新建 `arm-check.c`，写入以下内容。它会编译三个目标头文件，并在链接时使用 C 库函数。
+在一个临时目录新建 `arm-check.c`，写入以下内容。它会编译三个目标头文件，按 FRDM 的 Cortex-M33、硬浮点 ABI 和 Newlib Nano 配置链接，并在链接时使用 C 库函数。
 
 ~~~c
 #include <stdint.h>
@@ -88,18 +88,18 @@ Linux / macOS
 ~~~sh
 command -v arm-none-eabi-gcc &&
 arm-none-eabi-gcc --version &&
-arm-none-eabi-gcc -mcpu=cortex-m33 -mthumb -c arm-check.c -o arm-check.o &&
-arm-none-eabi-gcc -mcpu=cortex-m33 -mthumb --specs=nano.specs --specs=nosys.specs arm-check.o -o arm-check.elf &&
+arm-none-eabi-gcc -mcpu=cortex-m33 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard -c arm-check.c -o arm-check.o &&
+arm-none-eabi-gcc -mcpu=cortex-m33 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard --specs=nano.specs --specs=nosys.specs arm-check.o -o arm-check.elf &&
 arm-none-eabi-size arm-check.elf
 ~~~
 
 Windows 命令提示符
 
 ~~~bat
-where arm-none-eabi-gcc && arm-none-eabi-gcc --version && arm-none-eabi-gcc -mcpu=cortex-m33 -mthumb -c arm-check.c -o arm-check.o && arm-none-eabi-gcc -mcpu=cortex-m33 -mthumb --specs=nano.specs --specs=nosys.specs arm-check.o -o arm-check.elf && arm-none-eabi-size arm-check.elf
+where arm-none-eabi-gcc && arm-none-eabi-gcc --version && arm-none-eabi-gcc -mcpu=cortex-m33 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard -c arm-check.c -o arm-check.o && arm-none-eabi-gcc -mcpu=cortex-m33 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard --specs=nano.specs --specs=nosys.specs arm-check.o -o arm-check.elf && arm-none-eabi-size arm-check.elf
 ~~~
 
-第一项说明 PATH 会选哪个编译器（Windows 的 where 可能列出多个，排首位的优先）。全部成功后会显示新生成的 arm-check.elf 各部分大小。找不到 GCC、编译时缺头文件、链接时缺 nano.specs 或目标库是不同的故障，见[编译器排查](#compiler)。如果以前通过 FLY 登记了工具路径，应用构建时还应核对 SDK 的 .PATH.env.json 和已有的 CMakeCache.txt。
+第一项说明 PATH 会选哪个编译器（Windows 的 where 可能列出多个，排首位的优先）。全部成功后会显示新生成的 arm-check.elf 各部分大小。nosys 的系统调用桩可能触发链接警告，以链接退出码和是否生成 ELF 为准。找不到 GCC、编译时缺头文件、链接时缺 nano.specs 或目标库是不同的故障，见[编译器排查](#compiler)。如果以前通过 FLY 登记了工具路径，应用构建时还应核对 SDK 的 .PATH.env.json 和已有的 CMakeCache.txt。
 
 <a name="renode"></a>
 
@@ -186,7 +186,7 @@ Commander 可在未连接目标板时检查程序能否启动。Windows Commande
 
 ### 工具链与构建缓存
 
-- **GCC 版本能显示，编译却缺标准头文件或链接缺标准库**。按[自检](#arm-check)确认失败阶段。编译缺 stdint.h、stdlib.h、string.h 时核对目标头文件。链接缺 nano.specs 或 Newlib Nano 库时安装含目标 C 库的完整发行包。检查 PATH 和 SDK 的 .PATH.env.json 排序，避免已登记的旧目录优先。重新自检，再重试打包。
+- **GCC 版本能显示，编译却缺标准头文件或链接缺标准库**。按[自检](#arm-check)确认失败阶段。编译缺 stdint.h、stdlib.h、string.h 时核对目标头文件。链接缺 nano.specs 或 Newlib Nano 库时安装含目标 C 库的完整发行包。检查 PATH 和 SDK 的 .PATH.env.json 排序，SDK 已登记的目录按文件顺序排在终端 PATH 之前。保留文件备份后，将旧条目移出或把正确的 bin 路径放在首位。重新自检，再重试打包。
 - **更换编译器后仍使用旧路径**。查看应用 build/cmake/CMakeCache.txt 的 CMAKE_C_COMPILER。先纠正 SDK 已登记目录和 PATH 的次序。distclean 会删除整个 build/ 及其中的配置，image/ 会保留。有自定义配置时，先在应用根目录选一个空闲文件名（例如 saved-config），确认保存成功且文件在 build/ 之外，再清理并恢复。默认示例可直接清理后重新打包。
 
   Linux / macOS

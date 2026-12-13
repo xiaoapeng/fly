@@ -57,6 +57,7 @@ if duration:
 HARNESS = '''
 import json, sys
 from pathlib import Path
+from contextlib import nullcontext
 from unittest.mock import patch
 
 sdk, root = Path(sys.argv[1]), Path(sys.argv[2])
@@ -74,7 +75,8 @@ if sys.argv[3] == 'log':
 else:
     if sys.argv[3] != 'unbounded':
         request['options']['duration_ms'] = int(sys.argv[3])
-    with patch('actions.find_renode', return_value=sys.executable), patch('actions._command',
+    deadline = patch('actions._wall_limit', return_value=1) if (root / 'short-wall-limit').exists() else nullcontext()
+    with deadline, patch('actions.find_renode', return_value=sys.executable), patch('actions._command',
             side_effect=lambda program, script: [program, str(root / 'fake_renode.py'), str(root), str(script)]):
         try:
             print(json.dumps(_run(request, artifact, manifest, root / 'model.repl')), flush=True)
@@ -157,6 +159,7 @@ class RenodeRunTests(unittest.TestCase):
         record = read_json(record_path)
         self.assertEqual(record['status'], 'ok')
         self.assertEqual(record['virtual_ms'], 175)
+        self.assertGreater(record['simulator_wall_seconds'], 0)
         saved = (record_path.parent / 'rtt.log').read_bytes()
         self.assertEqual(saved, b'first RTT line\nlast RTT line\n')
         self.assertEqual(follow_output.read_bytes(), saved)
@@ -235,6 +238,22 @@ class RenodeRunTests(unittest.TestCase):
         self.assertEqual(record['requested_virtual_ms'], 175)
         self.assertIsNone(record['virtual_ms'])
         self.assertEqual((record_path.parent / record['rtt_log']).read_bytes(), b'first RTT line\nlast RTT line\n')
+
+    def test_timed_run_stops_and_saves_log_at_wall_limit(self):
+        (self.root / 'short-wall-limit').touch()
+        runner, output = self.start('6000', 'run')
+        self.wait_for_rtt(runner, output, b'first RTT line')
+        self.assertEqual(runner.wait(timeout=8), 1, output.read_text())
+        self.assertIn('TIMEOUT', output.read_text())
+        record_path, record = self.record()
+        self.assertEqual(record['status'], 'error')
+        self.assertIsNone(record['virtual_ms'])
+        self.assertGreaterEqual(record['simulator_wall_seconds'], 1)
+        self.assertEqual(record_path.with_name('rtt.log').read_bytes(), b'first RTT line\n')
+        if os.name != 'nt':
+            pid = int((self.root / 'renode-pid').read_text())
+            with self.assertRaises(ProcessLookupError):
+                os.kill(pid, 0)
 
     def test_invalid_virtual_time_creates_no_run_record(self):
         for mode in ('0', '-1', '60001'):

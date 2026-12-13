@@ -2,7 +2,7 @@
 """Run the published Ubuntu quick start and retain evidence for each stage."""
 
 import argparse
-from datetime import datetime
+from decimal import Decimal
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -18,6 +18,9 @@ APP = "quick-demo"
 BOARD = "frdm-mcxn947-core0"
 TEMPLATE = "baremetal-nanosig"
 DURATION = 6000
+SIMULATOR_WALL_LIMIT = 48
+# The provider enforces the simulator deadline. Allow time for CLI startup and cleanup.
+RENODE_COMMAND_WATCHDOG = SIMULATOR_WALL_LIMIT + 15
 BASH_CREATE = ("./fly.sh new quick-demo --board frdm-mcxn947-core0 "
                "--template baremetal-nanosig --pack tool/renode && cd ../fly-project/quick-demo")
 BASH_PACKAGE = "./build.sh make_img"
@@ -25,11 +28,22 @@ BASH_RUN = "./build.sh flash-run --via renode --duration-ms 6000"
 SDK_DOWNLOAD = "git clone --depth 1 https://github.com/xiaoapeng/fly.git && cd fly"
 HEARTBEAT = re.compile(r"^\[\s*(\d+\.\d+)\]\s+\[\s*SYS\]\s+heartbeat$", re.MULTILINE)
 READBACK = re.compile(r"^FLY_BIN_READBACK ([a-f0-9]+) (\d+) ([a-f0-9]{64})(?:\s+\[.*)?$", re.MULTILINE)
-ENV_ERROR = re.compile(
-    r"could not resolve host|temporary failure in name resolution|network is unreachable|"
-    r"certificate verify failed|SSL certificate problem|CERTIFICATE_VERIFY_FAILED",
-    re.IGNORECASE,
+TRANSPORT_ERROR = (r"could not resolve host|temporary failure in name resolution|network is unreachable|"
+                   r"is unreachable|certificate verify failed|ssl certificate problem|certificate_verify_failed|"
+                   r"failed to establish a new connection|name or service not known")
+GIT_NETWORK_ERROR = re.compile(
+    rf"^\s*(?:\[fly_fetch_git_project\] \S+: )?fatal: (?:unable to access [^\n]+?: )?"
+    rf"(?P<reason>{TRANSPORT_ERROR})[^\n]*$",
+    re.IGNORECASE | re.MULTILINE,
 )
+PIP_INSTALL = re.compile(r"^Installing Python dependencies in .+$", re.MULTILINE)
+PIP_NETWORK_ERROR = re.compile(
+    rf"^(?:WARNING: Retrying \(Retry\(total=\d+,|Could not fetch URL )[^\n]*(?P<reason>{TRANSPORT_ERROR})",
+    re.IGNORECASE | re.MULTILINE,
+)
+PIP_TERMINAL_FAILURE = re.compile(r"^ERROR: (?:Could not install packages|No matching distribution found)\b",
+                                  re.MULTILINE)
+PIP_FALLBACK = "Could not prepare the SDK Python environment. Using "
 
 
 class SmokeFailure(RuntimeError):
@@ -136,14 +150,14 @@ def package_evidence(app, output, directory):
 def heartbeat_times(output, rtt, period, crc):
     marker = f"CRC32 {crc.upper().replace('0X', '0x')} (OK)"
     require(marker in output and marker in rtt, f"Missing {marker} in terminal or RTT")
-    times = [round(float(stamp) * 1000) for stamp in HEARTBEAT.findall(rtt)]
-    terminal_times = [round(float(stamp) * 1000) for stamp in HEARTBEAT.findall(output)]
+    times = [Decimal(stamp) * 1000 for stamp in HEARTBEAT.findall(rtt)]
+    terminal_times = [Decimal(stamp) * 1000 for stamp in HEARTBEAT.findall(output)]
     require(len(times) >= 3 and times == terminal_times,
             f"Expected at least 3 identical terminal/RTT heartbeats, got {terminal_times} and {times}")
     intervals = [times[0], *(end - start for start, end in zip(times, times[1:]))]
     require(all(abs(gap - period) <= 20 for gap in intervals) and DURATION - period - 20 <= times[-1] <= DURATION,
             f"Expected {period} ± 20 ms heartbeats through {DURATION} ms, got {times}")
-    return times
+    return [int(stamp) if stamp == int(stamp) else float(stamp) for stamp in times]
 
 
 def collect_run(records, directory):
@@ -174,9 +188,10 @@ def check_run(output, source, directory, path, manifest, observed, period, cli_w
             f"Renode readback differs from partition: expected {expected_readback}, got {observed_readback}")
     require((directory / "run.complete").read_text(encoding="utf-8") == str(DURATION),
             "Renode completion marker did not confirm the requested duration")
-    start = datetime.fromisoformat(record["started_at"])
-    complete = datetime.fromisoformat(record["completed_at"])
-    simulator_wall_seconds = (complete - start).total_seconds()
+    simulator_wall_seconds = record.get("simulator_wall_seconds")
+    require(type(simulator_wall_seconds) in (int, float) and 0 <= simulator_wall_seconds <= SIMULATOR_WALL_LIMIT,
+            f"Expected a measured Renode duration of at most {SIMULATOR_WALL_LIMIT} wall-clock seconds, "
+            f"got {simulator_wall_seconds!r}. See record.json and console.log")
     rtt = (directory / "rtt.log").read_text(encoding="utf-8")
     times = heartbeat_times(output, rtt, period, partition["trailer"]["crc32"])
     report = {"artifact_id": expected_id, "crc32": partition["trailer"]["crc32"], "virtual_ms": DURATION,
@@ -210,11 +225,19 @@ def command(shell, command_line, cwd, log, timeout):
 
 
 def require_success(exit_code, output, logfile, *, downloads_dependencies=False):
-    if exit_code:
-        match = ENV_ERROR.search(output)
-        if match and downloads_dependencies:
-            raise EnvironmentUnavailable(f"Dependency download unavailable ({match[0]}). See {logfile}")
-        raise SmokeFailure(f"Command exited with status {exit_code}. See {logfile}")
+    if not exit_code:
+        return
+    if downloads_dependencies:
+        problem = GIT_NETWORK_ERROR.search(output)
+        if problem:
+            raise EnvironmentUnavailable(f"Git dependency download unavailable ({problem['reason']}). See {logfile}")
+        pip = PIP_INSTALL.search(output)
+        if pip:
+            install_log = output[pip.end():]
+            problem = PIP_NETWORK_ERROR.search(install_log)
+            if problem and PIP_TERMINAL_FAILURE.search(install_log, problem.end()) and PIP_FALLBACK not in install_log:
+                raise EnvironmentUnavailable(f"Python package index unavailable ({problem['reason']}). See {logfile}")
+    raise SmokeFailure(f"Command exited with status {exit_code}. See {logfile}")
 
 
 def check_environment(shell, sdk, evidence):
@@ -252,6 +275,8 @@ def run_smoke(args, report):
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=sdk, text=True).strip()
     report["tested_sha"] = revision
     require(revision == args.expected_sha, f"Expected commit {args.expected_sha}, found {revision}")
+    status = subprocess.check_output(["git", "status", "--porcelain"], cwd=sdk, text=True)
+    require(not status, "Expected a clean checkout of the tested commit")
     readme = (sdk / "README.md").read_text(encoding="utf-8")
     (evidence / "README.md").write_text(readme, encoding="utf-8")
     for name in (".venv", "dl", ".PATH.env.json", ".git.mirror-source.json"):
@@ -304,7 +329,7 @@ def run_smoke(args, report):
         report["stage"] = f"{directory.name}/renode"
         records = fresh_records(app)
         try:
-            result, output, wall_seconds = command(args.shell, run, app, directory / "terminal.log", 65)
+            result, output, wall_seconds = command(args.shell, run, app, directory / "terminal.log", RENODE_COMMAND_WATCHDOG)
         except SmokeFailure:
             new_records = fresh_records(app) - records
             if len(new_records) == 1:

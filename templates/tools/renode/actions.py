@@ -95,7 +95,11 @@ def _log_dir(request, artifact_id):
             / request["target"] / request["build_type"] / artifact_id)
 
 
-def _stream_run(program, script_path, rtt, identity, duration):
+def _wall_limit(duration):
+    return 30 + 3 * (duration or 0) / 1000
+
+
+def _stream_run(program, script_path, rtt, identity, duration, record):
     record_dir = script_path.parent
     record_path = record_dir / "record.json"
     console_path = record_dir / "console.log"
@@ -103,7 +107,6 @@ def _stream_run(program, script_path, rtt, identity, duration):
     expected = {(int(part["address"], 16), part["sha256"].encode("ascii")) for part in identity}
     verified = set()
     started = False
-    deadline = monotonic() + 30 + 3 * (duration or 0) / 1000
     pending = b""
 
     def consume(chunk):
@@ -135,6 +138,9 @@ def _stream_run(program, script_path, rtt, identity, duration):
                     sys.stdout.buffer.flush()
 
     with console_path.open("wb") as console, console_path.open("rb") as output:
+        launched = monotonic()
+        deadline = launched + _wall_limit(duration)
+        exited = None
         with subprocess.Popen(
             _command(program, script_path), cwd=record_dir, stdin=subprocess.DEVNULL,
             stdout=console, stderr=subprocess.STDOUT, start_new_session=os.name != "nt",
@@ -142,17 +148,20 @@ def _stream_run(program, script_path, rtt, identity, duration):
             try:
                 while True:
                     exit_value = process.poll()
+                    now = monotonic()
+                    if exit_value is not None and exited is None:
+                        exited = now
                     chunk = output.read(65536)
                     if chunk:
                         consume(chunk)
-                    elif exit_value is not None:
-                        consume(b"\n")
-                        break
-                    else:
-                        sleep(0.025)
-                    if (duration is not None or not started) and monotonic() >= deadline:
+                    if (duration is not None or not started) and (exited if exited is not None else now) > deadline:
                         raise ProviderError("TIMEOUT", f"Renode exceeded the wall-clock time limit. See {console_path}",
                                             data=record_ref)
+                    if not chunk:
+                        if exited is not None:
+                            consume(b"\n")
+                            break
+                        sleep(0.025)
             except KeyboardInterrupt:
                 stop_child(process)
                 while chunk := output.read(65536):
@@ -161,6 +170,7 @@ def _stream_run(program, script_path, rtt, identity, duration):
                 raise
             finally:
                 stop_child(process)
+                record["simulator_wall_seconds"] = (exited if exited is not None else monotonic()) - launched
     if exit_value:
         raise tool_failed("Renode", exit_value, data=record_ref)
     completion = record_dir / COMPLETION_FILE
@@ -193,7 +203,7 @@ def _run(request, artifact, manifest, model):
         print(f"  {part['name']} {part['address']} sha256={part['sha256']}", flush=True)
     record = {
         "schema_version": 1, "run_id": run_id, "status": "running", "message": "",
-        "started_at": datetime.now(timezone.utc).isoformat(), "completed_at": None,
+        "started_at": datetime.now(timezone.utc).isoformat(), "completed_at": None, "simulator_wall_seconds": None,
         "provider": request["provider"], "artifact_id": manifest["artifact_id"],
         "target": request["target"], "build_type": request["build_type"],
         "manifest_path": str(artifact), "model": str(model), "virtual_ms": None,
@@ -203,7 +213,7 @@ def _run(request, artifact, manifest, model):
     with file_lock(record_dir / RUN_LOCK), rtt_path.open("wb") as rtt:
         write_json(record_path, record)
         try:
-            _stream_run(program, script_path, rtt, identity, duration)
+            _stream_run(program, script_path, rtt, identity, duration, record)
             record.update(status="ok", virtual_ms=duration, exit_code=0)
         except KeyboardInterrupt:
             record.update(status="cancelled", message="Renode run was cancelled")
