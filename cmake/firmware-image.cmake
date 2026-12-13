@@ -1,5 +1,7 @@
 include_guard(GLOBAL)
 
+set(FLY_FIRMWARE_IMAGE_TARGETS "" CACHE INTERNAL "Firmware image targets")
+
 function(_fly_connect_firmware_outputs)
     get_property(packages GLOBAL PROPERTY _FLY_FIRMWARE_PACKAGES)
     foreach(package IN LISTS packages)
@@ -79,6 +81,8 @@ function(fly_add_firmware_image target)
         list(APPEND args --external-symbols "${partition}" "${elf}" "${debug_file}")
     endwhile()
 
+    list(APPEND FLY_FIRMWARE_IMAGE_TARGETS "${target}")
+    set(FLY_FIRMWARE_IMAGE_TARGETS "${FLY_FIRMWARE_IMAGE_TARGETS}" CACHE INTERNAL "Firmware image targets")
     set(package "${target}_make_img")
     add_custom_target("${package}"
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../tool/python/firmware_payload.py" ${args}

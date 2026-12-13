@@ -6,6 +6,7 @@
 
 | 命令 | 用途 |
 | --- | --- |
+| `doctor` | 离线检查 SDK 的本地构建前置条件。交叉工具链、Renode 和 J-Link 单独报告。 |
 | `new` | 在终端打开生成菜单，选择新工程路径、板卡、APP 模板和工具包。 |
 | `new <name> --board BOARD --template TEMPLATE` | 用指定组合生成独立应用，默认写入 SDK 同级的 `fly-project/<name>/`。可用 `--output PATH` 指定目标目录。 |
 | `packs [--board BOARD] [--template TEMPLATE]` | 列出包、能力、依赖和工具动作。传入板卡或模板可筛选兼容组合。 |
@@ -22,6 +23,7 @@
 
 | 命令 | 用途 |
 | --- | --- |
+| `doctor [--action flash-run [--via PROVIDER]]` | 离线检查当前应用的构建前置条件，或单独检查选定运行方式的本机条件。 |
 | `setup` | 按 `fly.lock` 安装或更新 SDK。若使用本地 SDK 覆盖，检查所选版本。 |
 | `build [type] [-j N]` | 配置并编译应用，`-j` 或 `--jobs` 指定并行作业数。 |
 | `menuconfig` | 打开终端 Kconfig 菜单。Windows 的 Python 环境需要 `windows-curses`。 |
@@ -48,6 +50,18 @@
 ```
 
 CMake 配置过程用 `prepare` 生成 Kconfig 输出并获取构建使用的 Python 路径。旧的 `rttlog` 已弃用，请用 `log`。
+
+## 环境诊断
+
+在 SDK 目录运行 `./fly.sh doctor`。在应用目录运行 `./build.sh doctor`，或用 `./build.sh doctor --action flash-run --via renode` 单独检查仿真所需的本机条件。Windows 使用 `fly.bat` 和 `build.bat`。查询运行方式时，可以显式指定工具，也可沿用 `flash-run` 的默认提供者或唯一候选。
+
+退出码 `0` 表示所查任务的本地条件已核实，或构建依赖可以在首次构建时自动准备。`1` 表示必要条件受阻或未验证，`2` 表示参数或提供者选择错误，`130` 表示用户中断。诊断只在临时目录探测本地工具和前置条件，不下载依赖、构建应用、检查固件或连接设备。[旧版 SDK 与启动器](../guides/sdk-setup-upgrade.md#旧版应用的环境排查)
+
+## 交互式构建提示
+
+终端交互时，构建和打包保留原始输出，同时显示本次产物及可执行的后续操作。打包后给出的运行命令通过 `--artifact` 指向本次归档，之后再次打包也会运行这份固件。有仿真日志时，运行结束会显示本次的 RTT 文件路径。
+
+标准输出或标准错误接入管道或重定向时，FLY 仅输出原有结果。给 CI 或 IDE 分配伪终端时，可设置 `FLY_GUIDANCE=0` 关闭新增提示。Windows 命令提示符使用 `set "FLY_GUIDANCE=0"`。
 
 ## 固件动作参数
 

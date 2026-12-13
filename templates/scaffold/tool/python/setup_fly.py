@@ -1,14 +1,17 @@
 """Install this project's FLY SDK from fly.lock using only Git and Python."""
 
 import argparse
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+from time import time
 
 
 MANAGED_MARKER = ".git/fly-managed"
@@ -22,13 +25,24 @@ LOCAL_SDK_RECOVERY = (
 )
 
 
-def git(directory, *args, capture=False):
-    result = subprocess.run(
-        ["git", "-C", str(directory), *args],
-        check=True,
-        text=True,
-        stdout=subprocess.PIPE if capture else None,
-    )
+def git_result(directory, args, *, diagnostic=False, **kwargs):
+    command = ["git", "-C", str(directory)]
+    if diagnostic:
+        command.extend(["-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false",
+                        "-c", "core.hooksPath=", "-c", "submodule.recurse=false"])
+        timeout = 2
+        if os.environ.get("FLY_DOCTOR_DEADLINE"):
+            timeout = min(timeout, float(os.environ["FLY_DOCTOR_DEADLINE"]) - time())
+        if timeout <= 0:
+            raise subprocess.TimeoutExpired(command, timeout)
+        kwargs.update(timeout=timeout, env=dict(os.environ, GIT_OPTIONAL_LOCKS="0",
+                                          GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0"))
+    return subprocess.run([*command, *args], **kwargs)
+
+
+def git(directory, *args, capture=False, diagnostic=False):
+    result = git_result(directory, args, diagnostic=diagnostic, check=True, text=True,
+                        stdout=subprocess.PIPE if capture else None)
     return result.stdout.strip() if capture else None
 
 
@@ -69,19 +83,61 @@ def is_managed(directory):
     )
 
 
-def head(directory):
-    return git(directory, "rev-parse", "--verify", "HEAD", capture=True)
+def head(directory, *, diagnostic=False):
+    return git(directory, "rev-parse", "--verify", "HEAD", capture=True, diagnostic=diagnostic)
 
 
-def configured_origin(directory):
-    return git(directory, "config", "--local", "--get", "remote.origin.url", capture=True)
+def configured_origin(directory, *, diagnostic=False):
+    return git(directory, "config", "--local", "--get", "remote.origin.url", capture=True, diagnostic=diagnostic)
 
 
-def has_changes(directory):
-    return bool(git(directory, "status", "--porcelain", capture=True))
+class DiagnosticUnverified(ValueError):
+    pass
 
 
-def check_local_pin(project, sdk):
+def has_changes(directory, *, diagnostic=False):
+    if not diagnostic:
+        return bool(git(directory, "status", "--porcelain", capture=True))
+
+    # Filters may execute subprocesses and write to the checkout. Read status
+    # with the configured filters disabled, then verify materialized LFS files
+    # against the SHA-256 pointers in the index without calling Git LFS.
+    configured = git_result(directory, ["config", "--name-only", "--get-regexp", r"^filter\."],
+                            diagnostic=True, capture_output=True, text=True)
+    if configured.returncode not in (0, 1):
+        configured.check_returncode()
+    drivers = {key.rsplit(".", 1)[0] for key in configured.stdout.splitlines() if key.count(".") >= 2}
+    args = [option for driver in sorted(drivers) for key, value in
+            (("clean", ""), ("process", ""), ("required", "false"))
+            for option in ("-c", f"{driver}.{key}={value}")]
+    status = git_result(directory, [*args, "status", "--porcelain", "-z"], diagnostic=True,
+                        check=True, capture_output=True).stdout.rstrip(b"\0")
+    for item in status.split(b"\0") if status else ():
+        if not item.startswith(b" M "):
+            return True
+        name = os.fsdecode(item[3:])
+        attributes = git_result(directory, ["check-attr", "-z", "filter", "--", name], diagnostic=True,
+                                check=True, capture_output=True).stdout.split(b"\0")
+        if attributes[2] in (b"unspecified", b"unset"):
+            return True
+        if attributes[2] != b"lfs":
+            raise DiagnosticUnverified(f"Cannot verify filtered SDK file {name} without running its Git filter.")
+        pointer = git_result(directory, ["cat-file", "blob", f":{name}"], diagnostic=True,
+                             check=True, capture_output=True).stdout
+        match = re.fullmatch(rb"version https://git-lfs.github.com/spec/v1\noid sha256:([a-f0-9]{64})\nsize ([0-9]+)\n", pointer)
+        target = directory / name
+        if match is None or not target.is_file() or target.stat().st_size != int(match[2]):
+            return True
+        digest = sha256()
+        with target.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        if digest.hexdigest().encode("ascii") != match[1]:
+            return True
+    return False
+
+
+def check_local_pin(project, sdk, *, diagnostic=False):
     try:
         pin = read_lock(project)
     except FileNotFoundError:
@@ -93,8 +149,8 @@ def check_local_pin(project, sdk):
     if not is_commit(expected):
         raise ValueError("fly.lock needs a full FLY commit. Ask the project maintainer for the pin.")
 
-    result = subprocess.run(
-        ["git", "-C", str(sdk), "rev-parse", "--show-toplevel", "HEAD"],
+    result = git_result(
+        sdk, ["rev-parse", "--show-toplevel", "HEAD"], diagnostic=diagnostic,
         capture_output=True,
         text=True,
         encoding=sys.getfilesystemencoding(),
@@ -104,7 +160,7 @@ def check_local_pin(project, sdk):
     lines = result.stdout.rstrip("\n").rsplit("\n", 1)
     if (result.returncode != 0 or len(lines) != 2 or not is_commit(lines[1])
             or Path(lines[0]).resolve() != sdk.resolve()):
-        raise ValueError(f"Cannot verify the commit of the selected FLY SDK at {sdk}. {LOCAL_SDK_RECOVERY}")
+        raise ValueError(f"Cannot verify the expected SDK commit {expected} at {sdk}. {LOCAL_SDK_RECOVERY}")
     actual = lines[1]
     expected = expected.lower()
     if actual != expected:
@@ -114,33 +170,38 @@ def check_local_pin(project, sdk):
         )
 
 
-def check_managed_sdk(project, sdk):
+    return expected, actual
+
+
+def check_managed_sdk(project, sdk, *, diagnostic=False):
     url, expected = read_pin(project)
-    actual = head(sdk)
+    actual = head(sdk, diagnostic=diagnostic)
     if actual != expected:
         raise ValueError(
-            f"The installed FLY SDK differs from fly.lock (expected {expected}, found {actual}). "
+            f"The installed FLY SDK at {sdk} differs from fly.lock (expected {expected}, found {actual}). "
             f"Clear any FLY_ROOT override, then run {SETUP_COMMAND}."
         )
-    if configured_origin(sdk) != url:
+    if configured_origin(sdk, diagnostic=diagnostic) != url:
         raise ValueError(
             f"The installed FLY SDK repository differs from fly.lock. Move the existing {sdk} aside. {RUN_SETUP}"
         )
-    if has_changes(sdk):
+    if has_changes(sdk, diagnostic=diagnostic):
         raise ValueError(
             "The installed FLY SDK has local changes. Use FLY_ROOT to build with a separate local checkout "
             "at the locked commit."
         )
 
 
-def check_selected_sdk(project, sdk):
+    return expected, actual
+
+
+def check_selected_sdk(project, sdk, *, diagnostic=False):
     if not is_sdk(sdk):
         raise ValueError(f"A compatible FLY SDK was not found at {sdk}. Check the selected path. {RUN_SETUP}")
     installed = project / "fly"
     if is_managed(installed) and installed.resolve() == sdk.resolve():
-        check_managed_sdk(project, installed)
-    else:
-        check_local_pin(project, sdk)
+        return check_managed_sdk(project, installed, diagnostic=diagnostic)
+    return check_local_pin(project, sdk, diagnostic=diagnostic)
 
 
 def resolve_sdk(project, explicit=None):
@@ -191,6 +252,39 @@ def run_build(project, arguments):
     if os.name != "nt":
         os.execv(python, command)
     return subprocess.call(command)
+
+
+def run_doctor(project, arguments):
+    parser = argparse.ArgumentParser(prog="build.bat doctor" if os.name == "nt" else "./build.sh doctor",
+                                     description="Check local application prerequisites offline.")
+    parser.add_argument("--action", choices=["flash-run"], help="Check runtime prerequisites instead of build prerequisites.")
+    parser.add_argument("--via", metavar="PROVIDER", help="Select an enabled provider for --action flash-run.")
+    options = parser.parse_args(arguments)
+    if options.via is not None and (not options.via or not options.action):
+        parser.error("--via requires --action flash-run and a provider name")
+
+    selected = resolve_sdk(project)
+    if selected is None:
+        raise ValueError(f"Could not locate FLY. {RUN_SETUP} Alternatively, set FLY_ROOT to the matching local SDK.")
+    try:
+        expected, actual = check_selected_sdk(project, selected, diagnostic=True) or (None, None)
+        if actual is None and (selected / ".git").exists():
+            actual = head(selected, diagnostic=True)
+    except subprocess.TimeoutExpired:
+        print(f"[UNVERIFIED] SDK: {selected}; Git did not respond. Dependent checks were skipped.", file=sys.stderr)
+        return 1
+    except DiagnosticUnverified as error:
+        print(f"[UNVERIFIED] SDK: {selected}; {error} Dependent checks were skipped.", file=sys.stderr)
+        return 1
+    sdk = selected.resolve()
+    source = "FLY_ROOT" if os.environ.get("FLY_ROOT") else "project-local fly" if selected == project / "fly" else ".fly-root"
+    if not (sdk / "tool/python/doctor.py").is_file():
+        raise ValueError(f"The selected FLY SDK at {sdk} has no doctor command. "
+                         "Use build --help and the available action queries from that SDK version.")
+    sys.path.insert(0, str(sdk / "tool/python"))
+    from doctor import application
+
+    return application(sdk, project, options, (source, expected, actual))
 
 
 def checkout(directory, commit):
@@ -280,13 +374,21 @@ def main(arguments=None):
         elif args.build is not None:
             if args.build[:1] == ["setup"]:
                 return main(args.build[1:])
+            if args.build[:1] == ["doctor"]:
+                signal.signal(signal.SIGINT, signal.default_int_handler)
+                signal.signal(signal.SIGTERM, signal.default_int_handler)
+                return run_doctor(project, args.build[1:])
             return run_build(project, args.build)
         else:
             setup(project, sdk)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"FLY SDK: {error}", file=sys.stderr)
+        if args.build is not None and args.build[:1] == ["doctor"]:
+            print("[INFO] Dependent checks: application prerequisites were not checked", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
+        if args.build is not None and args.build[:1] == ["doctor"]:
+            print("FLY doctor interrupted.", file=sys.stderr)
         return 130
     return 0
 

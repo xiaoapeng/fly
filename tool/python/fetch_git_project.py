@@ -202,6 +202,15 @@ def main():
     parser.add_argument("--auto-update", action="store_true", help="Refresh a branch or tag")
     args = parser.parse_args()
 
+    downloading = False
+    guided = os.environ.get("FLY_INTERACTIVE_BUILD") == "1"
+
+    def announce_download():
+        nonlocal downloading
+        if not downloading:
+            print(f"Dependency · {args.project_name} · downloading", file=sys.stderr, flush=True)
+            downloading = True
+
     manager = MirrorSourceManager(args.mirror_source_json_file)
     patches = [directory for directory in (args.patch_dir, args.project_patch_dir) if directory is not None]
     try:
@@ -209,7 +218,11 @@ def main():
             args.project_name, args.repository, args.tag,
             result_file=args.result_file, patch_dirs=patches, sparse_paths=args.sparse_path,
             deep=args.deep_clone, refresh=args.auto_update, mirror=manager.wrap_url_with_mirror,
+            on_download=announce_download if guided else None,
         )
+        if guided:
+            state = "ready" if downloading else "cached"
+            print(f"Dependency · {args.project_name} · {state}", file=sys.stderr, flush=True)
         info = (f"{args.project_name}:\n"
                 f"    ref: {args.tag}\n"
                 f"    commit: {result['commit']}\n"

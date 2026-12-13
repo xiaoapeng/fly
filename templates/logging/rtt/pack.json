@@ -10,5 +10,5 @@
   "cmake": "tool/packs/support/rtt/sink.cmake",
   "provides": ["firmware/log-sink"],
   "config_defaults": ["CONFIG_PACKAGE_SEGGER_RTT=y"],
-  "log_sink": {"target": "fly_rtt_sink", "enabled_by": "CONFIG_PACKAGE_SEGGER_RTT"}
+  "log_sink": {"target": "fly_rtt_sink", "enabled_by": "CONFIG_PACKAGE_SEGGER_RTT", "symbol": "_SEGGER_RTT"}
 }

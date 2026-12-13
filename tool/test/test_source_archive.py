@@ -194,6 +194,55 @@ class SourceArchiveTests(unittest.TestCase):
             tty.readline.assert_not_called()
             download.assert_not_called()
 
+    def test_guidance_announces_current_download_then_ready_or_cached(self):
+        digest = self.write_zip(("drivers/example.c", "driver"))
+        url = "https://vendor.example/firmware.zip"
+        terms = "https://vendor.example/license"
+        label = "Vendor firmware"
+
+        with patch.dict(os.environ, CI=""), patch("fetch_source_archive.sys.stdin") as tty, \
+                redirect_stderr(StringIO()) as stderr, patch("fetch_source_archive._download") as download:
+            tty.isatty.return_value = True
+            tty.readline.return_value = "accept\n"
+
+            def download_zip(_, destination):
+                self.assertIn(f"Dependency · {label} · downloading\n", stderr.getvalue())
+                self.assertNotIn(" · ready", stderr.getvalue())
+                destination.write_bytes(self.zip_path.read_bytes())
+
+            download.side_effect = download_zip
+            self.assertEqual(prefetch_licensed_archive(label, url, digest, terms, cache_dir=self.cache, guided=True),
+                             self.cache / digest)
+            self.assertTrue(stderr.getvalue().endswith(f"Dependency · {label} · ready\n"))
+            download.assert_called_once()
+        with patch("fetch_source_archive._download") as download, redirect_stderr(StringIO()) as stderr:
+            self.assertEqual(prefetch_licensed_archive(label, url, digest, terms, cache_dir=self.cache, guided=True),
+                             self.cache / digest)
+            self.assertEqual(stderr.getvalue(), f"Dependency · {label} · cached\n")
+            prefetch_licensed_archive(label, url, digest, terms, cache_dir=self.cache)
+            self.assertEqual(stderr.getvalue(), f"Dependency · {label} · cached\n")
+            download.assert_not_called()
+
+    def test_guidance_does_not_report_success_for_failed_or_declined_archive(self):
+        url = "https://vendor.example/firmware.zip"
+        terms = "https://vendor.example/license"
+        with patch.dict(os.environ, CI=""), patch("fetch_source_archive.sys.stdin") as tty, \
+                redirect_stderr(StringIO()) as stderr, patch("fetch_source_archive._download") as download:
+            tty.isatty.return_value = True
+            tty.readline.return_value = "decline\n"
+            with self.assertRaisesRegex(ValueError, "was not accepted"):
+                prefetch_licensed_archive("Vendor firmware", url, "1" * 64, terms, cache_dir=self.cache, guided=True)
+            self.assertNotIn("Dependency · ", stderr.getvalue())
+            download.assert_not_called()
+
+            tty.readline.return_value = "accept\n"
+            download.side_effect = lambda _, destination: destination.write_bytes(b"invalid download")
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                prefetch_licensed_archive("Vendor firmware", url, "1" * 64, terms, cache_dir=self.cache, guided=True)
+            self.assertIn(" · downloading", stderr.getvalue())
+            self.assertNotIn(" · ready", stderr.getvalue())
+            self.assertNotIn(" · cached", stderr.getvalue())
+
     def test_pending_confirmation_does_not_block_cache_probe_or_zip_import(self):
         digest = self.write_zip(("drivers/example.c", "driver"))
         url = "https://vendor.example/firmware.zip"
@@ -205,7 +254,11 @@ class SourceArchiveTests(unittest.TestCase):
                 raise AssertionError("Timed out waiting to complete the confirmation")
 
         with patch("fetch_source_archive._download") as download, ThreadPoolExecutor(max_workers=2) as pool:
-            licensed = pool.submit(resolve_source, url, digest, self.cache, before_download=confirm)
+            def unexpected_download():
+                self.fail("Downloading must not be announced when another process fills the cache")
+
+            licensed = pool.submit(resolve_source, url, digest, self.cache, before_download=confirm,
+                                   on_download=unexpected_download)
             try:
                 self.assertTrue(confirming.wait(timeout=5), "Confirmation did not start")
                 probe = pool.submit(resolve_source, url, digest, self.cache, cached_only=True)

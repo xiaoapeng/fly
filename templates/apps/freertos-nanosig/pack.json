@@ -3,6 +3,10 @@
   "id": "app/freertos-nanosig",
   "kind": "app",
   "label": "FreeRTOS + nanosig",
+  "readme": {
+    "entry": "app/main.c",
+    "description": "The FreeRTOS application task `run_app` starts the nanosig event loop."
+  },
   "files": [
     {
       "source": "app/configure.cmake",

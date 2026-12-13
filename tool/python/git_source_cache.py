@@ -75,7 +75,7 @@ class GitSourceCache:
         self.root = Path(root).resolve()
 
     def fetch(self, name, repository, revision, *, result_file, patch_dirs=(), sparse_paths=(),
-              deep=False, refresh=False, mirror=None):
+              deep=False, refresh=False, mirror=None, on_download=None):
         if not NAME.fullmatch(name):
             raise ValueError(f"Invalid Git source name {name!r}")
         if COMMIT.fullmatch(revision.lower()):
@@ -99,7 +99,8 @@ class GitSourceCache:
                     _git("init", "--bare", "--quiet", stage)
                     stage.rename(git_dir)
             commit = self._resolve(git_dir, repository, revision, result_file,
-                                   deep=deep, sparse=bool(paths), refresh=refresh, mirror=mirror)
+                                   deep=deep, sparse=bool(paths), refresh=refresh, mirror=mirror,
+                                   on_download=on_download)
             patches = list(_patches(patch_dirs, commit))
             checksums = [sha256(contents).hexdigest() for _, contents in patches]
             patch_id = _digest(checksums) if patches else None
@@ -114,12 +115,12 @@ class GitSourceCache:
                     if _metadata(source / ".git/fly-cache.json") != recipe:
                         raise ValueError(f"Unrecognised Git cache entry {source}; remove it and rebuild")
                 else:
-                    self._checkout(git_dir, source, repository, recipe, patches, mirror)
+                    self._checkout(git_dir, source, repository, recipe, patches, mirror, on_download)
             value = {**recipe, "repository": repository, "revision": revision, "source_dir": source.as_posix()}
             write_if_changed(result_file, json.dumps(value, ensure_ascii=False, indent=2) + "\n")
             return value
 
-    def _resolve(self, git_dir, repository, revision, result_file, *, deep, sparse, refresh, mirror):
+    def _resolve(self, git_dir, repository, revision, result_file, *, deep, sparse, refresh, mirror, on_download):
         args = ("--git-dir", git_dir)
         alias = f"refs/fly/revisions/{_digest(revision)}"
         exact = bool(COMMIT.fullmatch(revision))
@@ -147,6 +148,8 @@ class GitSourceCache:
             options.extend(("--depth=1", "--no-tags"))
         if sparse:
             options.append("--filter=blob:none")
+        if on_download is not None:
+            on_download()
         repos = dict.fromkeys((mirror(repository) if mirror else repository, repository))
         for remote in repos:
             try:
@@ -167,7 +170,7 @@ class GitSourceCache:
             _git(*args, "update-ref", alias, commit)
         return commit
 
-    def _checkout(self, git_dir, destination, repository, recipe, patches, mirror):
+    def _checkout(self, git_dir, destination, repository, recipe, patches, mirror, on_download):
         with TemporaryDirectory(prefix=".checkout-", dir=self.root) as work:
             tree = Path(work) / "source"
             _git("init", "--quiet", tree)
@@ -192,6 +195,8 @@ class GitSourceCache:
                 _git(*args, "config", "remote.origin.promisor", "true")
                 _git(*args, "config", "remote.origin.partialclonefilter", "blob:none")
             if not local_checkout:
+                if on_download is not None:
+                    on_download()
                 remotes = dict.fromkeys((mirror(repository) if mirror else repository, repository))
                 for remote in remotes:
                     _git(*args, "remote", "set-url", "origin", remote)

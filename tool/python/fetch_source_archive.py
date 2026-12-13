@@ -138,7 +138,7 @@ def _extract(archive_path, directory, cmake):
         _extract_zip(archive_path, directory)
 
 
-def resolve_source(source, sha256, cache_dir, *, cached_only=False, before_download=None, cmake=None):
+def resolve_source(source, sha256, cache_dir, *, cached_only=False, before_download=None, on_download=None, cmake=None):
     source_path = Path(source).expanduser()
     remote = not source_path.drive and ("://" in source or source.lower().startswith("https:"))
     if remote:
@@ -182,6 +182,8 @@ def resolve_source(source, sha256, cache_dir, *, cached_only=False, before_downl
         with file_lock(cache_dir / "locks" / f"{digest}.lock"):
             if not _is_cached(destination):
                 if remote:
+                    if on_download is not None:
+                        on_download()
                     _download(source, archive)
                     _verify_checksum(_checksum(archive), expected)
                 extracted = staging / "sources"
@@ -190,11 +192,12 @@ def resolve_source(source, sha256, cache_dir, *, cached_only=False, before_downl
     return destination
 
 
-def prefetch_licensed_archive(label, url, sha256, license_url, *, cache_dir):
+def prefetch_licensed_archive(label, url, sha256, license_url, *, cache_dir, guided=False):
     if not all((label, url, sha256, license_url)):
         raise ValueError("A licensed archive requires a label, HTTPS download URL, SHA-256 and HTTPS license URL.")
     _require_https(url)
     _require_https(license_url)
+    downloading = False
 
     def confirm_license():
         if sys.stdin is None or not sys.stdin.isatty() or os.environ.get("CI"):
@@ -204,10 +207,20 @@ def prefetch_licensed_archive(label, url, sha256, license_url, *, cache_dir):
         if sys.stdin.readline().strip() != "accept":
             raise ValueError(f"Download cancelled because the license for {label} was not accepted.")
 
+    def announce_download():
+        nonlocal downloading
+        print(f"Dependency · {label} · downloading", file=sys.stderr, flush=True)
+        downloading = True
+
     try:
-        return resolve_source(url, sha256, cache_dir, before_download=confirm_license)
+        source = resolve_source(url, sha256, cache_dir, before_download=confirm_license,
+                                on_download=announce_download if guided else None)
     except (BadZipFile, RuntimeError, http.client.HTTPException) as error:
         raise ValueError(f"The archive for {label} could not be imported. {error}") from error
+    if guided:
+        state = "ready" if downloading else "cached"
+        print(f"Dependency · {label} · {state}", file=sys.stderr, flush=True)
+    return source
 
 
 def main(argv=None):

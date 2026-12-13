@@ -14,13 +14,16 @@ import sys
 import tempfile
 from urllib.parse import urlsplit
 
+from arch_registry import for_board
 from build_environment import configure_cli_output, prepare_python
 from mk_mcu_firmware_factory_data import FC_FIRMWARE_NAME_MAX_SIZE
+from project_readme import render, tool_name
 from template_packs import (
     ACTIONS, DEFCONFIG_TOKEN, WINDOWS_RESERVED, AvailablePacks, assignment, board_values,
     dependency_order, discover, from_registry, local_path, project_pack_path, require,
 )
 from vscode_project import write_vscode_scaffold
+import user_guidance
 
 
 PROJECT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
@@ -35,7 +38,7 @@ def add_target_options(parser, registry):
 
 def add_parser(subparsers, registry):
     parser = subparsers.add_parser("new", help="Generate an independent FLY project.")
-    parser.add_argument("name", nargs="?", help=f"Project name (up to {FC_FIRMWARE_NAME_MAX_SIZE} bytes). "
+    parser.add_argument("name", nargs="?", help=f"Project name (up to {FC_FIRMWARE_NAME_MAX_SIZE} bytes for firmware). "
                         "Omit all selections to open the project menu.")
     add_target_options(parser, registry)
     tools = parser.add_mutually_exclusive_group()
@@ -106,7 +109,6 @@ def project_name_from_path(destination):
     name = destination.name
     if not PROJECT_NAME.fullmatch(name):
         name = re.sub(r"[^A-Za-z0-9_-]+", "-", name).strip("-_")
-    name = name[:FC_FIRMWARE_NAME_MAX_SIZE]
     return name if name and not WINDOWS_RESERVED.fullmatch(name) else "fly-app"
 
 
@@ -377,6 +379,21 @@ def write_json(path, content):
     path.write_text(json.dumps(content, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+def creation_guidance(destination, composition, selection):
+    windows = os.name == "nt"
+    command = "build" if composition.board.data["board"]["target_kind"] == "host" else "make_img"
+    label = "build the native program" if command == "build" else "package your firmware"
+    launcher = "build.bat" if windows else "./build.sh"
+    cd = ("cd", "/d") if windows else ("cd", "--")
+    tools = [tool_name(pack) for pack in composition.packs if pack.kind == "tool" and pack.id in selection]
+    try:
+        enter = user_guidance.command_line((*cd, destination), windows=windows)
+    except ValueError:
+        return f"Open the application directory shown above, then run {launcher} {command}."
+    detail = f"Selected tools: {', '.join(tools)}\n" if tools else ""
+    return f"{detail}Next · {label}\n  {enter} && {launcher} {command}"
+
+
 def generate(sdk_dir, destination, name, composition, selection, defaults, copies, config):
     lock = sdk_lock(sdk_dir)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -399,19 +416,11 @@ def generate(sdk_dir, destination, name, composition, selection, defaults, copie
         cmake_file.write_text(cmake_file.read_text(encoding="utf-8").replace("@PROJECT_NAME@", name), encoding="utf-8")
 
         readme = destination / "README.md"
-        content = readme.read_text(encoding="utf-8")
-        board = composition.board.data["board"]
-        outputs = composition.app.data["app"]["expected_log"]
-        examples = ", ".join(f"`{line}`" for line in outputs)
-        startup_log_note = f"When logging is enabled, expected output includes {examples}. " if examples else ""
-        selected_tools = [pack.label for pack in composition.packs if pack.kind == "tool"]
-        fields = {
-            "@PROJECT_NAME@": name, "@BOARD_LABEL@": composition.board.label, "@BOARD_CORE@": board["core"]["id"],
-            "@TOOLCHAIN@": board["toolchain"], "@PROBE@": ", ".join(selected_tools) or "none",
-            "@TEMPLATE_ID@": composition.app.id.split("/")[1], "@STARTUP_LOG_NOTE@": startup_log_note,
-        }
-        for token, value in fields.items():
-            content = content.replace(token, value)
+        board = composition.board
+        host_system = None
+        if board.data["board"]["target_kind"] == "host":
+            host_system = for_board(sdk_dir / "arch", board.id, board.data["board"]).host_system
+        content = render(readme.read_text(encoding="utf-8"), destination, name, composition, selection, host_system, lock)
         readme.write_text(content, encoding="utf-8")
 
         write_json(destination / "fly.lock", lock)
@@ -452,15 +461,19 @@ def run(sdk_dir, registry, args):
             name = args.name
             if not PROJECT_NAME.fullmatch(name) or WINDOWS_RESERVED.fullmatch(name):
                 raise ValueError("Use a portable project name with letters, digits, '-' or '_', starting with a letter or digit.")
-            if len(name.encode("utf-8")) > FC_FIRMWARE_NAME_MAX_SIZE:
-                raise ValueError(f"Project name must fit in {FC_FIRMWARE_NAME_MAX_SIZE} bytes because it is used "
-                                 "as the firmware name. Use a shorter name and set the directory with --output.")
             output = args.output if args.output is not None else sdk_dir.parent / "fly-project" / name
             destination = project_destination(output)
             board, app = f"board/{args.board}", f"app/{args.template}"
             selection = [board, app, *(args.pack or [])]
             defaults = parse_defaults(args.default)
         composition = from_registry(registry, selection, defaults)
+        if (composition.board.data["board"]["target_kind"] == "mcu"
+                and len(name.encode("utf-8")) > FC_FIRMWARE_NAME_MAX_SIZE):
+            if interactive:
+                name = name[:FC_FIRMWARE_NAME_MAX_SIZE]
+            else:
+                raise ValueError(f"Project name must fit in {FC_FIRMWARE_NAME_MAX_SIZE} bytes because it is used "
+                                 "as the firmware name. Use a shorter name and set the directory with --output.")
         copies, config = project_inputs(scaffold, composition)
         if interactive:
             print(f"Project: {name}\nDestination: {destination}\nPacks: {', '.join(selection)}")
@@ -485,7 +498,10 @@ def run(sdk_dir, registry, args):
         print("Before sharing this project, publish a compatible FLY commit and update fly.lock.", file=sys.stderr)
     if lock["url"] is None:
         print("Set a shareable FLY repository URL in fly.lock before sharing this project.", file=sys.stderr)
-    print("To build, run ./build.sh (or build.bat on Windows) from the new project.")
+    if user_guidance.enabled():
+        user_guidance.emit(creation_guidance(destination, composition, selection))
+    else:
+        print("To build, run ./build.sh (or build.bat on Windows) from the new project.")
     return 0
 
 
@@ -499,7 +515,10 @@ def main():
     except (ValueError, OSError) as error:
         print(f"Cannot load templates: {error}", file=sys.stderr)
         return 1
-    parser = argparse.ArgumentParser(prog="fly", description=__doc__)
+    parser = argparse.ArgumentParser(
+        prog="fly", description=__doc__,
+        epilog="Use the SDK launcher with doctor to check local build prerequisites offline.",
+    )
     add_parser(parser.add_subparsers(dest="command", required=True), registry)
     args = parser.parse_args()
     if args.command == "packs":

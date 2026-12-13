@@ -3,6 +3,10 @@
   "id": "app/baremetal",
   "kind": "app",
   "label": "Bare metal",
+  "readme": {
+    "entry": "app/main.c",
+    "description": "The application initializes the board, reports startup and enters the bare-metal idle loop."
+  },
   "files": [
     {
       "source": "app/biz/.gitkeep",

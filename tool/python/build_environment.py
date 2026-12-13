@@ -32,7 +32,34 @@ def _check_python(python, *, dependencies=False, isolated=True):
         return False
 
 
-def prepare_python(sdk_dir, *, output=None):
+def _install_dependencies(python, output, guided):
+    command = [str(python), "-I", "-m", "pip", "install", "--disable-pip-version-check", *DEPENDENCIES]
+    if not guided:
+        subprocess.run(command, stdout=output, check=True)
+        return
+    failure = None
+    with subprocess.Popen(command, stdout=output, stderr=subprocess.PIPE, text=True, errors="replace") as process:
+        try:
+            for line in process.stderr:
+                print(line, end="", file=sys.stderr, flush=True)
+                value = line.casefold()
+                if any(word in value for word in ("sslerror", "ssleoferror", "certificate_verify_failed",
+                                                  "certificate verify failed", "ssl certificate", "tls handshake")):
+                    failure = "The Python package index could not be reached over TLS. Check the index, proxy and certificates."
+                elif failure is None and "no matching distribution found" in value:
+                    failure = "No compatible distribution was found. Check the Python version and configured package index."
+        except KeyboardInterrupt:
+            if process.poll() is None:
+                process.terminate()
+            raise
+        status = process.wait()
+    if status:
+        if failure:
+            print(failure, file=sys.stderr, flush=True)
+        raise subprocess.CalledProcessError(status, command)
+
+
+def prepare_python(sdk_dir, *, output=None, guided=False):
     """Return the shared interpreter if the caller needs to switch to it."""
     venv = sdk_dir / ".venv"
     python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
@@ -64,10 +91,7 @@ def prepare_python(sdk_dir, *, output=None):
                 subprocess.run([str(python), "-I", "-m", "ensurepip", "--upgrade"], stdout=output, check=True)
 
             print(f"Installing Python dependencies in {venv}", file=output, flush=True)
-            subprocess.run(
-                [str(python), "-I", "-m", "pip", "install", "--disable-pip-version-check", *DEPENDENCIES],
-                stdout=output, check=True,
-            )
+            _install_dependencies(python, output, guided)
             if not _check_python(python, dependencies=True):
                 raise ValueError(f"Could not load FLY Python dependencies from {venv}.")
     except (OSError, ValueError, subprocess.CalledProcessError) as error:

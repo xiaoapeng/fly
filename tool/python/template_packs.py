@@ -238,7 +238,7 @@ def validate_actions(data, path):
     seen = set()
     kind = data["kind"]
     for action in array(data.get("actions", []), path, "actions", lambda item: isinstance(item, dict)):
-        fields(action, path, "action", ("name", "provider", "handler", "inputs", "help"), ("tool_check", "debug_profiles"))
+        fields(action, path, "action", ("name", "provider", "handler", "inputs", "help"), ("tool_check", "offline_check", "debug_profiles", "run_hint"))
         name, provider = action["name"], action["provider"]
         require(kind == "tool" and name in ACTIONS and matches(NAME, provider),
                 path, f"Invalid action {name!r} for {kind} pack")
@@ -256,8 +256,42 @@ def validate_actions(data, path):
             if key in action:
                 require(valid_relpath(action[key]) and action[key].endswith(".py"), path, f"Invalid action {key}")
         require((name == "debug") == ("debug_profiles" in action), path, "Only debug actions must declare debug_profiles")
+        if "offline_check" in action:
+            require(isinstance(action["offline_check"], bool) and "tool_check" in action,
+                    path, "An offline action check must be a boolean and declare tool_check")
+        if "run_hint" in action:
+            hint = action["run_hint"]
+            fields(hint, path, "run hint", ("label",), ("duration_ms",))
+            require(name == "flash-run" and text(hint["label"]), path, "Invalid run hint")
+            if "duration_ms" in hint:
+                require(positive_integer(hint["duration_ms"]) and hint["duration_ms"] <= 60000,
+                        path, "Invalid run hint duration")
         if name == "debug":
             validate_profiles(action["debug_profiles"], inputs, path)
+
+
+def validate_readme(data, path):
+    readme = data["readme"]
+    kind = data["kind"]
+    if kind in ("board", "app"):
+        fields(readme, path, "readme", ("entry", "description"))
+        require(valid_relpath(readme["entry"]) and text(readme["description"]),
+                path, "Invalid readme entry or description")
+    elif kind == "support":
+        fields(readme, path, "readme", ("example_source", "example_description", "example_log"))
+        require(valid_relpath(readme["example_source"]) and text(readme["example_description"])
+                and text(readme["example_log"]) and "{source}" in readme["example_description"],
+                path, "Invalid readme example source or description")
+    else:
+        fields(readme, path, "readme", ("name", "prerequisites", "examples"))
+        require(text(readme["name"]) and text(readme["prerequisites"]), path, "Invalid tool readme description")
+        for example in array(readme["examples"], path, "readme examples", lambda value: isinstance(value, dict)):
+            fields(example, path, "readme example", ("action", "provider", "description"), ("args",))
+            require(any(action["name"] == example["action"] and action["provider"] == example["provider"]
+                        for action in data.get("actions", [])),
+                    path, "Readme example must refer to an action registered by its tool pack")
+            require(text(example["description"]), path, "Invalid readme example description")
+            array(example.get("args", []), path, "readme example args", text)
 
 
 def read_pack(path):
@@ -273,7 +307,7 @@ def read_pack(path):
     required, optional = category[kind]
     fields(data, path, "pack", ("schema_version", "id", "kind", "label", "files", *required),
            ("cmake", "requires", "provides", "dependencies", "conflicts", "compatibility", "actions",
-            "config_requires", *optional))
+            "config_requires", "readme", *optional))
     version(data["schema_version"], path)
     require(matches(PACKAGE_ID, data["id"]) and data["id"].startswith(f"{kind}/"),
             path, "Pack ID namespace must match its kind")
@@ -317,7 +351,9 @@ def read_pack(path):
     require(offers_sink == ("log_sink" in data), path, "firmware/log-sink and log_sink must be declared together")
     if offers_sink:
         sink = data["log_sink"]
-        fields(sink, path, "log_sink", ("target", "enabled_by"))
+        fields(sink, path, "log_sink", ("target", "enabled_by"), ("symbol",))
+        if "symbol" in sink:
+            require(matches(IDENTIFIER, sink["symbol"]), path, "Invalid log sink symbol")
         require("cmake" in data and matches(IDENTIFIER, sink["target"]) and matches(SYMBOL, sink["enabled_by"]), path,
                 "Invalid log_sink target, symbol or missing CMake entry")
     for model in array(data.get("models", []), path, "models", lambda value: isinstance(value, dict)):
@@ -328,6 +364,8 @@ def read_pack(path):
                 path, "Invalid model path or verification level")
         array(model["limitations"], path, "model.limitations", text, nonempty=True)
     validate_actions(data, path)
+    if "readme" in data:
+        validate_readme(data, path)
     return Pack(path, data)
 
 
@@ -391,6 +429,8 @@ def check_file_references(pack):
     for action in pack.data.get("actions", []):
         paths.extend(action[field] for field in ("handler", "tool_check") if field in action)
         paths.extend(profile["vscode_fragment"] for profile in action.get("debug_profiles", []) if "vscode_fragment" in profile)
+    readme = pack.data.get("readme", {})
+    paths.extend(readme[field] for field in ("entry", "example_source") if field in readme)
     return paths
 
 
