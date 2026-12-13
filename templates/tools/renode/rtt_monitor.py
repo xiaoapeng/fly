@@ -39,12 +39,14 @@ def mc_fly_verify_binary(address, size, expected):
     bus = monitor.Machine.SystemBus
     hasher = SHA256.Create()
     try:
-        actual = ''.join('%02x' % byte for byte in hasher.ComputeHash(bus.ReadBytes(address, size)))
+        contents = bus.ReadBytes(address, size)
+        actual = ''.join('%02x' % byte for byte in hasher.ComputeHash(contents))
     finally:
         hasher.Dispose()
     if actual != expected:
         raise ValueError('Memory digest mismatch at %x: %s' % (address, actual))
     _emit('FLY_BIN_VERIFIED %x %s' % (address, actual))
+    _emit('FLY_BIN_READBACK %x %d %s' % (address, contents.Length, actual))
 
 
 def mc_fly_run(duration_ms, completion_file):
