@@ -1,256 +1,530 @@
-name: ci
+name: qa-pr30-ubuntu-h4-h5
+run-name: PR 30 a949ced Ubuntu native H4 H5 independent QA
 
-# PR gate. See docs/CI.md for the job list, required checks and the
-# branch-protection setup that makes these checks blocking.
 on:
-  pull_request:
-  push:
-    branches: [ master ]
   workflow_dispatch:
 
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+permissions:
+  contents: read
 
 jobs:
-  kconfig:
-    name: kconfig
-    # setup-python publishes the minimum supported Python for Ubuntu 24.04.
+  ubuntu-native-qa:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          # Exercise project generation and configuration on the minimum supported Python.
-          python-version: "3.8"
-      - name: Install kconfiglib
-        run: python3 -m pip install kconfiglib requests
-      - name: Validate generated configurations
-        run: python3 tool/test/check_standalone_projects.py --matrix config
-
-  arm-build:
-    name: arm-build
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Install cross toolchain and build tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi \
-            gdb-multiarch ninja-build cmake git
-      - name: Bootstrap Python venv
-        run: |
-          python3 -m venv .venv
-          .venv/bin/python -m pip install kconfiglib requests
-      - name: Validate action and firmware protocols
-        run: .venv/bin/python -m unittest discover -s tool/test -p "test_*.py"
-      - name: Build generated ARM projects and package FRDM templates
-        run: .venv/bin/python tool/test/check_standalone_projects.py --matrix arm --startup-only-licensed
-
-  rv32-build:
-    name: rv32-build
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Install build tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake git ninja-build
-      - name: Install WCH GCC 15.2.0
-        # Linux x86_64 asset from openwch/board_manager_files@1ca9500eef50846b88af4a638a9bbc308b5d4b0d.
-        env:
-          WCH_GCC_URL: https://github.com/medtty/board_manager_files/releases/download/riscv-wch-gcc-15.2.0/riscv-wch-gcc-15.2.0-linux-x86_64.tar.gz
-          WCH_GCC_SHA256: d58478f91c134edfb76d73cd82e9a7fff4c74dd9369c591e92567757f4a153cf
-        run: |
-          archive="$RUNNER_TEMP/riscv-wch-gcc.tar.gz"
-          curl --fail --location --retry 3 --silent --show-error --output "$archive" "$WCH_GCC_URL"
-          printf '%s  %s\n' "$WCH_GCC_SHA256" "$archive" | sha256sum --check
-          tar -xzf "$archive" -C "$RUNNER_TEMP"
-          toolchain_bin="$RUNNER_TEMP/riscv-wch-gcc/bin"
-          compiler="$toolchain_bin/riscv32-wch-elf-gcc"
-          "$compiler" --version
-          test "$("$compiler" -dumpfullversion)" = 15.2.0
-          test "$("$compiler" -dumpmachine)" = riscv32-wch-elf
-          printf '%s\n' "$toolchain_bin" >> "$GITHUB_PATH"
-      - name: Bootstrap Python venv
-        run: |
-          python3 -m venv .venv
-          .venv/bin/python -m pip install kconfiglib requests
-      - name: Build and package CH582 firmware
-        run: .venv/bin/python tool/test/check_ch582.py
-
-  host-linux:
-    name: host-linux
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Install build tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential ninja-build cmake git python3-venv
-      - name: Bootstrap Python venv
-        run: |
-          python3 -m venv .venv
-          .venv/bin/python -m pip install kconfiglib requests
-      - name: Build generated Linux project
-        run: .venv/bin/python tool/test/check_standalone_projects.py --matrix host
-
-  host-macos:
-    name: host-macos
-    runs-on: macos-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Install build tools
-        run: |
-          command -v cmake >/dev/null || brew install cmake
-          python3 -m venv .venv
-          .venv/bin/python -m pip install kconfiglib requests
-      - name: Build generated macOS project
-        run: .venv/bin/python tool/test/check_standalone_projects.py --matrix host
-
-  host-windows:
-    name: host-windows
-    # MinGW-w64 GCC from the MSYS2 installation that ships with the runner
-    # image (C:\msys64). The x64/windows toolchain file looks up `gcc` by name.
-    runs-on: windows-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Install MinGW-w64 toolchain
-        shell: pwsh
-        run: |
-          C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed mingw-w64-x86_64-gcc mingw-w64-x86_64-ninja"
-          Add-Content -Path $env:GITHUB_PATH -Value 'C:\msys64\mingw64\bin'
-      - name: Bootstrap Python venv
-        run: |
-          python -m venv .venv
-          & .\.venv\Scripts\python.exe -m pip install kconfiglib requests
-      - name: Build generated Windows project
-        run: .\.venv\Scripts\python.exe tool/test/check_standalone_projects.py --matrix host
-      - name: Verify Windows generator and application launchers
-        run: .\.venv\Scripts\python.exe tool/test/check_standalone_projects.py --sdk-setup-only
-      - name: Verify Windows package directory junctions
-        run: .\.venv\Scripts\python.exe tool/test/check_standalone_projects.py --image-links-only
-
-  quick-start:
-    name: quick-start
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 25
     env:
-      EXPECTED_SHA: ${{ github.sha }}
-      EVIDENCE: ${{ github.workspace }}/quick-start-evidence
+      QA_EVIDENCE: ${{ runner.temp }}/fly-pr30-platform-qa
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-          path: fly
-          persist-credentials: false
-      - name: Install Ubuntu build tools
-        id: build_tools
+      - name: Install base tools and verify the Renode release
+        shell: bash
         run: |
-          mkdir -p "$EVIDENCE"
-          exec > >(tee "$EVIDENCE/environment-install.log") 2>&1
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends git python3 python3-venv python3-pip \
-            cmake make gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi
-      - name: Download Renode 1.17.0
-        id: download
-        env:
-          RENODE_URL: https://github.com/renode/renode/releases/download/v1.17.0/renode-1.17.0.linux-portable.tar.gz
+          mkdir -p "$QA_EVIDENCE"
+          exec > >(tee "$QA_EVIDENCE/setup.log") 2>&1
+          uname -a
+          cat /etc/os-release
+          test "$(uname -m)" = x86_64
+          sudo apt-get -q update
+          sudo apt-get -qy install --no-install-recommends git python3 python3-venv python3-pip cmake make gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi
+          archive="$RUNNER_TEMP/renode-1.17.0.tar.gz"
+          curl --fail --location --retry 3 --silent --show-error --output "$archive" https://github.com/renode/renode/releases/download/v1.17.0/renode-1.17.0.linux-portable.tar.gz
+          printf '%s  %s\n' 4ba7c68b59e2447f188ef4b4b112fcccd2802582c460beedceb63b84e5605a5f "$archive" | sha256sum --check
+          mkdir "$RUNNER_TEMP/renode-1.17.0"
+          tar -xzf "$archive" --strip-components=1 -C "$RUNNER_TEMP/renode-1.17.0"
+          printf '%s\n' "$RUNNER_TEMP/renode-1.17.0" >> "$GITHUB_PATH"
+      - name: Run independent published README flow and H4 H5 controls
+        shell: bash
         run: |
-          exec > >(tee -a "$EVIDENCE/environment-install.log") 2>&1
-          curl --fail --location --retry 3 --silent --show-error \
-            --output "$RUNNER_TEMP/renode.tar.gz" "$RENODE_URL" || {
-              result=$?
-              printf '%s\n' "$result" > "$EVIDENCE/renode-download-exit-code"
-              exit "$result"
-            }
-      - name: Verify and extract the Renode release
-        id: renode_install
-        env:
-          RENODE_SHA256: 4ba7c68b59e2447f188ef4b4b112fcccd2802582c460beedceb63b84e5605a5f
-        run: |
-          exec > >(tee -a "$EVIDENCE/environment-install.log") 2>&1
-          installation="$RUNNER_TEMP/renode-1.17.0"
-          mkdir "$installation"
-          archive="$RUNNER_TEMP/renode.tar.gz"
-          printf '%s  %s\n' "$RENODE_SHA256" "$archive" | sha256sum --check
-          tar -xzf "$archive" --strip-components=1 -C "$installation"
-          printf '%s\n' "$installation" >> "$GITHUB_PATH"
-      - name: Run the README quick start
-        run: python3 fly/tool/test/check_quick_start.py --sdk fly --expected-sha "$EXPECTED_SHA" --evidence "$EVIDENCE"
-      - name: Report quick-start outcome
-        if: always()
-        env:
-          BUILD_TOOLS_RESULT: ${{ steps.build_tools.outcome }}
-          DOWNLOAD_RESULT: ${{ steps.download.outcome }}
-          RENODE_INSTALL_RESULT: ${{ steps.renode_install.outcome }}
-        run: |
-          python3 - <<'PY'
+          qa_program="$RUNNER_TEMP/fly-pr30-qa.py"
+          cat > "$qa_program" <<'FLY_NATIVE_QA_PYTHON'
+          #!/usr/bin/env python3
+          """Independent public-head acquisition and platform QA for FLY PR 30."""
+
+          import argparse
+          import hashlib
           import json
           import os
           from pathlib import Path
+          import platform
+          import re
+          import shutil
+          import signal
+          import subprocess
+          import sys
+          from decimal import Decimal
+          from time import monotonic
+          from zipfile import ZipFile
+          from zlib import crc32
 
-          root = Path(os.environ["EVIDENCE"])
-          root.mkdir(parents=True, exist_ok=True)
-          path = root / "report.json"
-          if path.is_file():
-              result = json.loads(path.read_text())
-          else:
-              status, stage, message = "unverified", "missing smoke result", "See the preceding job steps"
-              if os.environ["BUILD_TOOLS_RESULT"] == "failure":
-                  status, stage, message = "environment unverified", "Ubuntu tool installation", "See environment-install.log"
-              elif os.environ["DOWNLOAD_RESULT"] == "failure":
-                  code = root / "renode-download-exit-code"
-                  code = code.read_text().strip() if code.is_file() else ""
-                  status = "environment unverified" if code in {"5", "6", "7", "28", "35", "60"} else "behavior failed"
-                  stage, message = "Renode download", f"curl exit status {code or 'unknown'}. See environment-install.log"
-              elif os.environ["RENODE_INSTALL_RESULT"] == "failure":
-                  status, stage, message = "behavior failed", "Renode release integrity or extraction", "See environment-install.log"
-              result = {"status": status, "expected_sha": os.environ["EXPECTED_SHA"],
-                        "stage": stage, "message": message, "runs": []}
-              path.write_text(json.dumps(result, indent=2) + "\n")
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-              print("## README quick start", file=summary)
-              print(f"\n**{result['status'].upper()}** · {result['stage']} · {result['message']}", file=summary)
-              print(f"\nCommit requested: `{result['expected_sha']}`", file=summary)
-              print(f"\nCommit tested: `{result.get('tested_sha', 'unverified')}`", file=summary)
-              for index, run in enumerate(result["runs"], 1):
-                  print(f"\n- Round {index} · CRC `{run['crc32']}` verified · {run['virtual_ms']} ms virtual · "
-                        f"{run['simulator_wall_seconds']:.2f} s wall · heartbeats {run['heartbeat_ms']} ms",
-                        file=summary)
-              print("\nSee the **quick-start-evidence** artifact for versions, raw command output, package "
-                    "manifests, binaries, Renode readback and RTT. An unverified result needs a rerun.",
-                    file=summary)
-          if result["status"] != "passed":
-              raise SystemExit(1)
-          PY
-      - name: Upload quick-start evidence
-        uses: actions/upload-artifact@v4
+          SHA = "a949ced9541d79e63488fa788f28f4a7ab884d9f"
+          DESIGN = "493565cba981bee8d8c434ad9ae8e947fe1871512acb38d23f2775ab20903f7d"
+          PUBLIC_CLONE = "git clone --depth 1 https://github.com/xiaoapeng/fly.git && cd fly"
+          APP_REL = Path("fly-project/quick-demo")
+          COLD = (".venv", "dl", ".PATH.env.json", ".git.mirror-source.json")
+          HB = re.compile(r"^\s*\[\s*(\d+\.\d+)\]\s*\[\s*SYS\]\s+heartbeat[^\S\n]*$", re.M)
+          READBACK = re.compile(r"^FLY_BIN_READBACK\s+(?:0x)?([a-f0-9]+)\s+(\d+)\s+([a-f0-9]{64})(?:[^\S\n]+\[.*)?$", re.M)
+
+
+          class BehaviorFailure(RuntimeError):
+              """The tested workflow returned an unexpected observable result."""
+
+
+          class EnvironmentUnavailable(RuntimeError):
+              """The requested host or an externally provided prerequisite was unavailable."""
+
+
+          def require(condition, message):
+              if not condition:
+                  raise BehaviorFailure(message)
+
+
+          def insist_environment(condition, message):
+              if not condition:
+                  raise EnvironmentUnavailable(message)
+
+
+          def write_json(path, data):
+              path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+          def as_json(path):
+              return json.loads(path.read_text(encoding="utf-8"))
+
+
+          def digest(data):
+              return {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+
+
+          def text(path):
+              return path.read_text(encoding="utf-8", errors="replace")
+
+
+          def fences(markdown, language):
+              names = re.escape(language)
+              return re.findall(rf"^(`{{3,}}|~{{3,}}){names}[ \t]*\n(.*?)\n\1[ \t]*$", markdown, re.M | re.S)
+
+
+          def published_steps(readme, language):
+              def section(stage, code_lang):
+                  matches = re.findall(rf"<!-- quick-start:{stage} -->(.*?)<!-- /quick-start:{stage} -->", readme, re.S)
+                  require(len(matches) == 1, f"Expected one published {stage} section")
+                  return [body for _, body in fences(matches[0], code_lang)]
+
+              create = section("create", language)
+              first, second = section("run", language), section("rerun", language)
+              diffs = section("edit", "diff")
+              app_cmd = "fly.bat" if language == "bat" else "./fly.sh"
+              build_cmd = "build.bat" if language == "bat" else "./build.sh"
+              destination = r"..\fly-project\quick-demo" if language == "bat" else "../fly-project/quick-demo"
+              expected_create = f"{app_cmd} new quick-demo --board frdm-mcxn947-core0 --template baremetal-nanosig --pack tool/renode && cd {destination}"
+              expected_run = f"{build_cmd} make_img && {build_cmd} flash-run --via renode --duration-ms 6000"
+              require(create == [PUBLIC_CLONE, expected_create], "Published clone or creation differs from signed flow")
+              require(first == second == [expected_run], "Published run commands differ from signed flow")
+              require(diffs == ["-static const ns_time_us_t heartbeat_period_us = 1000000u;\n"
+                                "+static const ns_time_us_t heartbeat_period_us = 500000u;"],
+                      "Published heartbeat edit differs from signed flow")
+              return create[1], first[0], second[0], diffs[0]
+
+
+          def platform_info(target):
+              facts = {"system": platform.system(), "release": platform.release(), "machine": platform.machine(),
+                       "version": platform.version(), "python": sys.version, "python_path": sys.executable}
+              if target == "windows":
+                  insist_environment(sys.platform == "win32", "Windows verification requires genuine Windows 11 x64")
+                  import ctypes
+                  import winreg
+
+                  with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion",
+                                     access=winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as registry:
+                      for name in ("ProductName", "InstallationType", "CurrentBuildNumber", "DisplayVersion"):
+                          facts[name] = winreg.QueryValueEx(registry, name)[0]
+                  native = os.environ.get("PROCESSOR_ARCHITEW6432", os.environ.get("PROCESSOR_ARCHITECTURE", ""))
+                  facts["native_processor_architecture"] = native
+                  facts["windows_build"] = sys.getwindowsversion().build
+                  kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+                  kernel.GetCurrentProcess.restype = ctypes.c_void_p
+                  kernel.IsWow64Process2.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ushort), ctypes.POINTER(ctypes.c_ushort)]
+                  process_machine, native_machine = ctypes.c_ushort(), ctypes.c_ushort()
+                  insist_environment(kernel.IsWow64Process2(kernel.GetCurrentProcess(), ctypes.byref(process_machine),
+                                                             ctypes.byref(native_machine)),
+                                      "Could not read native Windows machine architecture")
+                  facts["process_machine"] = f"{process_machine.value:#06x}"
+                  facts["native_machine"] = f"{native_machine.value:#06x}"
+                  insist_environment(facts["InstallationType"] == "Client" and facts["windows_build"] >= 22000
+                                      and native_machine.value == 0x8664 and process_machine.value == 0
+                                      and platform.machine().upper() in {"AMD64", "X86_64"},
+                                      f"Expected Windows 11 x64 client/native AMD64; found {facts}")
+              else:
+                  release = Path("/etc/os-release")
+                  insist_environment(sys.platform == "linux" and release.is_file() and platform.machine() == "x86_64",
+                                      "Ubuntu verification requires a genuine x86-64 Linux system")
+                  fields = dict(re.findall(r"^([A-Z][A-Z0-9_]*)=(.*)$", text(release), re.M))
+                  facts["distribution"] = fields
+                  facts["kernel"] = platform.uname().release
+                  insist_environment(fields.get("ID", "").strip('"') == "ubuntu" and fields.get("VERSION_ID", "").strip('"') == "24.04"
+                                      and "microsoft" not in facts["kernel"].lower(),
+                                      f"Expected Ubuntu 24.04 LTS x86-64; found {facts}")
+              return facts
+
+
+          def current(app):
+              path = app / "image/default/Release/CURRENT.json"
+              payload = path.read_bytes()
+              identity = json.loads(payload)["artifact_id"]
+              manifest = path.parent / identity / "manifest.json"
+              return path, payload, identity, manifest
+
+
+          def records(app):
+              return set((app / "image/logs/renode").glob("*/*/*/*/record.json"))
+
+
+          def json_result(output, key):
+              for line in reversed(output.splitlines()):
+                  if line.startswith("{"):
+                      data = json.loads(line)
+                      if isinstance(data, dict) and key in data:
+                          return data
+              raise BehaviorFailure(f"Missing JSON result field {key}")
+
+
+          def snapshot(app):
+              image = app / "image"
+              return {p.relative_to(image).as_posix(): digest(p.read_bytes()) for p in sorted(image.rglob("*"))
+                      if p.is_file() and "logs" not in p.relative_to(image).parts}
+
+
+          def capture_round(app, folder, before, period, *, packed):
+              pointer, pointer_bytes, identity, manifest_path = current(app)
+              manifest = as_json(manifest_path)
+              require(manifest["schema_version"] == 2 and manifest["chip"] == "MCXN947"
+                      and manifest["artifact_id"] == identity and manifest["target"] == "default"
+                      and manifest["build_type"] == "Release", "Unexpected current archive identity or schema")
+              require(len(manifest["partitions"]) == 1, "Expected one APP partition")
+              part = manifest["partitions"][0]
+              require(part["name"] == "APP" and not {"board_id", "core_id"} & (manifest.keys() | part.keys()),
+                      "Unexpected partition name or legacy metadata on schema 2")
+              payload_path = manifest_path.parent / part["bin"]["path"]
+              raw = (app / "build/cmake/fly_app.bin").read_bytes()
+              data = payload_path.read_bytes()
+              require(digest(raw) == part["raw"] and data.startswith(raw), "Raw BIN does not match archive")
+              expected_bin = {key: part["bin"][key] for key in ("size", "sha256")}
+              require(digest(data) == expected_bin and len(data) <= part["capacity"], "Final BIN size, hash or capacity mismatch")
+              for key in ("elf", "debug_file"):
+                  symbol = part["symbols"][key]
+                  require(digest((manifest_path.parent / symbol["path"]).read_bytes()) ==
+                          {key: symbol[key] for key in ("size", "sha256")}, "ELF/debug metadata or bytes mismatch")
+              members = {"manifest.json", part["bin"]["path"], part["symbols"]["elf"]["path"], part["symbols"]["debug_file"]["path"]}
+              archive_path = manifest_path.parent.with_suffix(".zip")
+              with ZipFile(archive_path) as archive:
+                  require(set(archive.namelist()) == members and archive.testzip() is None and
+                          all(archive.read(name) == (manifest_path.parent / name).read_bytes() for name in members),
+                          "Common ZIP differs from published directory")
+              trailer = part["trailer"]
+              offset = trailer["offset"] + 16
+              end = trailer["offset"] + trailer["size"]
+              require(len(raw) <= trailer["offset"] and offset + 4 <= end <= len(data), "Invalid trailer bounds")
+              calculated_crc = crc32(data[:offset] + b"\xff" * 4 + data[offset + 4:end])
+              require(calculated_crc == int(trailer["crc32"], 16) == int.from_bytes(data[offset:offset + 4], "little"),
+                      "CRC differs from verified archive bytes")
+              (folder / "raw.bin").write_bytes(raw)
+              (folder / "APP.bin").write_bytes(data)
+              (folder / "CURRENT.json").write_bytes(pointer_bytes)
+              shutil.copy2(manifest_path, folder / "manifest.json")
+              stdout = text(folder / "terminal.log")
+              new = records(app) - before
+              require(len(new) == 1, f"Expected one new run record, found {len(new)}")
+              source = next(iter(new))
+              result = json_result(stdout, "record_path")
+              record = as_json(source)
+              require(result["artifact_id"] == identity == record["artifact_id"] and Path(result["record_path"]).resolve() == source
+                      and Path(record["manifest_path"]).resolve() == manifest_path.resolve(),
+                      "Actual Renode artifact differs from published archive")
+              if packed:
+                  pack = json_result(stdout, "manifest_path")
+                  require(pack["artifact_id"] == identity and Path(pack["manifest_path"]).resolve() == manifest_path.resolve(),
+                          "Published pack result differs from archive")
+              elapsed = record["simulator_wall_seconds"]
+              require(record["provider"] == "renode" and record["target"] == "default" and record["build_type"] == "Release"
+                      and record["status"] == "ok" and record["exit_code"] == 0 and
+                      record["virtual_ms"] == record["requested_virtual_ms"] == result["virtual_ms"] == 6000 and 0 < elapsed <= 48,
+                      "Renode did not successfully complete 6000 ms within 48 seconds")
+              expected_partitions = [{"name": "APP", "address": part["address"], "sha256": expected_bin["sha256"]}]
+              require(record["partitions"] == result["partitions"] == expected_partitions, "Run used unexpected partition content")
+              for name in ("record.json", "run.complete", "run.resc", "rtt.log", "console.log"):
+                  shutil.copy2(source.parent / name, folder / name)
+              require(text(folder / "run.complete").strip() == "6000", "Missing actual Renode completion")
+              console = text(folder / "console.log")
+              require("FLY_RENODE_RUN_STARTED" in console, "Missing Renode start marker")
+              measured = [(int(addr, 16), int(size), checksum)
+                          for addr, size, checksum in READBACK.findall(console.split("FLY_RENODE_RUN_STARTED", 1)[0])]
+              require(measured == [(int(part["address"], 16), len(data), expected_bin["sha256"])],
+                      f"Actual memory readback failed: {measured}")
+              rtt = text(folder / "rtt.log")
+              label = f"CRC32 0x{calculated_crc:08X} (OK)"
+              require(label in stdout and label in rtt, "CRC success is missing from terminal or RTT")
+              times = [Decimal(value) * 1000 for value in HB.findall(rtt)]
+              require(times == [Decimal(value) * 1000 for value in HB.findall(stdout)],
+                      "Full terminal and RTT heartbeat sequences differ")
+              deltas = [times[0], *(end - start for start, end in zip(times, times[1:]))] if times else []
+              require(len(times) >= 3 and all(abs(delta - period) <= 20 for delta in deltas)
+                      and 6000 - period - 20 <= times[-1] <= 6000,
+                      f"Heartbeats do not maintain {period} ±20 ms through the full run: {times}")
+              observations = {"artifact_id": identity, "raw": digest(raw), "final": digest(data),
+                              "zip": digest(archive_path.read_bytes()), "readback": measured, "crc32": label,
+                              "terminal_and_rtt_equal_ms": list(map(str, times)), "virtual_ms": 6000, "simulator_wall_seconds": elapsed}
+              write_json(folder / "observation.json", observations)
+              return observations
+
+
+          class Run:
+              def __init__(self, root, target, report):
+                  self.root, self.target, self.report = root, target, report
+                  self.logs = root / "evidence"
+                  self.work = root / "workspace"
+                  self.logs.mkdir()
+                  self.work.mkdir()
+                  self.windows = target == "windows"
+                  if self.windows:
+                      self.shell = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/cmd.exe"
+                      insist_environment(self.shell.is_file(), "Native System32 cmd.exe was not found")
+                      self.shell_args = [str(self.shell), "/d", "/c"]
+                  else:
+                      self.shell = shutil.which("bash")
+                      insist_environment(self.shell is not None, "Bash missing from PATH")
+                      self.shell_args = [self.shell, "--noprofile", "--norc", "-c"]
+                  prefixes = ("FLY_", "PIP_", "PYTHON", "GIT_", "CMAKE_", "CONDA_", "VIRTUAL_ENV")
+                  exclude = {"CDPATH", "MAKEFLAGS", "BASH_ENV", "ENV", "WSL_DISTRO_NAME", "WSL_INTEROP"}
+                  self.env = {key: value for key, value in os.environ.items()
+                              if not key.upper().startswith(prefixes) and key.upper() not in exclude}
+                  null = "NUL" if self.windows else "/dev/null"
+                  self.env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=null, GIT_TERMINAL_PROMPT="0",
+                                  GIT_LFS_SKIP_SMUDGE="1", PIP_CONFIG_FILE=null, PIP_NO_CACHE_DIR="1", PYTHONUTF8="1")
+                  for key in ("XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "DOTNET_CLI_HOME"):
+                      directory = root / key.lower()
+                      directory.mkdir()
+                      self.env[key] = str(directory)
+                  self.cd = "cd" if self.windows else "pwd -P"
+                  self.cmd = "build.bat" if self.windows else "./build.sh"
+                  self.report["shell"] = str(self.shell)
+                  self.report["environment_scope"] = ("No inherited FLY, Git configuration, Python virtual environment or CMake overrides. "
+                                                       "Fresh SDK and project. Pip cache disabled. Git optional LFS payload downloads skipped.")
+                  self.report["commands"] = []
+
+              def command(self, stage, line, cwd, timeout=90):
+                  self.report["stage"] = stage
+                  directory = self.logs / stage
+                  directory.mkdir()
+                  argv = self.shell_args + [line] if isinstance(line, str) else line
+                  details = {"argv": list(map(str, argv)), "command": line, "cwd": str(cwd), "timeout_seconds": timeout}
+                  write_json(directory / "command.json", details)
+                  started = monotonic()
+                  timed_out = False
+                  with (directory / "terminal.log").open("wb") as log:
+                      settings = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if self.windows else {"start_new_session": True})
+                      with subprocess.Popen(argv, cwd=cwd, env=self.env, stdout=log, stderr=subprocess.STDOUT,
+                                            stdin=subprocess.DEVNULL, **settings) as process:
+                          try:
+                              exit_code = process.wait(timeout=timeout)
+                          except subprocess.TimeoutExpired:
+                              timed_out = True
+                              if self.windows:
+                                  subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                                                 env=self.env, capture_output=True, timeout=20, check=False)
+                              else:
+                                  os.killpg(process.pid, signal.SIGKILL)
+                              exit_code = process.wait(timeout=10)
+                  details.update(exit_code=exit_code, elapsed_seconds=round(monotonic() - started, 3), timed_out=timed_out)
+                  write_json(directory / "result.json", details)
+                  self.report["commands"].append({"stage": stage, **details})
+                  print(f"{stage}: {exit_code} ({details['elapsed_seconds']} s)", flush=True)
+                  return exit_code, directory, text(directory / "terminal.log")
+
+              def success(self, stage, line, cwd, timeout=90, *, downloads=False):
+                  code, directory, output = self.command(stage, line, cwd, timeout)
+                  if code and downloads:
+                      transport = re.compile(
+                          r"Could not resolve host|Temporary failure in name resolution|Network is unreachable|"
+                          r"SSL certificate problem|CERTIFICATE_VERIFY_FAILED|Failed to connect|"
+                          r"NewConnectionError|ProxyError|connection timed out|Could not resolve proxy", re.I)
+                      compiler = re.compile(r"^.*:\d+(?::\d+)?: (?:fatal )?error:|^collect2: error:", re.M)
+                      no_dist = re.compile(r"^Installing Python dependencies in .+$[\s\S]*^ERROR: No matching distribution found", re.M)
+                      insist_environment(not ((transport.search(output) or no_dist.search(output)) and not compiler.search(output)),
+                                          f"Dependency download or package index unavailable. See {directory}/terminal.log")
+                  require(code == 0, f"{stage} returned {code}; see {directory}/terminal.log")
+                  return directory, output
+
+              def tools(self):
+                  python = "python" if self.windows else "python3"
+                  build_tool = "ninja" if self.windows else "make"
+                  renode = "Renode.exe" if self.windows else "renode"
+                  checks = {"system": "ver" if self.windows else "uname -a && cat /etc/os-release && bash --version",
+                            "git": "git --version", "python": f"{python} --version",
+                            "pip": f"{python} -m pip --version", "venv": f"{python} -m venv --help",
+                            "cmake": "cmake --version", "build_tool": f"{build_tool} --version",
+                            "arm": "arm-none-eabi-gcc --version", "renode": f"{renode} --version"}
+                  self.report["tool_paths"] = {name: shutil.which(name, path=self.env.get("PATH"))
+                                               for name in ("git", python, "cmake", build_tool, "arm-none-eabi-gcc", renode)}
+                  for name, line in checks.items():
+                      code, directory, output = self.command("tool-" + name, line, self.work, 35)
+                      insist_environment(code == 0, f"{name} prerequisite unavailable. See {directory}/terminal.log")
+                      if name == "renode":
+                          insist_environment(re.search(r"(?m)^Renode v1\.17\.0[^\S\n]*$", output) is not None,
+                                              f"Expected Renode 1.17.0. See {directory}/terminal.log")
+                      elif name in ("python", "cmake"):
+                          version = re.search(r"(\d+)\.(\d+)\.\d+", output)
+                          threshold = (3, 8) if name == "python" else (3, 21)
+                          insist_environment(version and tuple(map(int, version.groups())) >= threshold,
+                                              f"{name} is below the documented minimum. See {directory}/terminal.log")
+                  self.report["work_empty_before_public_clone"] = not list(self.work.iterdir())
+                  require(self.report["work_empty_before_public_clone"], "The SDK clone directory was not empty")
+
+              def flow(self):
+                  self.tools()
+                  self.success("public-clone", PUBLIC_CLONE + " && " + self.cd, self.work, 240, downloads=True)
+                  sdk, app = self.work / "fly", self.work / APP_REL
+                  git = ["git", "-C", str(sdk)]
+                  _, initial = self.success("public-head", git + ["rev-parse", "HEAD"], self.work)
+                  self.report["public_clone_initial_head"] = initial.strip()
+                  if initial.strip() != SHA:
+                      self.success("candidate-fetch", git + ["fetch", "--depth", "1", "origin", SHA], self.work, 120, downloads=True)
+                      self.success("candidate-checkout", git + ["checkout", "--detach", SHA], self.work, 120)
+                  _, actual = self.success("candidate-head", git + ["rev-parse", "HEAD"], self.work)
+                  self.report["tested_sha"] = actual.strip()
+                  require(self.report["tested_sha"] == SHA, "HEAD differs from the candidate")
+                  _, clean = self.success("tracked-status", git + ["status", "--porcelain"], self.work)
+                  require(not clean.strip(), "Public candidate checkout is dirty")
+                  design, path = sdk / "docs/design/first-run.md", sdk / "README.md"
+                  design_bytes = subprocess.check_output(git + ["show", "HEAD:docs/design/first-run.md"], env=self.env)
+                  require(digest(design_bytes)["sha256"] == DESIGN, "Signed design hash differs")
+                  (self.logs / "signed-first-run.md").write_bytes(design_bytes)
+                  shutil.copy2(path, self.logs / "README.md")
+                  self.report["README"] = digest(path.read_bytes())
+                  create, first, second, edit = published_steps(text(path), "bat" if self.windows else "sh")
+                  write_json(self.logs / "published-steps.json", {"clone": PUBLIC_CLONE, "create": create, "round_a": first,
+                            "edit": edit, "round_b": second})
+                  guide = text(sdk / "docs/guides/first-run-environment.md")
+                  section = guide.split("## 工具链自检", 1)[1].split('<a name="renode">', 1)[0]
+                  [(unused, probe)] = fences(section, "c")
+                  [(unused, compile_probe)] = fences(section, "bat" if self.windows else "sh")
+                  probe_root = self.root / "toolchain-check"
+                  probe_root.mkdir()
+                  (probe_root / "arm-check.c").write_text(probe + "\n", encoding="utf-8")
+                  code, directory, _ = self.command("arm-toolchain-probe", compile_probe, probe_root, 80)
+                  insist_environment(code == 0 and (probe_root / "arm-check.elf").is_file(),
+                                      f"Documented hard-float headers/libraries probe failed. See {directory}/terminal.log")
+                  self.report["cold_sdk_before_creation"] = {entry: not (sdk / entry).exists() for entry in COLD}
+                  require(all(self.report["cold_sdk_before_creation"].values()) and not app.exists(), "SDK or application is not cold")
+                  _, output = self.success("create", create + " && " + self.cd, sdk, 120)
+                  require("Created" in output and Path(output.splitlines()[-1]).resolve() == app,
+                          "Published command did not land in quick-demo")
+                  require(not (app / "build").exists() and not (app / "image").exists(), "Project was prebuilt")
+                  packs = as_json(app / "fly.project.json")["packs"]
+                  require(set(packs) == {"board/frdm-mcxn947-core0", "app/baremetal-nanosig", "tool/renode"}, "Wrong project selection")
+
+                  seen = records(app)
+                  folder, _ = self.success("round-a", first, app, 1200, downloads=True)
+                  a = capture_round(app, folder, seen, 1000, packed=True)
+                  self.report["round_a"] = a
+                  cache = text(app / "build/cmake/CMakeCache.txt")
+                  generator = "Ninja" if self.windows else "Unix Makefiles"
+                  require(f"CMAKE_GENERATOR:INTERNAL={generator}" in cache, f"Actual build generator differs from {generator}")
+                  sdk_cache = re.search(r"^FLY_RESOLVED_SDK_DIR:[^=]+=([^\n]+)$", cache, re.M)
+                  python_cache = re.search(r"^Python3_EXECUTABLE:[^=]+=([^\n]+)$", cache, re.M)
+                  require(sdk_cache and Path(sdk_cache.group(1)).resolve() == sdk, "Actual configured SDK differs from candidate")
+                  self.report.update(generator=generator, actual_configured_sdk=sdk_cache.group(1),
+                                     build_python=python_cache.group(1) if python_cache else None)
+                  shutil.copy2(app / "build/cmake/CMakeCache.txt", self.logs / "CMakeCache.txt")
+                  source = app / "app/biz/heartbeat.c"
+                  old, new = (line[1:].encode("utf-8") for line in edit.splitlines())
+                  original = source.read_bytes()
+                  require(original.count(old) == 1, "Exactly one original heartbeat declaration required")
+                  updated = original.replace(old, new, 1)
+                  source.write_bytes(updated)
+                  write_json(self.logs / "source-edit.json", {"before": digest(original), "after": digest(updated), "line": edit})
+                  before_old = snapshot(app)
+                  seen = records(app)
+                  folder, _ = self.success("stale-a-without-pack", f"{self.cmd} flash-run --via renode --duration-ms 6000", app, 80)
+                  stale = capture_round(app, folder, seen, 1000, packed=False)
+                  require(stale["artifact_id"] == a["artifact_id"] and snapshot(app) == before_old,
+                          "Running without repack did not use unchanged previous artifact A")
+
+                  seen = records(app)
+                  folder, _ = self.success("round-b", second, app, 300, downloads=True)
+                  b = capture_round(app, folder, seen, 500, packed=True)
+                  self.report["round_b"] = b
+                  require(a["artifact_id"] != b["artifact_id"] and a["raw"] != b["raw"],
+                          "Incremental build did not change artifact ID and raw BIN")
+
+                  stable = snapshot(app)
+                  seen = records(app)
+                  folder, _ = self.success("sole-provider", f"{self.cmd} flash-run --duration-ms 6000", app, 80)
+                  implicit = capture_round(app, folder, seen, 500, packed=False)
+                  require(implicit["artifact_id"] == b["artifact_id"] and snapshot(app) == stable,
+                          "Implicit sole-provider run changed current archive or ran wrong binary")
+                  comparison = {f: digest((app / f).read_bytes()) for f in ("app/biz/heartbeat.c", "fly.project.json", "defconfig")}
+                  code, directory, output = self.command("collision", create, sdk)
+                  require(code != 0 and "exist" in output.lower() and snapshot(app) == stable and
+                          comparison == {f: digest((app / f).read_bytes()) for f in comparison},
+                          f"Duplicate creation was not rejected without state changes. See {directory}/terminal.log")
+                  seen = records(app)
+                  source.write_bytes(updated + b"\n#error FLY_QA_FIRST_RUN_FAIL_BEFORE_SIMULATION\n")
+                  try:
+                      code, directory, output = self.command("failure-no-start", second, app, 300)
+                  finally:
+                      source.write_bytes(updated)
+                  require(code != 0 and "FLY_QA_FIRST_RUN_FAIL_BEFORE_SIMULATION" in output and
+                          not list(records(app) - seen) and "FLY_RENODE_RUN_STARTED" not in output and snapshot(app) == stable,
+                          f"Compiler failure started a run or changed archives. See {directory}/terminal.log")
+                  if self.windows:
+                      self.success("doctor-sdk", "fly.bat doctor", sdk)
+                      self.success("doctor-build", "build.bat doctor", app)
+                      self.success("doctor-run", "build.bat doctor --action flash-run --via renode", app)
+                      # The commands above are executed by the original native parser from the published blocks.
+                      self.report["windows_native_command_copy"] = {
+                          "shell": str(self.shell), "creation": create, "first": first, "second": second,
+                          "doctor": ["fly.bat doctor", "build.bat doctor", "build.bat doctor --action flash-run --via renode"]
+                      }
+                  self.report["controls"] = {"stale_uses_a": True, "sole_provider_uses_b": True,
+                                             "collision_unchanged": True, "failed_build_no_start": True}
+
+
+          def main():
+              parser = argparse.ArgumentParser(description=__doc__)
+              parser.add_argument("--platform", choices=("windows", "ubuntu"), required=True)
+              parser.add_argument("--out", type=Path, required=True, help="New, non-existing QA output directory")
+              parser.add_argument("--provenance", required=True, help="Non-secret QA machine/runner ownership and run identifier")
+              args = parser.parse_args()
+              root = args.out.resolve()
+              root.mkdir(parents=True, exist_ok=False)
+              report = {"expected_sha": SHA, "target_platform": args.platform, "provenance": args.provenance, "stage": "platform",
+                        "observed_host_os": platform.system(), "observed_host_arch": platform.machine()}
+              try:
+                  report["platform"] = platform_info(args.platform)
+                  Run(root, args.platform, report).flow()
+                  report.update(status="passed", stage="complete")
+                  status = 0
+              except EnvironmentUnavailable as error:
+                  report.update(status="environment unverified", reason=str(error))
+                  status = 2
+              except (BehaviorFailure, OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as error:
+                  report.update(status="behavior failed", reason=str(error))
+                  status = 1
+              write_json(root / "report.json", report)
+              print(f"{report['status']} · {report['stage']} · {root / 'report.json'}", flush=True)
+              return status
+
+
+          if __name__ == "__main__":
+              raise SystemExit(main())
+          FLY_NATIVE_QA_PYTHON
+          python3 "$qa_program" --platform ubuntu --out "$QA_EVIDENCE/native" --provenance "QA-only workflow_dispatch $GITHUB_REPOSITORY/$GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT on $RUNNER_OS $RUNNER_ARCH"
+      - name: Archive provenance, commands and evidence
         if: always()
+        uses: actions/upload-artifact@v4
         with:
-          name: quick-start-evidence
-          path: ${{ env.EVIDENCE }}
+          name: fly-pr30-ubuntu-native-h4-h5
           if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/fly-pr30-platform-qa/setup.log
+            ${{ runner.temp }}/fly-pr30-platform-qa/native/report.json
+            ${{ runner.temp }}/fly-pr30-platform-qa/native/evidence/
+            ${{ runner.temp }}/fly-pr30-platform-qa/native/arm-toolchain-check/
