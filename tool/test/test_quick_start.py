@@ -43,6 +43,8 @@ class QuickStartTest(unittest.TestCase):
                 "<!-- quick-start:rerun -->\nLinux / macOS\n\n```sh\n./build.sh make_img && ",
                 "<!-- quick-start:rerun -->\nLinux / macOS\n\n```sh\n", 1),
             "wrong edit path": readme.replace("`app/biz/heartbeat.c`", "`app/main.c`", 1),
+            "extra Bash fence": readme.replace("<!-- /quick-start:create -->",
+                                               "```bash\n./fly.sh typo\n```\n<!-- /quick-start:create -->", 1),
         }
         for scenario, changed in changes.items():
             with self.subTest(scenario=scenario), self.assertRaises(SmokeFailure):
