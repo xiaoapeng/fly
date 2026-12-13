@@ -39,7 +39,8 @@ GIT_NETWORK_ERROR = re.compile(
 )
 PIP_INSTALL = re.compile(r"^Installing Python dependencies in .+$", re.MULTILINE)
 PIP_NETWORK_ERROR = re.compile(
-    rf"^(?:WARNING: Retrying \(Retry\(total=\d+,|Could not fetch URL )[^\n]*(?P<reason>{TRANSPORT_ERROR})",
+    rf"^(?:WARNING: Retrying \(Retry\(total=\d+,|Could not fetch URL )[^\n]*"
+    rf"(?P<reason>{TRANSPORT_ERROR}|problem confirming the ssl certificate)",
     re.IGNORECASE | re.MULTILINE,
 )
 PIP_TERMINAL_FAILURE = re.compile(r"^ERROR: (?:Could not install packages|No matching distribution found)\b",
@@ -69,9 +70,13 @@ def write_json(path, data):
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
-def fences(markdown):
+def fences(markdown, *, top_level_only=False):
     lines = iter(markdown.splitlines())
     for line in lines:
+        # The marked quick-start steps use prose and top-level fences only.
+        if top_level_only and line.strip():
+            require(not re.match(r"(?: {0,3}(?:>|\t)| {4})", line),
+                    "README quick start has quoted or indented blocks outside its command fences")
         opening = re.fullmatch(r"( {0,3})(`{3,}|~{3,})(.*)", line)
         if not opening:
             continue
@@ -95,14 +100,15 @@ def published_steps(readme):
         require(len(sections) == 1, f"README must have one {stage} block")
         return sections[0]
 
-    def block(stage, language):
-        return [body for _, tag, body in fences(section(stage)) if tag == language]
-
-    # Validate all fenced code in the marked steps before running any commands.
+    blocks = {}
     for stage, expected in (("create", ["sh", "sh", "bat", "bat"]), ("run", ["sh", "bat"]),
                             ("edit", ["diff"]), ("rerun", ["sh", "bat"])):
-        require([tag for _, tag, _ in fences(section(stage))] == expected,
+        blocks[stage] = list(fences(section(stage), top_level_only=True))
+        require([tag for _, tag, _ in blocks[stage]] == expected,
                 f"README {stage} has unexpected command blocks")
+
+    def block(stage, language):
+        return [body for _, tag, body in blocks[stage] if tag == language]
 
     sh_create = block("create", "sh")
     require(sh_create == [SDK_DOWNLOAD, BASH_CREATE], "README Bash creation differs from H2")

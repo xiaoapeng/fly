@@ -180,6 +180,7 @@ class ProjectReadmeTests(unittest.TestCase):
         self.assertNotIn("build.bat flash-run --via fixture --artifact images/current!", readme)
         self.assertIn(f'build.bat flash-run --via fixture --artifact "{paths[2]}"', readme)
         self.assertEqual(readme.count("Use `build.bat flash-run --list` to check this action."), 2)
+        self.assertEqual(readme.count("Run with the fixture adapter."), 1)
 
     def test_sdk_lock_instructions_include_local_install_and_recovery(self):
         readme = self.generate()

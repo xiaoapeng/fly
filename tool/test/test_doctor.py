@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 from time import monotonic, sleep
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -154,6 +155,39 @@ fi
         output = self.launch()
         self.assertIn('[OK] Target toolchain', output)
 
+    def test_unknown_cached_compiler_flags_make_readiness_unverified(self):
+        self.toolchain()
+        self.generate()
+        cache = self.project / 'build/cmake/CMakeCache.txt'
+        cache.parent.mkdir(parents=True)
+        for entry in ('CMAKE_C_FLAGS:STRING=-nostdinc', 'CMAKE_C_COMPILER_ARG1:STRING=--custom',
+                      'CMAKE_SYSROOT:PATH=/custom-sysroot'):
+            with self.subTest(entry=entry):
+                cache.write_text(entry + '\n', encoding='utf-8')
+                before = self.snapshot()
+                output = self.launch(expected=1)
+                self.assertIn('[UNVERIFIED] Target toolchain', output)
+                self.assertIn(entry.split(':', 1)[0], output)
+                self.assertEqual(before, self.snapshot())
+
+    def test_unaudited_architecture_cmake_is_never_invoked(self):
+        sdk = self.root / 'sdk with unaudited architecture'
+        directory = sdk / 'arch/extension'
+        directory.mkdir(parents=True)
+        marker = self.root / 'ran extension CMake'
+        (directory / 'gcc-config.cmake').write_text(f'file(WRITE "{marker.as_posix()}" "ran")\n', encoding='utf-8')
+        approved = sdk / 'tool/python/doctor-audited-architectures.json'
+        approved.parent.mkdir(parents=True)
+        approved.write_text(json.dumps({'extension': {'path': 'another-path', 'toolchain': 'gcc-arm-none-eabi'}}),
+                            encoding='utf-8')
+        architecture = SimpleNamespace(id='extension', relative_path='extension', toolchain='gcc-arm-none-eabi',
+                                       directory=directory)
+        probes = Mock()
+        with self.assertRaisesRegex(doctor.ProbeTimeout, 'no audited offline CMake toolchain probe'):
+            doctor.toolchain_config(probes, sdk, architecture)
+        probes.run.assert_not_called()
+        self.assertFalse(marker.exists())
+
     def test_sdk_optional_discovery_reads_candidate_files_without_running_code(self):
         pack_dir = self.root / 'templates/tools/example'
         pack_dir.mkdir(parents=True)
@@ -187,6 +221,8 @@ fi
         self.assertIn('jlink flash-run prerequisites met', self.launch('--action', 'flash-run'))
         helper = self.project / 'tool/packs/tool/jlink/jlink_support.py'
         script = helper.read_text(encoding='utf-8')
+        helper.write_bytes(script.replace('\n', '\r\n').encode('utf-8'))
+        self.assertIn('jlink flash-run prerequisites met', self.launch('--action', 'flash-run'))
         marker = self.root / 'ran provider helper'
         helper.write_text(script + f'\nPath({str(marker)!r}).touch()\n', encoding='utf-8')
         before = self.snapshot()
@@ -262,6 +298,19 @@ fi
         self.assertEqual(before, self.snapshot())
         self.assertFalse(marker.exists())
 
+    def test_malformed_audit_registry_cannot_run_provider(self):
+        self.generate('tool/renode')
+        sdk = self.root / 'sdk with invalid audit data'
+        registry = sdk / 'tool/python/doctor-audited-packs.json'
+        registry.parent.mkdir(parents=True)
+        dispatcher = Dispatcher(self.project, sdk, build_type='Release')
+        action = dispatcher.select('flash-run')
+        for invalid in ('null', '"tool/renode"', '["app/custom"]'):
+            with self.subTest(invalid=invalid):
+                registry.write_text(invalid, encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, 'Invalid audit registry'):
+                    doctor.check_offline(dispatcher, action, target='default')
+
     def test_offline_runtime_actions_distinguish_missing_renode_and_history(self):
         self.generate('tool/renode')
         dispatcher = Dispatcher(self.project, SDK, build_type='Release',
@@ -335,39 +384,48 @@ fi
                             process.kill()
 
     def test_interrupt_during_python_version_reaps_the_wrapper_child(self):
-        marker = self.root / 'child PID'
-        wrapper = self.stub('slow python startup', '/bin/sleep 120 &\n'
-                            f'printf "%s\\n" "$!" > {shlex.quote(str(marker))}\nwait\n')
-        self.environment['FLY_PYTHON'] = str(wrapper)
+        marker = self.root / 'wrapper PID'
+        wrapper = self.stub('slow python startup', f'printf "%s\\n" "$$" > {shlex.quote(str(marker))}\n/bin/sleep 120\n')
+        # Reproduce a cold SDK startup with no Python or process-listing
+        # utilities in the caller's PATH.
+        for name in ('sh', 'dirname'):
+            (self.bin / name).symlink_to(shutil.which(name))
+        self.environment.update(FLY_PYTHON=str(wrapper), PATH=str(self.bin))
+
+        def group_members(group):
+            table = subprocess.check_output(['ps', '-axo', 'pid=,ppid=,pgid=,state=,command='], text=True)
+            return [row for line in table.splitlines() if len(row := line.split(None, 4)) == 5
+                    and int(row[2]) == group and not row[3].startswith('Z')]
+
         with subprocess.Popen([SDK / 'fly.sh', 'doctor'], cwd=self.root, env=self.environment,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               text=True, start_new_session=True) as process:
-            child = None
             try:
                 deadline = monotonic() + 1
-                while not marker.is_file() and monotonic() < deadline:
-                    sleep(0.01)
-                self.assertTrue(marker.is_file())
-                child = int(marker.read_text(encoding='ascii'))
+                children = []
+                while monotonic() < deadline:
+                    if marker.is_file():
+                        wrapper_pid = marker.read_text(encoding='ascii').strip()
+                        children = [row for row in group_members(process.pid)
+                                    if row[1] == wrapper_pid and row[4] == '/bin/sleep 120']
+                        if children:
+                            break
+                    sleep(0.02)
+                self.assertTrue(children, 'expected a live foreground sleep before SIGINT')
                 start = monotonic()
                 os.killpg(process.pid, signal.SIGINT)
                 output, _ = process.communicate(timeout=3)
                 self.assertEqual(process.returncode, 130, output)
+                self.assertLess(monotonic() - start, 3)
                 self.assertNotIn('prerequisites met', output)
-                while monotonic() - start < 2.5:
-                    result = subprocess.run(['ps', '-o', 'stat=', '-p', str(child)], capture_output=True, text=True)
-                    if result.returncode or result.stdout.strip().startswith('Z'):
-                        return
-                    sleep(0.02)
-                self.fail(f'Bootstrap child {child} survived cancellation')
+                sleep(max(0, 3.15 - (monotonic() - start)))
+                self.assertEqual(group_members(process.pid), [])
+                self.assertEqual(list(self.scratch.iterdir()), [])
             finally:
-                if process.poll() is None:
-                    process.kill()
-                if child:
-                    try:
-                        os.kill(child, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
 
 
 class PythonDoctorTests(unittest.TestCase):

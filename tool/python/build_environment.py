@@ -67,7 +67,7 @@ def _install_dependencies(python, output, guided):
         raise subprocess.CalledProcessError(status, command)
 
 
-def prepare_python(sdk_dir, *, output=None, guided=False):
+def prepare_python(sdk_dir, *, output=None, guided=False, project_name=None):
     """Return the shared interpreter if the caller needs to switch to it."""
     venv = sdk_dir / ".venv"
     python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
@@ -89,6 +89,9 @@ def prepare_python(sdk_dir, *, output=None, guided=False):
             # Another application may have finished provisioning the environment while we waited.
             if _check_python(python, dependencies=True):
                 return selected
+            if guided and project_name:
+                print(f"Environment · {project_name} · preparing Python dependencies",
+                      file=sys.stderr, flush=True)
             if not python.is_file():
                 print(f"Creating Python virtual environment at {venv}", file=output, flush=True)
                 subprocess.run([sys.executable, "-I", "-m", "venv", str(venv)], stdout=output, check=True)
@@ -102,6 +105,8 @@ def prepare_python(sdk_dir, *, output=None, guided=False):
             _install_dependencies(python, output, guided)
             if not _check_python(python, dependencies=True):
                 raise ValueError(f"Could not load FLY Python dependencies from {venv}.")
+            if guided and project_name:
+                print(f"Environment · {project_name} · Python dependencies ready", file=sys.stderr, flush=True)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         if selected is None or not _check_python(Path(sys.executable), dependencies=True, isolated=False):
             raise

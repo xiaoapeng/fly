@@ -9,7 +9,7 @@ from pathlib import Path
 from time import monotonic
 
 from action_protocol import ActionError, HASH_PATTERN, ID_PATTERN, KEY_PATTERN, read_json, string
-from build_reporting import artifact_summary, header, run_hints, run_summary
+from build_reporting import artifact_summary, run_hints, run_summary
 from user_guidance import BuildOutput, app_path, emit, enabled
 from project_actions import (Dispatcher, binding_key, build_tree_lock, choose_profile, file_lock, parse_endpoint,
                              project_fingerprint, verify_build_symbols)
@@ -159,8 +159,6 @@ def execute(paths, args, *, cache, configure, build_target, started=None):
     output = None
     disposition = 'Existing package verified'
     if command == 'make_img' and artifact_path is None:
-        if pack_guided:
-            header(dispatcher.composition, paths.project, build_type)
         if action:
             try:
                 dispatcher.require_tools(action, target, 'artifact')
