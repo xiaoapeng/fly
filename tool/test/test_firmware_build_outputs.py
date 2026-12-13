@@ -1,5 +1,6 @@
-"""Common CMake packaging must recover deleted derived firmware files."""
+"""Common CMake packaging must resolve target outputs and recover deleted images."""
 
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -30,6 +31,8 @@ class FirmwareBuildOutputsTests(unittest.TestCase):
                 project = Path(directory)
                 build = project / "build"
                 (project / "main.c").write_text("int main(void) { return 7; }\n", encoding="utf-8")
+                external_binary = b"external boot firmware"
+                (project / "external boot.bin").write_bytes(external_binary)
                 (project / "link.ld").write_text(
                     "ENTRY(main)\nSECTIONS { .text 0x1000 : { *(.text*) *(.rodata*) } }\n",
                     encoding="utf-8",
@@ -38,6 +41,7 @@ class FirmwareBuildOutputsTests(unittest.TestCase):
                 packaging.mkdir()
                 (packaging / "CMakeLists.txt").write_text("""
 add_fixture_firmware(nested)
+set_target_properties(nested PROPERTIES OUTPUT_NAME nested-firmware SUFFIX .elf)
 fly_add_target_bin(nested)
 fly_add_firmware_image(raw IMAGE_NAME fixture BOARD_ID board/fixture CHIP chip CORE_ID core0
     FIRMWARE_LIST "APP:1.0.0:0x1000:0x1000:../firmware.bin")
@@ -59,6 +63,9 @@ add_fixture_firmware(late)
 fly_add_firmware_image(default IMAGE_NAME fixture BOARD_ID board/fixture CHIP chip CORE_ID core0
     FIRMWARE_LIST "APP:1.0.0:0x1000:0x1000:firmware.bin"
     SYMBOLS APP firmware)
+fly_add_firmware_image(mixed IMAGE_NAME fixture BOARD_ID board/fixture CHIP chip CORE_ID core0
+    FIRMWARE_TARGETS "APP:1.0.0:0x1000:0x1000:nested"
+    FIRMWARE_LIST "BOOT:2.0.0:0x2000:0x1000:${{CMAKE_SOURCE_DIR}}/external boot.bin")
 add_subdirectory(packaging EXCLUDE_FROM_ALL)
 fly_add_target_bin(firmware)
 fly_add_target_bin(optional)
@@ -78,8 +85,32 @@ fly_add_firmware_image(optional IMAGE_NAME fixture BOARD_ID board/fixture CHIP c
                 )
                 self.run_cmake("--build", build, "-j", "2")
                 for name in ("optional", "optional.debug", "optional.bin", "optional.hex",
-                             "late", "late.bin", "packaging/nested", "packaging/nested.bin"):
+                             "late", "late.bin", "packaging/nested-firmware.elf", "packaging/nested.bin"):
                     self.assertFalse((build / name).exists(), f"Default build generated {name}")
+                self.run_cmake("--build", build, "--target", "mixed_make_img", "-j", "2")
+                image = project / "image" / "mixed" / "Debug"
+                artifact_id = json.loads((image / "CURRENT.json").read_text(encoding="utf-8"))["artifact_id"]
+                package = image / artifact_id
+                partitions = json.loads((package / "manifest.json").read_text(encoding="utf-8"))["partitions"]
+                app, boot = partitions
+                self.assertEqual((app["name"], app["origin"]), ("APP", "built"))
+                self.assertEqual((boot["name"], boot["origin"], boot["symbols"]), ("BOOT", "external", None))
+                self.assertEqual((package / boot["bin"]["path"]).read_bytes()[:boot["raw"]["size"]], external_binary)
+
+                nested_elf = build / "packaging" / "nested-firmware.elf"
+                nested_debug = build / "packaging" / "nested.debug"
+                nested_bin = build / "packaging" / "nested.bin"
+                for record, source in ((app["symbols"]["elf"], nested_elf),
+                                       (app["symbols"]["debug_file"], nested_debug)):
+                    self.assertEqual((package / record["path"]).read_bytes(), source.read_bytes())
+                nested_contents = nested_bin.read_bytes()
+                self.assertEqual((package / app["bin"]["path"]).read_bytes()[:app["raw"]["size"]], nested_contents)
+                nested_mtimes = {path: path.stat().st_mtime_ns for path in (nested_elf, nested_debug)}
+                nested_bin.unlink()
+                self.run_cmake("--build", build, "--target", "mixed_make_img", "-j", "2")
+                self.assertEqual(nested_bin.read_bytes(), nested_contents)
+                self.assertEqual({path: path.stat().st_mtime_ns for path in nested_mtimes}, nested_mtimes)
+
                 self.run_cmake("--build", build, "--target", "optional_make_img", "-j", "2")
                 optional_elf = build / "optional"
                 optional_bin = build / "optional.bin"

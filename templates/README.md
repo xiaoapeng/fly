@@ -40,7 +40,9 @@ J-Link 工具包的 `assets/` 存放 SDK 随附的 Git LFS 二进制。生成应
 
 板级接口和头文件位于 `board/`、`board/include/`。根 CMake 创建固件目标，按板卡、依赖、APP 和工具包的顺序装配。APP 配置可用 `board_bindings` 将 `@TOKEN@` 绑定到板卡数据，请声明所需类型。日志通过 `fly_log_write` 输出。依赖 `support/rtt` 的工具包会启用 RTT 日志，用户可以在应用 Kconfig 中关掉日志实现。
 
-`fly_add_firmware_image()` 是应用根 `CMakeLists.txt` 声明通用固件包的入口。每条 `FIRMWARE_LIST` 使用 `NAME:VERSION:ADDRESS:CAPACITY:BIN`。加入 Bootloader 时追加 BOOT 条目，需要编译的目标放入 `DEPENDS`，再用 `SYMBOLS BOOT <目标>` 打包同次构建的 ELF 与调试文件。公共包位于 `image/<target>/<build-type>/<artifact-id>/`，内含 CRC 尾部的最终 BIN 和 `manifest.json`。各工具包在自己的清单中声明 `export`，并复用其中的文件。
+`fly_add_firmware_image()` 是应用根 `CMakeLists.txt` 声明通用固件包的入口。本工程构建的分区使用 `FIRMWARE_TARGETS`，每项写为 `NAME:VERSION:ADDRESS:CAPACITY:CMAKE_TARGET`。在定义可执行目标的 CMake 目录调用 `fly_add_target_bin(<目标>)` 后，打包声明会自动建立构建依赖，收集对应的 BIN、ELF 和 `.debug`。外部 BIN 使用 `FIRMWARE_LIST`，每项写为 `NAME:VERSION:ADDRESS:CAPACITY:BIN`，可用 `EXTERNAL_SYMBOLS` 添加配套符号。已有 `SYMBOLS` 与 `DEPENDS` 写法仍可使用。 [Bootloader 分区示例](../docs/guides/application-workflow.md#配置固件分区)
+
+公共包位于 `image/<target>/<build-type>/<artifact-id>/`，内含 CRC 尾部的最终 BIN 和 `manifest.json`。各工具包在自己的清单中声明 `export`，并复用其中的文件。
 
 烧写与仿真共用 `flash-run` 动作。用 `./build.sh flash-run --list` 查看提供者，指定 `--via jlink` 或 `--via renode` 后加载并启动固件。两边都可传入同一 `--artifact`，按清单校验最终固件。
 

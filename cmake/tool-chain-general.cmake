@@ -9,13 +9,14 @@ function(_fly_mirror_firmware_exclusion executable)
 endfunction()
 
 function(fly_add_target_bin ELF_FILE)
+    set(debug_file "${CMAKE_CURRENT_BINARY_DIR}/${ELF_FILE}.debug")
     add_custom_command(
         TARGET ${ELF_FILE}
         POST_BUILD
         BYPRODUCTS
             "${CMAKE_CURRENT_BINARY_DIR}/${ELF_FILE}.list"
             "${CMAKE_CURRENT_BINARY_DIR}/${ELF_FILE}.S"
-            "${CMAKE_CURRENT_BINARY_DIR}/${ELF_FILE}.debug"
+            "${debug_file}"
         COMMAND ${CMAKE_SIZE} --format=berkeley $<TARGET_FILE:${ELF_FILE}>
         COMMAND ${CMAKE_OBJDUMP} --all-headers --demangle --disassemble $<TARGET_FILE:${ELF_FILE}> > ${ELF_FILE}.list
         COMMAND ${CMAKE_OBJDUMP} -d -S -s $<TARGET_FILE:${ELF_FILE}> > ${ELF_FILE}.S
@@ -43,6 +44,8 @@ function(fly_add_target_bin ELF_FILE)
     set(images_target "${ELF_FILE}_images")
     add_custom_target("${images_target}" ALL DEPENDS "${binary}" "${hex}")
     set_property(TARGET "${ELF_FILE}" PROPERTY FLY_FIRMWARE_IMAGES_TARGET "${images_target}")
+    set_property(TARGET "${ELF_FILE}" PROPERTY FLY_FIRMWARE_BIN_FILE "${binary}")
+    set_property(TARGET "${ELF_FILE}" PROPERTY FLY_FIRMWARE_DEBUG_FILE "${debug_file}")
     cmake_language(EVAL CODE "
         cmake_language(DEFER DIRECTORY \"\${CMAKE_SOURCE_DIR}\"
             CALL _fly_mirror_firmware_exclusion [[${ELF_FILE}]])
