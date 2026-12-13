@@ -742,7 +742,8 @@ def check_frdm_project(sdk, workspace, template, build_type):
 def check_generated_config(sdk, workspace, board, template):
     name = f"{board['id']}-{template}"
     project = workspace / name
-    generate(sdk, project, project_name_from_path(project), board["id"], template)
+    firmware = board["target_kind"] == "mcu"
+    generate(sdk, project, project_name_from_path(project, firmware=firmware), board["id"], template)
     selected = json.loads((project / "fly.project.json").read_text(encoding="utf-8"))
     if selected["packs"] != [f"board/{board['id']}", f"app/{template}"]:
         raise RuntimeError(f"{name} got tool packs without selecting them")
@@ -1122,7 +1123,8 @@ target_sources("${FLY_PACK_TARGET}" PRIVATE
 def check_board_build(sdk, workspace, board, template, build_type, *, startup_only_licensed=False):
     name = f"{board['id']}-{template}"
     project = workspace / name
-    generate(sdk, project, project_name_from_path(project), board["id"], template)
+    firmware = board["target_kind"] == "mcu"
+    generate(sdk, project, project_name_from_path(project, firmware=firmware), board["id"], template)
     host = board["target_kind"] == "host"
     if host:
         for directory, launcher in ((sdk, "fly"), (project, "build")):
@@ -1187,7 +1189,7 @@ def check_nanosig_rollback(sdk, project, build_type, options, original_artifact_
 def check_renode_project(sdk, workspace, board, template, build_type, renode, *, startup_only_licensed=False):
     # Exercise the factory trailer's entire 32-byte name field on one boot case.
     name = (f"{board}-name-boundary" if board == FRDM_BOARD and template == "baremetal"
-            else project_name_from_path(Path(board)))
+            else project_name_from_path(Path(board), firmware=True))
     project = workspace / f"{board}-{template}"
     generate(sdk, project, name, board, template, "--pack", "tool/renode")
     if startup_only_licensed:
