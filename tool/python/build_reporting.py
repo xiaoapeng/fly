@@ -54,7 +54,7 @@ def built(paths, composition, output, cache, started):
 def package_choices(requested, available, explicit_build_type):
     emit(f'\nFirmware package {requested!r} is not registered in this CMake configuration.')
     if not available:
-        emit('No firmware packages are registered.')
+        emit('No confirmed firmware packages are registered.')
         return
     options = ('--build-type', explicit_build_type) if explicit_build_type else ()
     emit('Available firmware packages')
