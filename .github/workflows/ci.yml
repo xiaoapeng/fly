@@ -11,12 +11,12 @@ jobs:
   ubuntu-native-qa:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    env:
-      QA_EVIDENCE: ${{ runner.temp }}/fly-pr30-platform-qa
     steps:
       - name: Install base tools and verify the Renode release
         shell: bash
         run: |
+          QA_EVIDENCE="$RUNNER_TEMP/fly-pr30-platform-qa"
+          printf 'QA_EVIDENCE=%s\n' "$QA_EVIDENCE" >> "$GITHUB_ENV"
           mkdir -p "$QA_EVIDENCE"
           exec > >(tee "$QA_EVIDENCE/setup.log") 2>&1
           uname -a
