@@ -13,6 +13,8 @@
 
 命令行生成时，使用可重复的 `--pack ID` 加入工具包，或用 `--no-tools` 明确只选板卡和 APP。用 `--default ACTION=PROVIDER` 为动作选择默认提供者，每个动作可设置一次。
 
+嵌入式工程名会写入固件名字段，最多 32 字节。需要更长的目录名时，可用 `--output PATH` 单独设置。宿主工程保留完整的合法名称。
+
 ```sh
 ./fly.sh packs --board frdm-mcxn947-core0 --template baremetal-nanosig
 ./fly.sh new sensor-lab --board frdm-mcxn947-core0 --template baremetal-nanosig \
