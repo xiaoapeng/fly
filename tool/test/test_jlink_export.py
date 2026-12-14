@@ -5,6 +5,7 @@ from contextlib import redirect_stdout
 from hashlib import sha256
 import importlib.util
 import io
+import json
 import os
 from pathlib import Path
 import shutil
@@ -20,7 +21,7 @@ SDK = Path(__file__).resolve().parents[2]
 JLINK = SDK / "templates/tools/jlink"
 sys.path.insert(0, str(SDK / "tool/python"))
 
-from firmware_payload import create_payload, load_artifact
+from firmware_payload import ArtifactError, create_payload, load_artifact
 from provider_runtime import ProviderError
 
 
@@ -273,6 +274,32 @@ class JLinkExportTests(unittest.TestCase):
         with ZipFile(retried) as zipped:
             self.assertNotIn("unrelated.txt", zipped.namelist())
             self.assertIn(b"-Speed 8000", zipped.read("burn.sh"))
+
+    def test_manifest_changed_after_validation_is_not_exported(self):
+        first = self.assert_archive(self.export())
+        previous = first.read_bytes()
+        verified = self.manifest_path.read_bytes()
+        content = json.loads(verified)
+        dirty = content["source"]["dirty"]
+        content["source"]["dirty"] = int(dirty)
+        boolean = f'"dirty":{str(dirty).lower()}'.encode()
+
+        for rewritten, expected_code in (
+                (json.dumps(content).encode(), "ARTIFACT_MISMATCH"),
+                (verified.replace(boolean, b'"dirty":0,' + boolean), "ARTIFACT_INVALID")):
+            with self.subTest(code=expected_code):
+                self.assertNotEqual(rewritten, verified)
+                self.manifest_path.write_bytes(rewritten)
+                with self.assertRaises(ArtifactError) as failed:
+                    self.export()
+                self.assertEqual(failed.exception.code, expected_code)
+                self.assertEqual(list(first.parent.glob("*.zip")), [first])
+                self.assertEqual(first.read_bytes(), previous)
+                self.assertFalse(list(first.parent.glob(".export-*")))
+
+        self.manifest_path.write_bytes(verified)
+        self.assertEqual(self.assert_archive(self.export()), first)
+        self.assertEqual(first.read_bytes(), previous)
 
     def test_firmware_changed_after_validation_is_not_exported(self):
         first = self.assert_archive(self.export())
