@@ -30,7 +30,7 @@ Windows 运行 `build.bat setup` 和 `build.bat build Debug`。`setup` 将锁定
 ## 升级 SDK
 
 1. 用当前 SDK 将需要保留的构建配置存入 `defconfig`，保存应用改动。
-2. 合并新版 SDK 所需的板级和工程骨架变更。 [同步 CMake 工程骨架](#同步-cmake-工程骨架) · [更新固件包声明](#更新固件包声明) · [迁移早期板卡工程](#迁移早期板卡工程)
+2. 合并新版 SDK 所需的板级和工程骨架变更。 [同步 CMake 工程骨架](#同步-cmake-工程骨架) · [更新固件包声明](#更新固件包声明) · [同步 J-Link 离线导出](#同步-j-link-离线导出) · [迁移早期板卡工程](#迁移早期板卡工程)
 3. 更新 `fly.lock` 中的锁定提交。若 `fly/` 由 `setup` 管理，重新运行 `./build.sh setup` 或 `build.bat setup`。如果锁文件中的 Git 地址变了，先移开原有的 `fly/`。使用本地 SDK 的应用则切换到锁定的提交。
 4. 重新构建应用，并在需要发布固件时重新打包。 [构建](application-workflow.md#配置并构建) · [打包](application-workflow.md#打包固件)
 
@@ -45,6 +45,10 @@ Windows 运行 `build.bat setup` 和 `build.bat build Debug`。`setup` 将锁定
 ### 更新固件包声明
 
 升级到生成新版通用归档的 SDK 后，从应用中每个 `fly_add_firmware_image()` 声明移除 `BOARD_ID`、`CORE_ID` 和 `BOARD_MANIFEST`，保留 `CHIP`。选择兼容的 SDK 后，可用 `./build.sh make_img --artifact /path/to/manifest.json` 原样校验已发布的旧包。Windows 使用 `build.bat` 和相同参数。 [打包声明与示例](application-workflow.md#配置固件分区)
+
+### 同步 J-Link 离线导出
+
+应用仓保存了生成时的 J-Link 提供者脚本。要让已有应用采用新版离线 ZIP 命名，可用新版 SDK 临时生成同板卡、同 APP 和同工具组合的工程，将其中的 `tool/packs/tool/jlink/flash_actions.py` 同步到原应用，合并应用自己的改动。已发布的哈希命名 ZIP 仍可使用。 [ZIP 文件名](application-workflow.md#zip-文件名)
 
 ### 迁移早期板卡工程
 

@@ -1,6 +1,7 @@
 """Interactive output uses actual build and provider results."""
 
 import io
+import json
 import os
 from pathlib import Path
 import shlex
@@ -14,7 +15,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'python'))
 
 from action_protocol import ActionError
-from build_actions import _package_result
+from build_actions import _package_result, execute
 from build_reporting import _check_ready, artifact_summary, run_hints, run_summary
 from user_guidance import BuildOutput, app_path, build_command, command_line, enabled
 
@@ -70,7 +71,85 @@ class GuidanceTests(unittest.TestCase):
             current.touch()
             receipt.write_text('{"artifact_id":"' + identity + '","reused":false}', encoding='utf-8')
             self.assertEqual(_package_result(paths, receipt, 'default', 'Release', cache),
-                             (current, 'Package published'))
+                             (current, 'Package published', None))
+            zip_path = current.parent.parent / 'demo_firmware_Release_default_APP-v1.2.3_aaaaaaaaaaaa.ZIP'
+            zip_path.touch()
+            confirmed = {'artifact_id': identity, 'reused': True, 'archive_path': str(zip_path)}
+            receipt.write_text(json.dumps(confirmed), encoding='utf-8')
+            self.assertEqual(_package_result(paths, receipt, 'default', 'Release', cache),
+                             (current, 'Package reused', zip_path))
+            outside = project / 'outside.zip'
+            outside.touch()
+            for rejected in (outside, Path(zip_path.name), zip_path.with_name('missing.zip')):
+                with self.subTest(path=rejected):
+                    receipt.write_text(json.dumps({**confirmed, 'archive_path': str(rejected)}), encoding='utf-8')
+                    with self.assertRaisesRegex(ActionError, 'ZIP produced by this build is unavailable'):
+                        _package_result(paths, receipt, 'default', 'Release', cache)
+
+    def test_make_img_prints_absolute_paths_only_for_archives_produced_by_the_command(self):
+        with tempfile.TemporaryDirectory(prefix='fly project ') as temp:
+            project = Path(temp).resolve()
+            paths = SimpleNamespace(project=project, sdk=project / 'fly', images=project / 'image',
+                                    cmake=project / 'build/cmake')
+            artifact_id = 'a' * 64
+            output = paths.images / 'default/Release'
+            manifest = output / artifact_id / 'manifest.json'
+            manifest.parent.mkdir(parents=True)
+            manifest.touch()
+            common_zip = output / 'demo_firmware_Release_default_APP-v1.2.3_aaaaaaaaaaaa.zip'
+            common_zip.touch()
+            export_zip = project / 'exports/jlink/demo_jlink-offline_Release_default_APP-v1.2.3_aaaaaaaaaaaa_bbbbbbbbbbbb.zip'
+            export_result = {'artifact_id': artifact_id, 'archive_path': str(export_zip), 'sha256': 'c' * 64}
+            artifact = {'artifact_id': artifact_id, 'target': 'default', 'build_type': 'Release',
+                        'firmware_name': 'demo', 'partitions': []}
+
+            def build_target(paths, target, *, output, guided, receipt):
+                data = {'artifact_id': artifact_id, 'reused': False}
+                if not legacy_receipt:
+                    data['archive_path'] = str(common_zip)
+                receipt.write_text(json.dumps(data), encoding='utf-8')
+
+            for no_rebuild, via, terminals, guidance, legacy_receipt in (
+                    (False, None, (True, True), '1', False), (False, None, (True, True), '1', True),
+                    (False, 'jlink', (True, True), '1', False), (True, 'jlink', (True, True), '1', False),
+                    (False, 'jlink', (False, True), '1', False), (False, 'jlink', (True, False), '1', False),
+                    (False, 'jlink', (True, True), '0', False)):
+                with self.subTest(no_rebuild=no_rebuild, via=via, terminals=terminals, guidance=guidance,
+                                  legacy_receipt=legacy_receipt), patch('build_actions.Dispatcher') as dispatcher, patch(
+                        'build_actions.run_hints'), patch('build_actions.request_package_targets', return_value=False), patch(
+                        'firmware_payload.find_payload_zip', return_value=common_zip) as fallback, patch.dict(
+                        os.environ, {'FLY_GUIDANCE': guidance}):
+                    args = SimpleNamespace(command='make_img', target=None, build_type=None, tool=[],
+                                           list=False, artifact=manifest if no_rebuild else None, via=via)
+                    dispatcher.return_value.select.return_value = {'provider': 'jlink', 'inputs': ['artifact']}
+                    dispatcher.return_value.artifact.return_value = artifact
+                    dispatcher.return_value.invoke.return_value = export_result
+                    stdout, stderr = io.StringIO(), io.StringIO()
+                    stdout.isatty = lambda: terminals[0]
+                    stderr.isatty = lambda: terminals[1]
+                    with patch('sys.stdout', stdout), patch('sys.stderr', stderr):
+                        execute(paths, args, cache=lambda *args: None, configure=lambda *args, **kwargs: None,
+                                build_target=build_target)
+                    if legacy_receipt:
+                        fallback.assert_called_once_with(manifest, artifact)
+                    else:
+                        fallback.assert_not_called()
+                    text = stderr.getvalue()
+                    if all(terminals) and guidance != '0':
+                        if no_rebuild:
+                            self.assertNotIn('Common firmware ZIP', text)
+                            self.assertIn('Existing package verified', text)
+                        else:
+                            self.assertIn(f'Common firmware ZIP · {common_zip.name}\n    {common_zip}', text)
+                        if via:
+                            self.assertIn(f'Export archive · {export_zip.name}\n    {export_zip}', text)
+                    else:
+                        self.assertEqual(text, '')
+                    expected = export_result if via else {
+                        'kind': 'artifact', 'artifact_id': artifact_id, 'manifest_path': str(manifest),
+                        'target': 'default', 'build_type': 'Release',
+                    }
+                    self.assertEqual(json.loads(stdout.getvalue()), expected)
 
     def test_build_report_uses_only_current_process(self):
         output = BuildOutput()

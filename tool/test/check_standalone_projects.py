@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 
 from arch_registry import discover as discover_architectures, resolve_board
 from build import BuildPaths, run_menuconfig
+from firmware_payload import find_payload_zip
 from project_new import project_name_from_path, select_interactively, write_menu
 from template_packs import IncompatiblePacks, discover as discover_packs, from_registry
 
@@ -489,6 +490,13 @@ def check_partition(package, archive, part, raw):
         raise RuntimeError(f"{part['name']} no longer matches the raw output, CRC, or capacity")
 
 
+def published_zip(package, manifest):
+    archive = find_payload_zip(package / "manifest.json", manifest)
+    if archive is None:
+        raise RuntimeError(f"Published firmware ZIP missing or invalid for {package}")
+    return archive
+
+
 def check_image(project, name, version, revision, build_type):
     package, manifest = current_package(project, build_type)
     if (project / "build/image").exists() or manifest["firmware_name"] != name:
@@ -500,7 +508,7 @@ def check_image(project, name, version, revision, build_type):
     app, = manifest["partitions"]
     if app["name"] != "APP" or app["version"] != f"v{version}" or not app["symbols"]:
         raise RuntimeError("Application partition version or ELF is missing")
-    with ZipFile(package.with_suffix(".zip")) as archive:
+    with ZipFile(published_zip(package, manifest)) as archive:
         check_partition(package, archive, app, (project / "build/cmake/fly_app.bin").read_bytes())
         for item in app["symbols"].values():
             if item and archive.read(item["path"]) != (package / item["path"]).read_bytes():
@@ -537,7 +545,7 @@ fly_add_firmware_image(bundle
     if (app["name"], app["address"], boot_part["name"], boot_part["address"], boot_part["symbols"]) != (
             "APP", "0x0", "BOOT", "0x100000", None):
         raise RuntimeError("The two partitions did not retain their starting addresses and symbol ownership")
-    with ZipFile(package.with_suffix(".zip")) as archive:
+    with ZipFile(published_zip(package, manifest)) as archive:
         check_partition(package, archive, app, (project / "build/cmake/fly_app.bin").read_bytes())
         check_partition(package, archive, boot_part, boot)
     if boot_part["bin"]["size"] != 176:
@@ -559,7 +567,7 @@ def check_image_after_distclean(project, build_type):
         raise RuntimeError("distclean did not remove the application build directory")
     if current_package(project, build_type) != (package, manifest) or (package / "APP.bin").read_bytes() != firmware:
         raise RuntimeError("distclean changed the current firmware package")
-    with ZipFile(package.with_suffix(".zip")) as archive:
+    with ZipFile(published_zip(package, manifest)) as archive:
         if archive.read("APP.bin") != firmware:
             raise RuntimeError("The archive did not retain the current firmware binary")
     print("Published firmware and symbols after distclean: PASS", flush=True)
@@ -1084,7 +1092,7 @@ def check_h750_build(project, build_type, cache):
     run(entrypoint(project, "build", "make_img"), project)
     package, manifest = current_package(project, build_type)
     app, = manifest["partitions"]
-    with ZipFile(package.with_suffix(".zip")) as archive:
+    with ZipFile(published_zip(package, manifest)) as archive:
         check_partition(package, archive, app, (cmake_dir / "fly_app.bin").read_bytes())
     print("STM32H750 M7 compiler flags, ELF attributes and package: PASS", flush=True)
 
@@ -1201,7 +1209,7 @@ def check_renode_project(sdk, workspace, board, template, build_type, renode, *,
     run(entrypoint(project, "build", "make_img"), project)
     package, manifest = current_package(project, build_type)
     app, = manifest["partitions"]
-    with ZipFile(package.with_suffix(".zip")) as archive:
+    with ZipFile(published_zip(package, manifest)) as archive:
         check_partition(package, archive, app, (project / "build/cmake/fly_app.bin").read_bytes())
 
     expected_log = template_manifest(sdk, template)["app"]["expected_log"]

@@ -12,7 +12,7 @@ SDK = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(SDK / "tool/python"))
 
 from arch_registry import for_board
-from firmware_payload import find_artifact, load_artifact
+from firmware_payload import find_artifact, find_payload_zip, load_artifact
 
 
 def check_package(project, build):
@@ -46,7 +46,10 @@ def check_package(project, build):
         app["symbols"]["elf"]["path"],
         app["symbols"]["debug_file"]["path"],
     ]
-    with ZipFile(package.with_suffix(".zip")) as archive:
+    zip_path = find_payload_zip(manifest_path, manifest)
+    if zip_path is None:
+        raise RuntimeError("CH582 firmware ZIP is missing or invalid")
+    with ZipFile(zip_path) as archive:
         for filename in filenames:
             if archive.read(filename) != (package / filename).read_bytes():
                 raise RuntimeError(f"CH582 ZIP differs from the published {filename}")
