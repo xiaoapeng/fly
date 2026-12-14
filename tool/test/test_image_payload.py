@@ -1,5 +1,6 @@
 """Contract and round-trip tests for the common firmware artifact."""
 
+from datetime import datetime, timezone
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -45,6 +46,12 @@ class PayloadTests(unittest.TestCase):
     def part(self, name="APP", address="0x1000", capacity=160, path=None):
         return f"{name}:0.1.0:{address}:{capacity}:{path or self.raw}"
 
+    def archive(self, result):
+        path = Path(result["manifest_path"])
+        archive = payload.find_payload_zip(path, payload.load_artifact(path))
+        self.assertIsNotNone(archive)
+        return archive
+
     def test_archive_round_trip_with_two_external_partitions(self):
         created = self.package(self.part(), self.part("BOOT", "0x2000"))
         manifest_path = Path(created["manifest_path"])
@@ -54,7 +61,11 @@ class PayloadTests(unittest.TestCase):
                                          memories=[{"kind": "flash", "address": 0, "size": 32}])
         self.assertEqual(manifest["schema_version"], 2)
         self.assertTrue({"board_id", "core_id"}.isdisjoint(manifest))
-        with ZipFile(manifest_path.parent.with_suffix(".zip")) as archive:
+        zip_path = self.archive(created)
+        prefix = created["artifact_id"][:12]
+        self.assertEqual(zip_path.name, f"test_firmware_Release_default_APP-v0.1.0_BOOT-v0.1.0_{prefix}.zip")
+        self.assertEqual(self.package(self.part("BOOT", "0x2000"), self.part()), created)
+        with ZipFile(zip_path) as archive:
             extracted = self.project / "published archive"
             archive.extractall(extracted)
         self.raw.unlink()
@@ -142,6 +153,9 @@ class PayloadTests(unittest.TestCase):
     def test_existing_artifact_survives_invalid_size_overlap_and_failed_publication(self):
         initial = self.package()
         expected = Path(initial["manifest_path"])
+        archive = self.archive(initial)
+        pointer = archive.with_name("CURRENT.json")
+        previous = pointer.read_bytes(), archive.read_bytes()
         with self.assertRaises(payload.ArtifactError) as over:
             self.package(self.part(capacity=159))
         self.assertEqual(over.exception.code, "CAPACITY_EXCEEDED")
@@ -153,9 +167,22 @@ class PayloadTests(unittest.TestCase):
             with self.assertRaisesRegex(OSError, "publish interrupted"):
                 self.package()
         self.assertEqual(payload.find_artifact(self.project, "default", "Release"), expected)
-        self.assertEqual([path for path in expected.parent.parent.glob("*.zip")],
-                         [expected.parent.with_suffix(".zip")])
+        self.assertEqual(list(expected.parent.parent.glob("*.zip")), [archive])
+        self.assertEqual((pointer.read_bytes(), archive.read_bytes()), previous)
         payload.load_artifact(expected)
+
+    def test_same_name_and_versions_keep_different_firmware_zip_files(self):
+        first = self.package()
+        first_archive = self.archive(first)
+        first_contents = first_archive.read_bytes()
+        self.raw.write_bytes(b"CHANGED\0")
+        second = self.package()
+        second_archive = self.archive(second)
+        self.assertNotEqual(second["artifact_id"], first["artifact_id"])
+        self.assertNotEqual(second_archive, first_archive)
+        self.assertTrue(second_archive.name.startswith("test_firmware_Release_default_APP-v0.1.0_"))
+        self.assertEqual(first_archive.read_bytes(), first_contents)
+        self.assertEqual(self.package(), second)
 
     def test_partition_address_must_be_aligned_for_factory_data(self):
         with self.assertRaisesRegex(payload.ArtifactError, "APP.*0x1004.*8-byte aligned"):
@@ -178,10 +205,80 @@ class PayloadTests(unittest.TestCase):
         repaired = self.package()
         self.assertNotEqual(first, repaired)
         current = Path(repaired["manifest_path"])
-        archive = current.parent.with_suffix(".zip")
+        manifest = current.read_bytes()
+        archive = self.archive(repaired)
+        archive.unlink()
+        extra_file = current.with_name("unverified.txt")
+        extra_file.write_bytes(b"not part of the firmware artifact")
+        self.assertEqual(self.package(), repaired)
+        self.assertEqual(self.archive(repaired), archive)
+        with ZipFile(archive) as restored:
+            self.assertCountEqual(restored.namelist(), ["APP.bin", "manifest.json"])
         archive.write_bytes(b"bad zip")
-        self.assertNotEqual(self.package(), repaired)
+        pointer = archive.with_name("CURRENT.json")
+        before = pointer.read_bytes()
+        with patch.object(payload, "_atomic_json", side_effect=OSError("repair interrupted")):
+            with self.assertRaisesRegex(OSError, "repair interrupted"):
+                self.package()
+        self.assertEqual(pointer.read_bytes(), before)
+        self.assertEqual(list(archive.parent.glob(f"test*{repaired['artifact_id'][:12]}*.zip")), [archive])
+        self.assertEqual(self.package(), repaired)
+        self.assertNotEqual(self.archive(repaired), archive)
+        self.assertEqual(archive.read_bytes(), b"bad zip")
+        self.assertEqual(current.read_bytes(), manifest)
         self.assertEqual(payload.load_artifact(current)["artifact_id"], repaired["artifact_id"])
+
+    def test_legacy_hash_name_survives_packager_key_change_and_zip_loss(self):
+        first = self.package()
+        path = Path(first["manifest_path"])
+        archive = self.archive(first)
+        legacy_zip = path.parent.with_suffix(".zip")
+        archive.rename(legacy_zip)
+        pointer = legacy_zip.with_name("CURRENT.json")
+        state = json.loads(pointer.read_bytes())
+        state["key"] = "0" * 64
+        pointer.write_text(json.dumps(state), encoding="utf-8")
+        receipt = self.project / "receipt.json"
+        previous = pointer.read_bytes(), legacy_zip.read_bytes(), path.read_bytes()
+
+        self.assertEqual(self.package(receipt=receipt), first)
+        machine = json.loads(receipt.read_bytes())
+        self.assertEqual(machine, {"artifact_id": first["artifact_id"], "reused": True,
+                                   "archive_path": str(legacy_zip)})
+        self.assertEqual((pointer.read_bytes(), legacy_zip.read_bytes(), path.read_bytes()), previous)
+        legacy_zip.unlink()
+        self.assertEqual(self.package(receipt=receipt), first)
+        self.assertEqual(Path(json.loads(receipt.read_bytes())["archive_path"]), archive)
+        self.assertEqual(path.read_bytes(), previous[-1])
+
+    def test_case_only_zip_collision_preserves_other_file(self):
+        first = self.package()
+        archive = self.archive(first)
+        archive.unlink()
+        other = archive.with_name(archive.name.upper())
+        other.write_bytes(b"other zip")
+        self.assertEqual(self.package(), first)
+        restored = self.archive(first)
+        self.assertNotEqual(restored.name.casefold(), other.name.casefold())
+        self.assertIn(first["artifact_id"][:16], restored.name)
+        self.assertEqual(other.read_bytes(), b"other zip")
+        other.unlink()
+        self.assertEqual(self.package(), first)
+        self.assertEqual(self.archive(first), restored)
+
+    def test_publish_reuses_matching_unindexed_zip(self):
+        fixed_time = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        with patch.object(payload, "datetime", wraps=datetime) as clock:
+            clock.now.return_value = fixed_time
+            first = self.package()
+            archive = self.archive(first)
+            pointer = archive.with_name("CURRENT.json")
+            pointer.unlink()
+            shutil.rmtree(Path(first["manifest_path"]).parent)
+            digest = sha256(archive.read_bytes()).hexdigest()
+            self.assertEqual(self.package(), first)
+        self.assertEqual(self.archive(first), archive)
+        self.assertEqual(json.loads(pointer.read_bytes())["zip_sha256"], digest)
 
     def test_consumer_rejects_invalid_references_and_schema(self):
         result = self.package()

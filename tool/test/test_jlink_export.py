@@ -1,0 +1,210 @@
+"""Verify offline ZIP contents, identity and collision-safe J-Link publication."""
+
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import redirect_stdout
+from hashlib import sha256
+import importlib.util
+import io
+import os
+from pathlib import Path
+import shutil
+import struct
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+from zipfile import ZIP_STORED, ZipFile, ZipInfo
+
+
+SDK = Path(__file__).resolve().parents[2]
+JLINK = SDK / "templates/tools/jlink"
+sys.path.insert(0, str(SDK / "tool/python"))
+
+from firmware_payload import create_payload, load_artifact
+from provider_runtime import ProviderError
+
+
+def _load_provider():
+    spec = importlib.util.spec_from_file_location("jlink_flash_actions", JLINK / "flash_actions.py")
+    module = importlib.util.module_from_spec(spec)
+    with patch.dict(os.environ, {"FLY_SDK_DIR": str(SDK)}), patch.object(sys, "path", [str(JLINK), *sys.path]):
+        spec.loader.exec_module(module)
+    return module
+
+
+provider = _load_provider()
+
+
+class JLinkExportTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory(prefix="fly jlink ZIP ")
+        self.addCleanup(directory.cleanup)
+        self.project = Path(directory.name).resolve()
+        self.request = {"project_root": str(self.project), "target": "default",
+                        "build_type": "Release", "sdk_root": str(self.project / "sdk")}
+        raw = self.project / "input.bin"
+        raw.write_bytes(b"integration fixture")
+        result = create_payload(self.project, target="default", build_type="Release", chip="fixture",
+                                firmware_name="quick-demo", firmware_parts=[
+                                    f"BOOT:1.0.0:0x0:0x1000:{raw}",
+                                    f"APP:1.2.3:0x4000:0x1000:{raw}",
+                                ])
+        self.manifest_path = Path(result["manifest_path"])
+        self.manifest = load_artifact(self.manifest_path)
+        self.settings = ("MCXN947", "SWD", "4000", "-1,-1")
+        self.assets = provider.offline_assets(self.request)
+        for index, (source, name) in enumerate(self.assets):
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_text(f"fixture asset {index}: {name}", encoding="utf-8")
+            source.chmod(0o755 if source.name == "rtt-shell" else 0o644)
+
+    def export(self, *, settings=None, manifest_path=None, request=None):
+        with redirect_stdout(io.StringIO()):
+            return provider.export(request or self.request, manifest_path or self.manifest_path,
+                                   self.manifest, settings or self.settings)
+
+    def assert_archive(self, result):
+        self.assertEqual(set(result), {"artifact_id", "archive_path", "sha256"})
+        self.assertEqual(result["artifact_id"], self.manifest["artifact_id"])
+        archive = Path(result["archive_path"])
+        self.assertTrue(archive.is_absolute())
+        self.assertEqual(result["sha256"], sha256(archive.read_bytes()).hexdigest())
+        return archive
+
+    def test_export_name_uses_the_selected_manifest_and_has_all_entries(self):
+        result = self.export()
+        archive = self.assert_archive(result)
+        prefix = f"quick-demo_jlink-offline_Release_default_APP-v1.2.3_BOOT-v1.0.0_{self.manifest['artifact_id'][:12]}"
+        self.assertRegex(archive.name, rf"^{prefix}_[0-9a-f]{{12}}\.zip$")
+
+        with ZipFile(archive) as zipped:
+            self.assertIsNone(zipped.testzip())
+            expected = {"manifest.json", "APP.bin", "BOOT.bin", "download.jlink",
+                        "burn.sh", "log.sh", "burn.bat", "log.bat"}
+            self.assertEqual(set(zipped.namelist()), expected | {name for _, name in self.assets})
+            for record in self.manifest["partitions"]:
+                member = record["bin"]
+                self.assertEqual(sha256(zipped.read(member["path"])).hexdigest(), member["sha256"])
+            self.assertEqual(zipped.read("manifest.json"), self.manifest_path.read_bytes())
+            self.assertEqual((zipped.getinfo("burn.sh").external_attr >> 16) & 0o777, 0o755)
+            self.assertEqual((zipped.getinfo("burn.bat").external_attr >> 16) & 0o777, 0o644)
+
+        relocated = self.project / "renamed project" / "selected archive"
+        shutil.copytree(self.manifest_path.parent, relocated)
+        request = dict(self.request, project_root=str(relocated.parent))
+        other = self.assert_archive(self.export(manifest_path=relocated / "manifest.json", request=request))
+        self.assertEqual(other.name, archive.name)
+        self.assertEqual(other.read_bytes(), archive.read_bytes())
+
+    def test_reuse_ignores_timestamps_and_compression_without_replacing_zip(self):
+        first = self.assert_archive(self.export())
+        temporary = first.with_name("rewritten.zip")
+        with ZipFile(first) as original, ZipFile(temporary, "w", ZIP_STORED) as rewritten:
+            for member in reversed(original.infolist()):
+                entry = ZipInfo(member.filename, date_time=(2020, 1, 1, 0, 0, 0))
+                entry.create_system = member.create_system
+                entry.external_attr = member.external_attr
+                rewritten.writestr(entry, original.read(member))
+        os.replace(temporary, first)
+        source, _ = self.assets[0]
+        os.utime(source, (1_600_000_000, 1_600_000_000))
+        existing = first.read_bytes()
+        self.assertEqual(self.assert_archive(self.export()), first)
+        self.assertEqual(first.read_bytes(), existing)
+
+    def test_script_and_asset_changes_create_separate_exports(self):
+        original = self.assert_archive(self.export())
+        original_bytes = original.read_bytes()
+        new_settings = ("MCXN947", "SWD", "8000", "-1,-1")
+        changed_settings = self.assert_archive(self.export(settings=new_settings))
+        source, _ = self.assets[0]
+        source.write_bytes(b"changed tool")
+        changed_asset = self.assert_archive(self.export(settings=new_settings))
+        self.assertEqual(len({original, changed_settings, changed_asset}), 3)
+        self.assertEqual(original.read_bytes(), original_bytes)
+        with ZipFile(changed_settings) as zipped:
+            self.assertIn(b"-Speed 8000", zipped.read("burn.sh"))
+        with ZipFile(changed_asset) as zipped:
+            self.assertEqual(zipped.read(self.assets[0][1]), b"changed tool")
+
+    @unittest.skipIf(os.name == "nt", "Windows does not report Unix execute bits")
+    def test_asset_permission_changes_create_separate_exports(self):
+        original = self.assert_archive(self.export())
+        source, name = self.assets[0]
+        source.chmod(0o644)
+        changed = self.assert_archive(self.export())
+        self.assertNotEqual(original, changed)
+        with ZipFile(original) as first, ZipFile(changed) as second:
+            self.assertEqual(first.read(name), second.read(name))
+            self.assertEqual((first.getinfo(name).external_attr >> 16) & 0o777, 0o755)
+            self.assertEqual((second.getinfo(name).external_attr >> 16) & 0o777, 0o644)
+
+    def test_missing_zip_restores_original_name_and_corrupt_name_is_not_overwritten(self):
+        first = self.assert_archive(self.export())
+        first.unlink()
+        self.assertEqual(self.assert_archive(self.export()), first)
+        first.write_bytes(b"possibly another damaged export")
+        recovered = self.assert_archive(self.export())
+        self.assertNotEqual(first, recovered)
+        self.assertEqual(self.assert_archive(self.export()), recovered)
+        self.assertEqual(first.read_bytes(), b"possibly another damaged export")
+
+    def test_encrypted_and_unsupported_occupied_zips_are_preserved(self):
+        first = self.assert_archive(self.export())
+        equivalent = first.read_bytes()
+        for local_offset, central_offset, value, error in (
+                (6, 8, 1, RuntimeError), (8, 10, 99, NotImplementedError)):
+            with self.subTest(error=error):
+                broken = bytearray(equivalent)
+                local = broken.index(b"PK\x03\x04")
+                central = broken.index(b"PK\x01\x02")
+                struct.pack_into("<H", broken, local + local_offset, value)
+                struct.pack_into("<H", broken, central + central_offset, value)
+                first.write_bytes(broken)
+                with ZipFile(first) as zipped, self.assertRaises(error):
+                    zipped.read("manifest.json")
+
+                recovered = self.assert_archive(self.export())
+                self.assertNotEqual(first, recovered)
+                self.assertEqual(first.read_bytes(), bytes(broken))
+
+    def test_concurrent_exports_preserve_distinct_variants(self):
+        first = self.settings
+        second = ("MCXN947", "SWD", "8000", "-1,-1")
+        with redirect_stdout(io.StringIO()), ThreadPoolExecutor(max_workers=4) as executor:
+            outcomes = list(executor.map(lambda settings: provider.export(
+                self.request, self.manifest_path, self.manifest, settings), [first, second] * 2))
+        archives = [self.assert_archive(result) for result in outcomes]
+        self.assertEqual(archives[0], archives[2])
+        self.assertEqual(archives[1], archives[3])
+        self.assertNotEqual(archives[0], archives[1])
+        self.assertEqual(set(archives[0].parent.glob("*.zip")), set(archives))
+
+    def test_failed_publication_preserves_previous_export_and_current_firmware(self):
+        first = self.assert_archive(self.export())
+        previous = first.read_bytes()
+        current = self.manifest_path.parent.parent / "CURRENT.json"
+        pointer = current.read_bytes()
+        amended = ("MCXN947", "SWD", "8000", "-1,-1")
+        with patch.object(provider, "publish_new_zip", side_effect=OSError("export blocked")):
+            with self.assertRaisesRegex(OSError, "export blocked"):
+                self.export(settings=amended)
+        self.assertEqual(list(first.parent.glob("*.zip")), [first])
+        self.assertFalse(list(first.parent.glob(".export-*")))
+        self.assertEqual(first.read_bytes(), previous)
+        self.assertEqual(current.read_bytes(), pointer)
+        self.assertNotEqual(self.assert_archive(self.export(settings=amended)), first)
+
+    def test_firmware_changed_after_validation_is_not_exported(self):
+        first = self.assert_archive(self.export())
+        previous = first.read_bytes()
+        (self.manifest_path.parent / "APP.bin").write_bytes(b"wrong app")
+        with self.assertRaisesRegex(ProviderError, "APP.bin changed") as failed:
+            self.export()
+        self.assertEqual(failed.exception.code, "ARTIFACT_MISMATCH")
+        self.assertEqual(list(first.parent.glob("*.zip")), [first])
+        self.assertEqual(first.read_bytes(), previous)
+
+
+if __name__ == "__main__":
+    unittest.main()

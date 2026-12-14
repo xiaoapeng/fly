@@ -9,7 +9,7 @@ from pathlib import Path
 from time import monotonic
 
 from action_protocol import ActionError, HASH_PATTERN, ID_PATTERN, KEY_PATTERN, read_json, string
-from build_reporting import artifact_summary, package_choices, run_hints, run_summary
+from build_reporting import archive_file, artifact_summary, package_choices, run_hints, run_summary
 from cmake_package_targets import configured_package_targets, request as request_package_targets
 from user_guidance import BuildOutput, app_path, emit, enabled
 from project_actions import (Dispatcher, binding_key, build_tree_lock, choose_profile, file_lock, parse_endpoint,
@@ -90,15 +90,24 @@ def _package_result(paths, receipt, target, build_type, cache):
             raise ActionError('ARTIFACT_INVALID', 'The SDK packager did not report an artifact for this build.')
         # Application-defined packaging targets may publish CURRENT without
         # using the SDK packager. Verify the archive without claiming a new publish.
-        return _load_current(paths, target, build_type), 'Current package verified'
+        return _load_current(paths, target, build_type), 'Current package verified', None
     value = read_json(receipt)
-    if not isinstance(value, dict) or set(value) != {'artifact_id', 'reused'} or type(value['reused']) is not bool:
+    required = {'artifact_id', 'reused'}
+    if (not isinstance(value, dict) or set(value) - {'archive_path'} != required
+            or type(value['reused']) is not bool):
         raise ActionError('ARTIFACT_INVALID', 'Invalid packaging result')
     identity = string(value['artifact_id'], 'artifact ID', pattern=HASH_PATTERN)
-    archive = paths.images / target / build_type / identity / 'manifest.json'
+    output_directory = paths.images / target / build_type
+    archive = output_directory / identity / 'manifest.json'
     if not archive.is_file() or archive.resolve() != archive:
         raise ActionError('ARTIFACT_INVALID', f'Package produced by this build is unavailable: {archive}')
-    return archive, 'Package reused' if value['reused'] else 'Package published'
+    zip_path = None
+    if 'archive_path' in value:
+        zip_path = Path(string(value['archive_path'], 'archive path'))
+        if (not zip_path.is_absolute() or zip_path.parent != output_directory or zip_path.suffix.casefold() != '.zip'
+                or not zip_path.is_file() or zip_path.resolve() != zip_path):
+            raise ActionError('ARTIFACT_INVALID', f'ZIP produced by this build is unavailable: {zip_path}')
+    return archive, 'Package reused' if value['reused'] else 'Package published', zip_path
 
 
 def _build_elf(paths, build_type, dispatcher):
@@ -168,6 +177,7 @@ def execute(paths, args, *, cache, configure, build_target, started=None):
     if started is None:
         started = monotonic()
     output = None
+    package_zip = None
     disposition = 'Existing package verified'
     if command == 'make_img' and artifact_path is None:
         if action:
@@ -192,7 +202,7 @@ def execute(paths, args, *, cache, configure, build_target, started=None):
             try:
                 emit(f'Build · preparing inputs for {target}')
                 build_target(paths, f'{target}_make_img', output=output, guided=pack_guided, receipt=receipt)
-                artifact_path, disposition = _package_result(paths, receipt, target, build_type, cache)
+                artifact_path, disposition, package_zip = _package_result(paths, receipt, target, build_type, cache)
             except (OSError, ValueError, CalledProcessError) as error:
                 if (inspect_targets and isinstance(error, CalledProcessError)
                         and error.cmd[:2] == ['cmake', '--build']):
@@ -236,7 +246,11 @@ def execute(paths, args, *, cache, configure, build_target, started=None):
         target, build_type = artifact['target'], artifact['build_type']
         input_data.update(manifest_path=str(artifact_path), artifact_id=artifact['artifact_id'])
     if pack_guided:
-        artifact_summary(paths.project, artifact, artifact_path, disposition, started, output)
+        if package_zip is None and args.artifact is None:
+            from firmware_payload import find_payload_zip
+
+            package_zip = find_payload_zip(artifact_path, artifact)
+        artifact_summary(paths.project, artifact, artifact_path, disposition, started, output, zip_path=package_zip)
     if not action:
         if pack_guided and disposition != 'Current package verified':
             run_hints(dispatcher, target, artifact_path)
@@ -280,8 +294,8 @@ def execute(paths, args, *, cache, configure, build_target, started=None):
                 emit(f'Export did not complete. {disposition}. Manifest {app_path(paths.project, artifact_path)}')
             raise
     if pack_guided:
-        emit(f'Export ready · {action["provider"]} · {target} / {build_type}\n'
-             f'  {app_path(paths.project, data["archive_path"])}')
+        emit(f'Export ready · {action["provider"]} · {target} / {build_type}')
+        archive_file('Export archive', Path(data['archive_path']))
         if disposition != 'Current package verified':
             run_hints(dispatcher, target, artifact_path)
     elif name == 'flash-run':

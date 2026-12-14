@@ -62,7 +62,11 @@ def package_choices(requested, available, explicit_build_type):
         _show_command(f'  {name}', 'make_img', name, *options)
 
 
-def artifact_summary(project, artifact, path, disposition, started, output=None):
+def archive_file(label, path):
+    emit(f'  {label} · {path.name}\n    {path}')
+
+
+def artifact_summary(project, artifact, path, disposition, started, output=None, *, zip_path=None):
     if not enabled():
         return
     emit(f'\n{disposition} · {artifact["firmware_name"]} · '
@@ -80,6 +84,8 @@ def artifact_summary(project, artifact, path, disposition, started, output=None)
     if output:
         output.describe_memory()
     emit(f'  Artifact {artifact["artifact_id"]}\n  Manifest {app_path(project, path)}')
+    if zip_path is not None:
+        archive_file('Common firmware ZIP', zip_path)
 
 
 def _check_ready(dispatcher, action, target, kind):

@@ -1,15 +1,22 @@
 """J-Link consumes an existing common payload without altering it."""
 
 import hashlib
+import json
 import os
 from pathlib import Path
+import shutil
+import stat
 import sys
 import tempfile
-from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile, ZipInfo
+from zlib import error as CompressionError
 
 sys.path.insert(0, str(Path(os.environ["FLY_SDK_DIR"]) / "tool" / "python"))
 
+from action_protocol import read_json
+from file_lock import file_lock
 from firmware_payload import manifest_file
+from firmware_zip import publish_new_zip, select_zip_path
 from jlink_support import check_tool, device_settings, materialized, offline_assets, tool, tool_path
 from provider_runtime import ProviderError, provider_main, require_tool, run_child, tool_failed, validate_artifact
 
@@ -90,12 +97,97 @@ def _files(partitions):
                 yield symbols["debug_file"]
 
 
-def _digest(path):
+def _digest(stream):
     checksum = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            checksum.update(block)
+    for block in iter(lambda: stream.read(1024 * 1024), b""):
+        checksum.update(block)
     return checksum.hexdigest()
+
+
+def _entry(name, mode):
+    entry = ZipInfo(name)
+    entry.create_system = 3  # Make Unix modes explicit regardless of the host.
+    entry.external_attr = (stat.S_IFREG | mode) << 16
+    entry.compress_type = ZIP_DEFLATED
+    return entry
+
+
+def _write_file(output, name, source, mode=None):
+    with source.open("rb") as stream:
+        metadata = os.fstat(stream.fileno())
+        if mode is None:
+            mode = stat.S_IMODE(metadata.st_mode) & 0o777
+            if os.name == "nt" and source.name == "rtt-shell":
+                mode |= 0o111  # Windows cannot record the Unix reader's execute bits.
+        entry = _entry(name, mode)
+        entry.file_size = metadata.st_size
+        with output.open(entry, "w") as destination:
+            shutil.copyfileobj(stream, destination)
+
+
+def _members(path):
+    """Read entries to check their CRCs and identify the content independent of the ZIP encoding."""
+    with ZipFile(path) as archive:
+        members = {}
+        occupied = set()
+        for entry in archive.infolist():
+            name = entry.filename
+            if name.casefold() in occupied:
+                raise BadZipFile(f"Duplicate export member {name}")
+            occupied.add(name.casefold())
+            with archive.open(entry) as stream:
+                members[name] = (entry.create_system, entry.external_attr, entry.file_size, _digest(stream))
+    return members
+
+
+def _matches_export(path, members):
+    try:
+        return _members(path) == members
+    except Exception:
+        # An unreadable ZIP is not proof that its name belongs to this export.
+        return False
+
+
+def _stage_zip(staged, path, manifest, settings, assets):
+    partitions = manifest["partitions"]
+    records = list(_files(partitions))
+    scripts = {"download.jlink": _command_body(partitions, [part["bin"]["path"] for part in partitions]),
+               **_launchers(settings)}
+    names = ["manifest.json", *(record["path"] for record in records), *scripts,
+             *(name for _, name in assets)]
+    if len({name.casefold() for name in names}) != len(names):
+        raise ProviderError("ARTIFACT_INVALID", "Firmware names conflict with J-Link ZIP members")
+
+    # Freeze the validated manifest before assembling the ZIP. Verify the
+    # staged payload against it below in case the source changed during export.
+    snapshot = staged.with_name("manifest.json")
+    manifest_bytes = path.read_bytes()
+    snapshot.write_bytes(manifest_bytes)
+    if read_json(snapshot) != manifest:
+        raise ProviderError("ARTIFACT_MISMATCH", "Firmware manifest changed during J-Link export")
+
+    with ZipFile(staged, "w", ZIP_DEFLATED) as output:
+        _write_file(output, "manifest.json", snapshot, 0o644)
+        for record in records:
+            _write_file(output, record["path"], manifest_file(path, record), 0o644)
+        for name, body in scripts.items():
+            output.writestr(_entry(name, 0o755 if name.endswith(".sh") else 0o644), body)
+        for source, name in assets:
+            _write_file(output, name, source)
+    try:
+        members = _members(staged)
+    except (BadZipFile, CompressionError, RuntimeError, EOFError) as error:
+        raise ProviderError("ARTIFACT_INVALID", f"Cannot verify staged J-Link ZIP: {error}") from error
+    if set(members) != set(names):
+        raise ProviderError("ARTIFACT_INVALID", "J-Link ZIP is incomplete")
+    for record in records:
+        if members[record["path"]][2:] != (record["size"], record["sha256"]):
+            raise ProviderError("ARTIFACT_MISMATCH", f"{record['path']} changed during J-Link export")
+    generated = {"manifest.json": manifest_bytes, **{name: body.encode("utf-8") for name, body in scripts.items()}}
+    for name, content in generated.items():
+        if members[name][2:] != (len(content), hashlib.sha256(content).hexdigest()):
+            raise ProviderError("ARTIFACT_INVALID", f"Cannot verify generated J-Link ZIP member {name}")
+    return members
 
 
 def export(request, path, manifest, settings):
@@ -106,26 +198,19 @@ def export(request, path, manifest, settings):
     archive_dir = Path(request["project_root"]) / "image" / "exports" / "jlink" / request["target"] / request["build_type"]
     archive_dir.mkdir(parents=True, exist_ok=True)
     artifact_id = manifest["artifact_id"]
-    archive = archive_dir / f"{artifact_id}.zip"
-    partitions = manifest["partitions"]
     with tempfile.TemporaryDirectory(prefix=".export-", dir=archive_dir) as staging:
-        staged = Path(staging) / archive.name
-        with ZipFile(staged, "w", ZIP_DEFLATED) as output:
-            output.write(path, "manifest.json")
-            seen = {"manifest.json"}
-            for record in _files(partitions):
-                if record["path"] not in seen:
-                    output.write(manifest_file(path, record), record["path"])
-                    seen.add(record["path"])
-            output.writestr("download.jlink", _command_body(partitions, [part["bin"]["path"] for part in partitions]))
-            for name, body in _launchers(settings).items():
-                entry = ZipInfo(name)
-                entry.external_attr = (0o100755 if name.endswith(".sh") else 0o100644) << 16
-                output.writestr(entry, body)
-            for src, relative in assets:
-                output.write(src, relative)
-        sha256 = _digest(staged)
-        os.replace(staged, archive)
+        staged = Path(staging) / "export.zip"
+        members = _stage_zip(staged, path, manifest, settings, assets)
+        # Hash the portable entry metadata and uncompressed content hashes.
+        identity = json.dumps(members, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        export_id = hashlib.sha256(identity).hexdigest()
+        with file_lock(archive_dir / ".publish.lock"):
+            archive = select_zip_path(archive_dir, manifest, "jlink-offline", export_id=export_id,
+                                      matches=lambda candidate: _matches_export(candidate, members))
+            if not archive.exists():
+                publish_new_zip(staged, archive)
+            with archive.open("rb") as stream:
+                sha256 = _digest(stream)
     print(f"J-Link export {artifact_id}: {archive}", flush=True)
     return {"artifact_id": artifact_id, "archive_path": str(archive), "sha256": sha256}
 

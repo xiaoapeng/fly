@@ -14,9 +14,11 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
+from zlib import error as ZipDataError
 
 from firmware_elf import ElfImage
 from firmware_parts import parse_firmware_parts
+from firmware_zip import publish_new_zip, select_zip_path, zip_name_candidates
 from mk_mcu_firmware_factory_data import (
     FC_DESCRIPTION_LEN, FC_FIRMWARE_NAME_MAX_SIZE, FC_MAGIC_A, FC_MAGIC_B,
     FC_PART_NAME_MAX_SIZE, FC_TRAILER_ALIGNMENT, append_factory_data_to_bin, calculate_crc32,
@@ -438,33 +440,109 @@ def _write_symbols(package, name, snapshot, part, objcopy_tool, objcopy_version)
                        "args": list(OBJCOPY_ARGS), "load_address": hex(lma)}
 
 
-def _matches_zip(archive, package, digest):
-    try:
-        if _digest(archive.read_bytes()) != digest:
-            return False
-        files = {path.relative_to(package).as_posix(): path for path in package.rglob("*") if path.is_file()}
-        with ZipFile(archive) as zipped:
-            if sorted(zipped.namelist()) != sorted(files):
-                return False
-            return all(zipped.read(name) == path.read_bytes() for name, path in files.items())
-    except (OSError, BadZipFile):
-        return False
+def _zip_members(manifest_path, manifest):
+    files = {"manifest.json": manifest_path}
+    for part in manifest["partitions"]:
+        records = [part["bin"]]
+        if part["symbols"]:
+            records.append(part["symbols"]["elf"])
+            if part["symbols"]["debug_file"]:
+                records.append(part["symbols"]["debug_file"])
+        for record in records:
+            files[record["path"]] = manifest_file(manifest_path, record)
+    return files
 
 
-def _cache_lookup(output, key):
+def _checked_zip_digest(archive, files, expected=None):
     try:
-        state = _read_json(output / "CURRENT.json")
-        if state["key"] != key:
+        if archive.is_symlink() or not archive.is_file():
             return None
-        identity = _string(state["artifact_id"], "artifact ID", _SHA256)
-        package = output / identity
-        manifest_path = package / "manifest.json"
-        load_artifact(manifest_path, artifact_id=identity)
-        if _matches_zip(output / f"{identity}.zip", package, state["zip_sha256"]):
-            return manifest_path, identity
-    except (ArtifactError, KeyError, TypeError):
+        with archive.open("rb") as stream:
+            checksum = sha256()
+            for block in iter(lambda: stream.read(1024 * 1024), b""):
+                checksum.update(block)
+            digest = checksum.hexdigest()
+            if expected is not None and digest != expected:
+                return None
+            with ZipFile(stream) as zipped:
+                if sorted(zipped.namelist()) == sorted(files) and all(
+                        zipped.read(name) == path.read_bytes() for name, path in files.items()):
+                    return digest
+    except (OSError, BadZipFile, ZipDataError, RuntimeError, EOFError, ValueError):
         pass
     return None
+
+
+def _find_payload_zip(manifest_path, manifest, files, expected=None):
+    names = [f"{manifest['artifact_id']}.zip", *zip_name_candidates(manifest, "firmware")]
+    directory = manifest_path.parent.parent
+    by_name = {}
+    for path in directory.iterdir():
+        by_name.setdefault(path.name.rstrip(" .").casefold(), []).append(path)
+    for name in names:
+        candidates = by_name.get(name.casefold(), ())
+        if len(candidates) == 1 and _checked_zip_digest(candidates[0], files, expected):
+            return candidates[0]
+    return None
+
+
+def find_payload_zip(manifest_path, manifest):
+    """Locate a matching published ZIP for an already validated manifest."""
+    try:
+        manifest_path = Path(manifest_path).resolve(strict=True)
+        if manifest_path.parent.name != manifest["artifact_id"]:
+            return None
+        files = _zip_members(manifest_path, manifest)
+        return _find_payload_zip(manifest_path, manifest, files)
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
+def _matches_inputs(archived, requested, snapshot, tool_version):
+    # A packager source update changes the cache key even when the firmware
+    # inputs did not change. Recognize old archives by their verified content.
+    header = ("schema_version", "target", "build_type", "chip", "firmware_name", "source")
+    if any(archived[field] != requested[field] for field in header):
+        return False
+    parts = {part["name"]: part for part in archived["partitions"]}
+    if parts.keys() != snapshot.keys():
+        return False
+    for spec in requested["partitions"]:
+        name = spec["name"]
+        part = parts[name]
+        if any(part[field] != spec[field] for field in ("version", "address", "capacity", "origin")):
+            return False
+        raw, elf, debug_name, debug = snapshot[name]
+        if part["raw"] != {"sha256": _digest(raw), "size": len(raw)}:
+            return False
+        symbols = None
+        if elf is not None:
+            root = PurePosixPath("symbols") / name
+            symbols = {"elf": _record(root / f"{name}.elf", elf),
+                       "debug_file": _record(root / debug_name, debug) if debug is not None else None}
+        if part["symbols"] != symbols or (symbols and part["objcopy"]["tool_version"] != tool_version):
+            return False
+    return True
+
+
+def _cache_lookup(output, key, requested, snapshot, tool_version):
+    try:
+        state = _read_json(output / "CURRENT.json")
+        _keys(state, "artifact_id key zip_sha256", "current firmware pointer")
+        identity = _string(state["artifact_id"], "artifact ID", _SHA256)
+        digest = _string(state["zip_sha256"], "archive hash", _SHA256)
+        manifest_path = output / identity / "manifest.json"
+        manifest = load_artifact(manifest_path, artifact_id=identity, chip=requested["chip"],
+                                 target=requested["target"], build_type=requested["build_type"])
+        if state["key"] != key and not _matches_inputs(manifest, requested, snapshot, tool_version):
+            return None
+        files = _zip_members(manifest_path, manifest)
+    except ArtifactError:
+        return None
+    archive = _find_payload_zip(manifest_path, manifest, files, digest)
+    if archive is None:
+        archive = _publish_zip(output, manifest, files, key)
+    return manifest_path, identity, archive
 
 
 def create_payload(project_root, *, target, build_type, chip, firmware_name,
@@ -499,6 +577,7 @@ def create_payload(project_root, *, target, build_type, chip, firmware_name,
             "trailer": None, "origin": "built" if part.bin_name in symbols else "external",
             "symbols": None, "objcopy": None,
         })
+    manifest["partitions"].sort(key=lambda part: part["name"])
     _validate_ranges(manifest["partitions"])
     snapshot = _snapshot(parts, all_symbols)
     tool_version = _objcopy_version(objcopy) if all_symbols else None
@@ -516,15 +595,15 @@ def create_payload(project_root, *, target, build_type, chip, firmware_name,
     output = project_root / "image" / target / build_type
     output.mkdir(parents=True, exist_ok=True)
     with _publish_lock(output / ".publish.lock"):
-        cached = _cache_lookup(output, key)
+        cached = _cache_lookup(output, key, manifest, snapshot, tool_version)
         if cached:
-            path, identity = cached
+            path, identity, archive = cached
         else:
             manifest["created_at"] = datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
-            path, identity = _package(output, manifest, snapshot, objcopy, tool_version, key)
+            path, identity, archive = _package(output, manifest, snapshot, objcopy, tool_version, key)
         _publish_browse_pointer(project_root, target, path, identity)
         if receipt is not None:
-            _atomic_json(receipt, {"artifact_id": identity, "reused": cached is not None})
+            _atomic_json(receipt, {"artifact_id": identity, "reused": cached is not None, "archive_path": str(archive)})
         return {"artifact_id": identity, "manifest_path": str(path)}
 
 
@@ -565,41 +644,58 @@ def _package(output, manifest, snapshot, objcopy, tool_version, key):
             part["raw"] = {"sha256": _digest(raw), "size": len(raw)}
             part["trailer"], _ = _trailer_fields(final, len(raw))
             _write_symbols(package, name, snapshot[name], part, objcopy, tool_version)
-        manifest["partitions"].sort(key=lambda part: part["name"])
         identity = manifest["artifact_id"] = _artifact_id(manifest)
         manifest_path = package / "manifest.json"
         manifest_path.write_bytes(_canonical_json(manifest) + b"\n")
         load_artifact(manifest_path, artifact_id=identity)
 
-        archive = Path(temp) / "payload.zip"
-        with ZipFile(archive, "w", compression=ZIP_DEFLATED) as zipped:
-            for path in sorted(package.rglob("*")):
-                if path.is_file():
-                    zipped.write(path, path.relative_to(package).as_posix())
-        zip_hash = _digest(archive.read_bytes())
-        return _publish(output, package, archive, identity, key, zip_hash)
-
-
-def _publish(output, package, archive, identity, key, zip_hash):
-    destination = output / identity
-    zip_path = output / f"{identity}.zip"
-    if destination.exists() or zip_path.exists():
-        raise ArtifactError(f"Artifact {identity} already exists and was not reused")
-    destination_published = False
-    zip_published = False
-    try:
+        destination = output / identity
+        if destination.exists():
+            raise ArtifactError(f"Artifact {identity} already exists and was not reused")
         package.rename(destination)
-        destination_published = True
-        archive.rename(zip_path)
-        zip_published = True
-        _atomic_json(output / "CURRENT.json", {"key": key, "artifact_id": identity, "zip_sha256": zip_hash})
-    except BaseException:
-        if zip_published:
-            zip_path.unlink()
-        if destination_published:
+        published_manifest = destination / "manifest.json"
+        try:
+            archive = _publish_zip(output, manifest, _zip_members(published_manifest, manifest), key)
+        except BaseException:
             shutil.rmtree(destination)
-        raise
-    return destination / "manifest.json", identity
+            raise
+        return published_manifest, identity, archive
+
+
+def _publish_zip(output, manifest, files, key):
+    # Under the same lock as CURRENT, preserve any name occupant that cannot
+    # be identified as this archive. A damaged ZIP might be another artifact
+    # with the same short prefix.
+    matching = {}
+
+    def matches(path):
+        digest = _checked_zip_digest(path, files)
+        if digest is not None:
+            matching[path] = digest
+        return digest is not None
+
+    destination = select_zip_path(output, manifest, "firmware", matches=matches)
+    identity = manifest["artifact_id"]
+    digest = matching.get(destination)
+    if digest is not None:
+        _atomic_json(output / "CURRENT.json", {"key": key, "artifact_id": identity, "zip_sha256": digest})
+        return destination
+
+    with TemporaryDirectory(prefix=".fly-zip-", dir=output) as temp:
+        staged = Path(temp) / "payload.zip"
+        with ZipFile(staged, "w", compression=ZIP_DEFLATED) as archive:
+            for name, path in sorted(files.items()):
+                archive.write(path, name)
+        digest = _checked_zip_digest(staged, files)
+        if digest is None:
+            raise ArtifactError("Staged firmware ZIP does not match the validated archive")
+        publish_new_zip(staged, destination)
+        try:
+            _atomic_json(output / "CURRENT.json", {"key": key, "artifact_id": identity, "zip_sha256": digest})
+        except BaseException:
+            destination.unlink()
+            raise
+    return destination
 
 
 def main():

@@ -83,9 +83,23 @@ cmake --build build/cmake
 
 ## 打包固件
 
-在应用根目录运行 `./build.sh make_img` 即可构建并打包模板预设的 `default` 固件包。发布其他包时，把包名作为位置参数传入，例如 `./build.sh make_img app-release`。Windows 使用 `build.bat` 和相同的参数。通用固件目录和 ZIP 位于 `image/<包名>/<构建类型>/`，每次发布的目录名为 `<artifact-id>`，包含 `manifest.json`、各分区的最终 BIN 和已提供的符号文件。相同包名和构建类型下的 `CURRENT.json` 指向最近发布的归档。输入和归档校验一致时复用已有包，归档缺失或损坏时重新打包。
+在应用根目录运行 `./build.sh make_img` 即可构建并打包模板预设的 `default` 固件包。发布其他包时，把包名作为位置参数传入，例如 `./build.sh make_img app-release`。Windows 使用 `build.bat` 和相同的参数。通用固件目录和 ZIP 位于 `image/<包名>/<构建类型>/`，每次发布的目录名为 `<artifact-id>`，包含 `manifest.json`、各分区的最终 BIN 和已提供的符号文件。相同包名和构建类型下的 `CURRENT.json` 指向最近发布的归档。输入和归档校验一致时复用已有包。ZIP 缺失或损坏时，只要归档目录及内容仍通过校验，就可用原工件 ID 重建 ZIP。
 
-`./build.sh distclean` 清理 `build/`，固件包仍可通过 `--artifact /path/to/manifest.json` 使用。选用 J-Link 时，运行 `./build.sh make_img --via jlink` 生成含 J-Link 脚本和 SDK 二进制资源的离线 ZIP，也可加 `--artifact` 导出指定归档。直接通过 CMake 构建的应用可以构建 `default_make_img` 目标打包。
+`./build.sh distclean` 清理 `build/`，固件包仍可通过 `--artifact /path/to/manifest.json` 使用。运行 `./build.sh make_img --via jlink` 同时生成通用 ZIP 和含 J-Link 脚本及 SDK 二进制资源的离线 ZIP。使用 `./build.sh make_img --via jlink --artifact /path/to/manifest.json` 从指定归档导出离线 ZIP。直接通过 CMake 构建的应用可以构建 `default_make_img` 目标打包。
+
+### ZIP 文件名
+
+文件名依次包含清单里的固件名、用途、构建类型、发布包名、按名称升序排列的分区及版本、工件 ID 前 12 位。J-Link 离线包还追加导出内容 ID 前 12 位，离线脚本或工具资源变化时会保留不同的导出文件。模板默认固件名与工程名相同。若应用显式设置了 `IMAGE_NAME`，文件名使用该值。
+
+```text
+quick-demo_firmware_Release_default_APP-v1.2.3_499fe71408e1.zip
+quick-demo_jlink-offline_Release_default_APP-v1.2.3_499fe71408e1_a1b2c3d4e5f6.zip
+quick-demo_firmware_Release_default_APP-v1.2.3_BOOT-v1.0.0_499fe71408e1.zip
+```
+
+文件名最多 200 个 ASCII 字符，含 `.zip`。超长字段保留可读前缀和固定摘要，例如发布包名 `production-release-with-remote-telemetry` 缩短为 `production-release-eb475945`。名称冲突时会延长 ID。Windows 下若项目根目录本身很长，可把工程放到更短的路径。
+
+交互终端会分别显示本次通用 ZIP 和离线导出的实际文件名与绝对路径。历史哈希命名 ZIP 仍可原样使用。解压后用 `--artifact` 指向其 `manifest.json`。完整工件 ID 仍保存在清单和命令的 JSON 响应中。 [CLI 参考](../reference/cli.md#固件动作参数)
 
 ### 配置固件分区
 

@@ -61,7 +61,7 @@ CMake 配置过程用 `prepare` 生成 Kconfig 输出并获取构建使用的 Py
 
 ## 交互式构建提示
 
-终端交互时，构建和打包保留原始输出，同时显示本次产物及可执行的后续操作。打包后给出的运行命令通过 `--artifact` 指向本次归档，之后再次打包也会运行这份固件。有仿真日志时，运行结束会显示本次的 RTT 文件路径。
+终端交互时，构建和打包保留原始输出，同时显示本次产物及可执行的后续操作。通用 ZIP 和工具专用导出各自显示实际文件名及绝对路径。打包后给出的运行命令通过 `--artifact` 指向本次归档，之后再次打包也会运行这份固件。有仿真日志时，运行结束会显示本次的 RTT 文件路径。
 
 标准输出或标准错误接入管道或重定向时，FLY 仅输出原有结果。给 CI 或 IDE 分配伪终端时，可设置 `FLY_GUIDANCE=0` 关闭新增提示。Windows 命令提示符使用 `set "FLY_GUIDANCE=0"`。
 
@@ -75,4 +75,4 @@ CMake 配置过程用 `prepare` 生成 Kconfig 输出并获取构建使用的 Py
 - Renode 的 `flash-run` 支持 `--duration-ms N`，可指定 1 到 60000 毫秒的虚拟运行时间。
 - 调试多分区固件归档时，用 `debug --artifact PATH --partition PARTITION` 选择分区。外部 GDB 服务使用支持该模式的调试配置，并用 `--endpoint HOST:PORT` 指定地址。
 
-`make_img` 默认只生成通用固件包。用 `make_img --via PROVIDER` 同时生成提供者的专用包。
+`make_img` 默认生成通用固件包。用 `make_img --via PROVIDER` 同时生成提供者的专用包。显式加 `--artifact` 时，校验选中的归档，有提供者时再导出对应的专用包。自动化仍从 JSON 读取完整工件 ID，J-Link 导出结果的 `archive_path` 指向实际 ZIP。 [ZIP 文件名](../guides/application-workflow.md#zip-文件名)
