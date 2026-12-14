@@ -538,7 +538,8 @@ def main():
     display_args = sys.argv[sys.argv.index(args.command) + 1:] if args.command in sys.argv else []
 
     def report_failure(error):
-        if isinstance(error, MissingPackageTarget):
+        if (isinstance(error, MissingPackageTarget)
+                or display_command == 'make_img' and getattr(error, 'code', None) == 'AMBIGUOUS_PROVIDER'):
             return
         if ((display_command == 'build' or display_command == 'make_img' and not args.list)
                 and enabled()):

@@ -51,10 +51,12 @@ def introduction(composition, tools, host):
         providers = [provider for name, provider in composition.actions if name == action]
         if action == "export":
             commands = " or ".join(f"`{action_args(action, provider)}`" for provider in providers)
-            status = f"Optional tool export — use {commands} explicitly."
-            if action in composition.defaults:
-                status += f" The manifest records `{composition.defaults[action]}` as the export default."
-            statuses.append(f"- {status}")
+            default = composition.defaults.get(action) or (providers[0] if len(providers) == 1 else None)
+            if default:
+                status = f"`make_img` also exports the offline package via `{default}`."
+            else:
+                status = f"Choose an export tool with {commands}."
+            statuses.append(f"- {status} Use `make_img --no-export` for the common package only.")
             continue
         if action in composition.defaults:
             status = f"explicit default `{composition.defaults[action]}`"
@@ -104,9 +106,13 @@ def quick_start(composition, host_system, shells, lock):
     runs = [action for (name, _), action in composition.actions.items() if name == "flash-run"]
     if not runs:
         result.extend(("Compile without packaging.", *blocks(shells, "$build build")))
+    exports = [provider for name, provider in composition.actions if name == "export"]
+    package = "make_img --no-export" if len(exports) > 1 and "export" not in composition.defaults else "make_img"
     result.append("`make_img` compiles when needed and publishes the common firmware package.")
+    if exports and package == "make_img":
+        result.append("It also creates the provider's offline package. Use `make_img --no-export` to skip that export.")
     if len(runs) != 1 or not runs[0].get("run_hint", {}).get("duration_ms"):
-        result.extend(blocks(shells, "$build make_img"))
+        result.extend(blocks(shells, f"$build {package}"))
     result.append("A successful package contains the final BIN, ELF, debug file and `manifest.json` "
                   "under `image/<target>/<build-type>/<artifact-id>/`. Repackage after changing the "
                   "firmware before running it again.")
@@ -123,7 +129,7 @@ def quick_start(composition, host_system, shells, lock):
             duration = hint["duration_ms"]
             result.append(f"The example runs for {duration} ms of virtual time.")
             if len(runs) == 1:
-                command = f"$build make_img && $build {args} --duration-ms {duration}"
+                command = f"$build {package} && $build {args} --duration-ms {duration}"
             else:
                 command = f"$build {args} --duration-ms {duration}"
         else:

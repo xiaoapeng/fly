@@ -97,14 +97,14 @@ class ProjectReadmeTests(unittest.TestCase):
         for excluded in ("simulation", "--duration-ms", "replay", "heartbeat.c"):
             self.assertNotIn(excluded, readme)
 
-    def test_jlink_export_always_requires_explicit_provider(self):
-        for tools, defaults in (((JLINK,), {}), ((RENODE, JLINK), {"export": "jlink"})):
+    def test_jlink_export_uses_sole_or_explicit_default_provider(self):
+        for tools, defaults in (((JLINK,), {}), ((RENODE, JLINK), {}), ((RENODE, JLINK), {"export": "jlink"})):
             with self.subTest(tools=tools, defaults=defaults):
                 readme = self.generate(tools=tools, defaults=defaults)
                 self.assertIn("publishes the common firmware package.", readme)
-                self.assertIn("Optional tool export — use `make_img --via jlink` explicitly.", readme)
+                self.assertIn("`make_img` also exports the offline package via `jlink`.", readme)
+                self.assertIn("`make_img --no-export`", readme)
                 self.assertNotIn("- `make_img` —", readme)
-                self.assertEqual("as the export default." in readme, bool(defaults))
 
     def test_shared_log_description_and_action_defaults_are_independent(self):
         for defaults in ({}, {"log": "renode"}, {"flash-run": "jlink"}):

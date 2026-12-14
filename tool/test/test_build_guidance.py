@@ -1,5 +1,7 @@
 """Interactive output uses actual build and provider results."""
 
+import argparse
+from hashlib import sha256
 import io
 import json
 import os
@@ -15,8 +17,9 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'python'))
 
 from action_protocol import ActionError
-from build_actions import _package_result, execute
+from build_actions import _package_result, add_commands, execute
 from build_reporting import _check_ready, artifact_summary, run_hints, run_summary
+from project_actions import Dispatcher
 from user_guidance import BuildOutput, app_path, build_command, command_line, enabled
 
 
@@ -99,7 +102,10 @@ class GuidanceTests(unittest.TestCase):
             common_zip = output / 'demo_firmware_Release_default_APP-v1.2.3_aaaaaaaaaaaa.zip'
             common_zip.touch()
             export_zip = project / 'exports/jlink/demo_jlink-offline_Release_default_APP-v1.2.3_aaaaaaaaaaaa_bbbbbbbbbbbb.zip'
-            export_result = {'artifact_id': artifact_id, 'archive_path': str(export_zip), 'sha256': 'c' * 64}
+            export_zip.parent.mkdir(parents=True)
+            export_zip.write_bytes(b'published offline archive')
+            export_result = {'artifact_id': artifact_id, 'archive_path': str(export_zip),
+                             'sha256': sha256(export_zip.read_bytes()).hexdigest()}
             artifact = {'artifact_id': artifact_id, 'target': 'default', 'build_type': 'Release',
                         'firmware_name': 'demo', 'partitions': []}
 
@@ -114,14 +120,18 @@ class GuidanceTests(unittest.TestCase):
                     (False, 'jlink', (True, True), '1', False), (True, 'jlink', (True, True), '1', False),
                     (False, 'jlink', (False, True), '1', False), (False, 'jlink', (True, False), '1', False),
                     (False, 'jlink', (True, True), '0', False)):
+                auto_export = not no_rebuild and via is None and not legacy_receipt
                 with self.subTest(no_rebuild=no_rebuild, via=via, terminals=terminals, guidance=guidance,
                                   legacy_receipt=legacy_receipt), patch('build_actions.Dispatcher') as dispatcher, patch(
                         'build_actions.run_hints'), patch('build_actions.request_package_targets', return_value=False), patch(
                         'firmware_payload.find_payload_zip', return_value=common_zip) as fallback, patch.dict(
                         os.environ, {'FLY_GUIDANCE': guidance}):
                     args = SimpleNamespace(command='make_img', target=None, build_type=None, tool=[],
-                                           list=False, artifact=manifest if no_rebuild else None, via=via)
-                    dispatcher.return_value.select.return_value = {'provider': 'jlink', 'inputs': ['artifact']}
+                                           list=False, artifact=manifest if no_rebuild else None, via=via,
+                                           no_export=via is None and legacy_receipt)
+                    action = {'provider': 'jlink', 'inputs': ['artifact']}
+                    dispatcher.return_value.composition.actions = {('export', 'jlink'): action}
+                    dispatcher.return_value.select.return_value = action
                     dispatcher.return_value.artifact.return_value = artifact
                     dispatcher.return_value.invoke.return_value = export_result
                     stdout, stderr = io.StringIO(), io.StringIO()
@@ -141,7 +151,7 @@ class GuidanceTests(unittest.TestCase):
                             self.assertIn('Existing package verified', text)
                         else:
                             self.assertIn(f'Common firmware ZIP · {common_zip.name}\n    {common_zip}', text)
-                        if via:
+                        if via or auto_export:
                             self.assertIn(f'Export archive · {export_zip.name}\n    {export_zip}', text)
                     else:
                         self.assertEqual(text, '')
@@ -285,3 +295,134 @@ class GuidanceTests(unittest.TestCase):
             self.assertIn('No RTT output was observed', empty.getvalue())
             self.assertIn(str(Path('run A/rtt.log')), empty.getvalue())
             self.assertNotIn('After editing', empty.getvalue())
+
+
+class ExportDispatchTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix='fly export dispatch ')
+        self.addCleanup(temp.cleanup)
+        project = Path(temp.name).resolve()
+        self.paths = SimpleNamespace(project=project, sdk=project / 'fly', cmake=project / 'build/cmake',
+                                     images=project / 'image')
+        self.identity = 'a' * 64
+        self.manifest = project / 'image/bundle/Debug' / self.identity / 'manifest.json'
+        self.manifest.parent.mkdir(parents=True)
+        self.manifest.touch()
+        self.output = project / 'offline export.zip'
+        self.output.write_bytes(b'published offline archive')
+        self.export_result = {'artifact_id': self.identity, 'archive_path': str(self.output),
+                              'sha256': sha256(self.output.read_bytes()).hexdigest()}
+        self.artifact_result = {'kind': 'artifact', 'manifest_path': str(self.manifest),
+                                'artifact_id': self.identity, 'target': 'bundle', 'build_type': 'Debug'}
+
+    def receipt(self, _paths, target, *, output, guided, receipt):
+        self.assertEqual(target, 'bundle_make_img')
+        receipt.write_text(json.dumps({'artifact_id': self.identity, 'reused': False}), encoding='utf-8')
+
+    def dispatch(self, providers, *, default=None, via=None, no_export=False, historical=False,
+                 tools=None, result=None, failure=None, include_renode=False):
+        args = SimpleNamespace(command='make_img', target='bundle', build_type='Debug', tool=[],
+                               list=False, artifact=self.manifest if historical else None, via=via,
+                               no_export=no_export)
+        actions = {('export', name): {'provider': name, 'inputs': ['artifact']} for name in providers}
+        if include_renode:
+            actions['flash-run', 'renode'] = {'provider': 'renode', 'inputs': ['artifact']}
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with patch('build_actions.Dispatcher') as dispatcher, patch('build_actions.enabled', return_value=False), \
+                patch('sys.stdout', stdout), patch('sys.stderr', stderr):
+            provider = dispatcher.return_value
+            provider.composition = SimpleNamespace(actions=actions, defaults={'export': default} if default else {})
+            provider.select.side_effect = lambda *args: Dispatcher.select(provider, *args)
+            provider.artifact.return_value = self.artifact_result
+            provider.require_tools.side_effect = tools
+            provider.invoke.side_effect = failure
+            provider.invoke.return_value = self.export_result if result is None else result
+            builds = []
+            configurations = []
+
+            def configure(*args, **unused):
+                configurations.append(args)
+
+            def build(*args, **kwargs):
+                builds.append(args)
+                self.receipt(*args, **kwargs)
+
+            try:
+                execute(self.paths, args, cache=lambda *_: None, configure=configure, build_target=build)
+            except ActionError as error:
+                status = error
+            else:
+                status = None
+        return SimpleNamespace(status=status, stdout=stdout.getvalue(), stderr=stderr.getvalue(),
+                               configured=bool(configurations), built=bool(builds),
+                               requests=provider.request.call_args_list, invocations=provider.invoke.call_args_list)
+
+    def test_default_policy_and_machine_fields(self):
+        for providers, default, via, no_export, historical, renode, expected in (
+                ((), None, None, False, False, False, None),
+                (('jlink',), None, None, False, False, False, 'jlink'),
+                (('jlink',), None, None, False, False, True, 'jlink'),
+                (('a', 'b'), 'b', None, False, False, False, 'b'),
+                (('a', 'b'), 'b', 'a', False, False, False, 'a'),
+                (('a', 'b'), None, None, True, False, False, None),
+                (('jlink',), None, None, False, True, False, None),
+                (('a', 'b'), None, None, False, True, False, None),
+                (('a', 'b'), None, 'a', False, True, False, 'a'),
+        ):
+            with self.subTest(providers=providers, via=via, no_export=no_export, historical=historical):
+                run = self.dispatch(providers, default=default, via=via, no_export=no_export, historical=historical,
+                                    include_renode=renode)
+                self.assertIsNone(run.status)
+                self.assertEqual(run.built, not historical)
+                self.assertEqual(run.configured, not historical)
+                self.assertEqual(json.loads(run.stdout), self.export_result if via else self.artifact_result)
+                self.assertEqual(run.stderr, '')
+                if expected:
+                    request, = run.requests
+                    self.assertEqual(request.args[0]['provider'], expected)
+                    self.assertEqual(request.kwargs['input_data']['artifact_id'], self.identity)
+                    invocation, = run.invocations
+                    self.assertEqual(invocation.kwargs, {'capture': not via})
+                else:
+                    self.assertFalse(run.requests or run.invocations)
+
+    def test_ambiguous_export_lists_choices_without_publishing(self):
+        run = self.dispatch(('other', 'probe'))
+        self.assertEqual((run.status.code, run.status.exit_code), ('AMBIGUOUS_PROVIDER', 2))
+        for command in ('--via other', '--via probe', '--no-export'):
+            self.assertIn(f'make_img bundle --build-type Debug {command}', str(run.status))
+        self.assertFalse(run.configured or run.built or run.invocations or run.stdout)
+
+    def test_prerequisite_failure_precedes_configuration_and_keeps_exit_status(self):
+        run = self.dispatch(('probe',), tools=ActionError('TOOL_MISSING', 'missing probe', exit_code=5))
+        self.assertEqual((run.status.code, run.status.exit_code), ('TOOL_MISSING', 5))
+        self.assertIn('No new common package was published', run.stderr)
+        self.assertFalse(run.configured or run.built or run.invocations or run.stdout)
+
+    def test_export_failure_reports_the_common_package_without_a_success_result(self):
+        run = self.dispatch(('probe',), failure=ActionError('TOOL_FAILED', 'probe failed', exit_code=7))
+        self.assertEqual((run.status.code, run.status.exit_code), ('TOOL_FAILED', 7))
+        self.assertTrue(run.configured and run.built)
+        self.assertIn('The common package was published', run.stderr)
+        self.assertIn(str(self.manifest.relative_to(self.paths.project)), run.stderr)
+        self.assertNotIn('Export ready', run.stderr)
+        self.assertEqual(run.stdout, '')
+
+    def test_offline_result_only_reports_the_verified_file_from_the_current_invocation(self):
+        for invalid, expected in (
+                ({'archive_path': str(self.output.with_name('missing.zip'))}, 'ARTIFACT_INVALID'),
+                ({'sha256': 'b' * 64}, 'ARTIFACT_MISMATCH')):
+            with self.subTest(invalid=invalid):
+                run = self.dispatch(('probe',), result={**self.export_result, **invalid})
+                self.assertEqual(run.status.code, expected)
+                self.assertTrue(run.built)
+                self.assertIn('The common package was published', run.stderr)
+                self.assertEqual(run.stdout, '')
+
+    def test_no_export_and_via_are_mutually_exclusive(self):
+        parser = argparse.ArgumentParser()
+        add_commands(parser.add_subparsers())
+        with patch('sys.stderr', io.StringIO()) as stderr, self.assertRaises(SystemExit) as error:
+            parser.parse_args(['make_img', '--no-export', '--via', 'probe'])
+        self.assertEqual(error.exception.code, 2)
+        self.assertIn('not allowed with argument', stderr.getvalue())

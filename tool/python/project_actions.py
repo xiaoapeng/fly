@@ -243,8 +243,13 @@ class Dispatcher:
         key = 'tool_check' if request['operation'] == 'check' else 'handler'
         with TemporaryDirectory(prefix='fly-action-') as scratch:
             command, result_path = self._command(action[key], request, Path(scratch))
-            process = subprocess.run(command, cwd=self.project, env=self._env(), check=False,
-                                     capture_output=capture, text=capture)
+            env = self._env()
+            if capture:
+                # A provider writing to a pipe has no console. Use the same
+                # encoding on both sides even with a legacy system code page.
+                env['PYTHONIOENCODING'] = 'utf-8'
+            process = subprocess.run(command, cwd=self.project, env=env, check=False, capture_output=capture,
+                                     encoding='utf-8' if capture else None, errors='replace' if capture else None)
             try:
                 return self._result(request, result_path, process.returncode)
             except ActionError as error:

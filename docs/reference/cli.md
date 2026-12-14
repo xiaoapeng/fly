@@ -34,7 +34,7 @@
 | `clean` | 通过 CMake 的 `clean` 目标清理编译产物，保留配置。 |
 | `distclean` | 清除 `build/` 及其中的生成配置，保留 `image/`。 |
 | `capabilities [--json]` | 查看应用所选包及依赖、能力、动作和工具状态。用 `--json` 输出机器可读的报告。 |
-| `make_img [包名] [--via PROVIDER]` | 生成通用固件包，省略包名时使用 `default`。也可调用指定提供者导出专用包。 |
+| `make_img [包名] [--via PROVIDER 或 --no-export]` | 生成通用固件包并按工程配置导出离线包。省略包名时使用 `default`。 |
 | `flash-run [target] [--via PROVIDER]` | 用选定提供者加载并运行已发布的固件。 |
 | `log [target] [--via PROVIDER]` | 用指定提供者读取实时或已保存的日志。 |
 | `debug [target] [--via PROVIDER]` | 根据所选调试配置启动 GDB 会话。可用 `--profile PROFILE` 指定配置。 |
@@ -67,7 +67,7 @@ CMake 配置过程用 `prepare` 生成 Kconfig 输出并获取构建使用的 Py
 
 ## 固件动作参数
 
-- `make_img --list` 查询已启用的导出提供者及工具状态。`flash-run`、`log` 和 `debug` 的 `--list` 查询各自动作的提供者。后三个命令省略 `--via` 时使用已配置的默认提供者，或在仅有一个候选时自动选择。
+- `make_img --list` 查询已启用的导出提供者及工具状态。`flash-run`、`log` 和 `debug` 的 `--list` 查询各自动作的提供者。省略 `--via` 时使用已配置的默认提供者，或在仅有一个候选时自动选择。
 - 固件包名对应应用 `CMakeLists.txt` 中 `fly_add_firmware_image()` 的第一个参数。把包名作为位置参数传给 `make_img`，例如 `./build.sh make_img app-release` 或 `build.bat make_img boot-release`。确认包名不存在时，交互终端会列出 SDK 已登记的发布包及对应命令。应用自定义的打包目标仍可用明确包名调用。多个分区可共用一份包，也可独立发布。 [打包声明与示例](../guides/application-workflow.md#配置固件分区)
 - 固件动作省略包名时使用 `default`。用 `--build-type TYPE` 指定构建类型，省略时读取当前 CMake 配置，首次默认 `Release`。
 - `--artifact PATH` 选取已有固件包的 `manifest.json`。例如 `make_img --via jlink --artifact PATH` 可导出已有固件。已发布的旧版通用包可直接使用，沿用原清单和工件 ID。校验时会核对归档芯片型号与当前应用是否一致。所选工具包仍使用当前应用的板卡、核心和工具设置运行。
@@ -75,4 +75,6 @@ CMake 配置过程用 `prepare` 生成 Kconfig 输出并获取构建使用的 Py
 - Renode 的 `flash-run` 支持 `--duration-ms N`，可指定 1 到 60000 毫秒的虚拟运行时间。
 - 调试多分区固件归档时，用 `debug --artifact PATH --partition PARTITION` 选择分区。外部 GDB 服务使用支持该模式的调试配置，并用 `--endpoint HOST:PORT` 指定地址。
 
-`make_img` 默认生成通用固件包。用 `make_img --via PROVIDER` 同时生成提供者的专用包。显式加 `--artifact` 时，校验选中的归档，有提供者时再导出对应的专用包。自动化仍从 JSON 读取完整工件 ID，J-Link 导出结果的 `archive_path` 指向实际 ZIP。 [ZIP 文件名](../guides/application-workflow.md#zip-文件名)
+`make_img` 在有默认导出工具或只有一个导出工具时同时生成离线 ZIP。没有导出工具时只生成通用包。多个导出工具且未设默认时，在构建打包前列出选择。用 `--via PROVIDER` 明确选用工具，或用 `--no-export` 只生成通用包。两个选项互斥。
+
+`make_img --artifact PATH` 只校验所选的已有归档，追加 `--via PROVIDER` 才会导出该归档。普通打包的 JSON 仍返回通用包清单和完整工件 ID。显式导出返回导出结果，其 `archive_path` 指向实际 ZIP。 [离线包用法](../guides/application-workflow.md#使用-j-link-离线包)

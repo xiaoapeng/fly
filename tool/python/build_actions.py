@@ -2,7 +2,9 @@
 
 import argparse
 import json
+import sys
 from contextlib import nullcontext
+from hashlib import sha256
 from subprocess import CalledProcessError
 from tempfile import TemporaryDirectory
 from pathlib import Path
@@ -11,7 +13,7 @@ from time import monotonic
 from action_protocol import ActionError, HASH_PATTERN, ID_PATTERN, KEY_PATTERN, read_json, string
 from build_reporting import archive_file, artifact_summary, package_choices, run_hints, run_summary
 from cmake_package_targets import configured_package_targets, request as request_package_targets
-from user_guidance import BuildOutput, app_path, emit, enabled
+from user_guidance import BuildOutput, app_path, build_command, emit, enabled
 from project_actions import (Dispatcher, binding_key, build_tree_lock, choose_profile, file_lock, parse_endpoint,
                              project_fingerprint, verify_build_symbols)
 
@@ -41,7 +43,7 @@ def add_commands(subparsers):
     capabilities.add_argument('--endpoint', type=parse_endpoint, metavar='HOST:PORT',
                               help='Check an external debug profile with this endpoint')
     for name, help_text in (
-        ('make_img', 'Build a common firmware archive, or export it with --via.'),
+        ('make_img', 'Build firmware and export it with the selected provider.'),
         ('flash-run', 'Load and start a published firmware archive.'),
         ('log', 'Read logs from a provider.'),
         ('debug', 'Debug a build or a firmware archive.'),
@@ -51,7 +53,12 @@ def add_commands(subparsers):
         target_help = ('Firmware package name (builds NAME_make_img, default: default)'
                        if name == 'make_img' else 'Named image target (default: default)')
         command.add_argument('target', nargs='?', help=target_help)
-        command.add_argument('--via', metavar='PROVIDER', help='Choose an enabled provider')
+        provider = command
+        if name == 'make_img':
+            provider = command.add_mutually_exclusive_group()
+            provider.add_argument('--no-export', action='store_true',
+                                  help='Publish only the common firmware archive')
+        provider.add_argument('--via', metavar='PROVIDER', help='Choose an enabled provider')
         command.add_argument('--list', action='store_true', help='List providers and tool status')
         command.add_argument('--artifact', type=Path, help='Use this immutable firmware manifest.json')
         command.add_argument('--build-type', help='Select the build configuration')
@@ -108,6 +115,60 @@ def _package_result(paths, receipt, target, build_type, cache):
                 or not zip_path.is_file() or zip_path.resolve() != zip_path):
             raise ActionError('ARTIFACT_INVALID', f'ZIP produced by this build is unavailable: {zip_path}')
     return archive, 'Package reused' if value['reused'] else 'Package published', zip_path
+
+
+def _select_export(dispatcher, args):
+    if args.via:
+        return dispatcher.select('export', args.via)
+    if args.artifact is not None or args.no_export:
+        return None
+    providers = sorted(provider for name, provider in dispatcher.composition.actions if name == 'export')
+    if not providers:
+        return None
+    try:
+        return dispatcher.select('export')
+    except ActionError as error:
+        if error.code != 'AMBIGUOUS_PROVIDER':
+            raise
+        command = ['make_img']
+        if args.target:
+            command.append(args.target)
+        if args.build_type:
+            command.extend(('--build-type', args.build_type))
+        try:
+            choices = [build_command(*command, '--via', provider) for provider in providers]
+            choices.append(build_command(*command, '--no-export'))
+        except ValueError:
+            raise error from None
+        raise ActionError(error.code, 'Choose an export provider, or publish only the common package:\n  '
+                          + '\n  '.join(choices), exit_code=error.exit_code) from error
+
+
+def _verified_export_path(data):
+    archive = Path(data['archive_path'])
+    try:
+        if not archive.is_file():
+            raise FileNotFoundError(archive)
+        digest = sha256()
+        with archive.open('rb') as stream:
+            for block in iter(lambda: stream.read(1024 * 1024), b''):
+                digest.update(block)
+    except OSError as error:
+        raise ActionError('ARTIFACT_INVALID', f'Export archive is unavailable: {archive}') from error
+    if digest.hexdigest() != data['sha256']:
+        raise ActionError('ARTIFACT_MISMATCH', f'Export archive hash differs from the provider result: {archive}')
+    return archive
+
+
+def _report_export_failure(paths, manifest, disposition):
+    states = {
+        'Package published': 'The common package was published.',
+        'Package reused': 'The common package was reused.',
+        'Current package verified': 'The current common package was verified. New publication was not confirmed.',
+        'Existing package verified': 'The existing manifest was verified. No new common package was published.',
+    }
+    print(f'Export did not complete. {states[disposition]} Manifest {app_path(paths.project, manifest)}',
+          file=sys.stderr, flush=True)
 
 
 def _build_elf(paths, build_type, dispatcher):
@@ -170,7 +231,7 @@ def execute(paths, args, *, cache, configure, build_target, started=None):
         _execute_binding(paths, dispatcher, args.ide_binding)
         return
 
-    action = dispatcher.select(name, args.via) if command != 'make_img' or args.via else None
+    action = _select_export(dispatcher, args) if command == 'make_img' else dispatcher.select(name, args.via)
     profile = None
     artifact_path = args.artifact
     pack_guided = command == 'make_img' and enabled()
@@ -183,8 +244,9 @@ def execute(paths, args, *, cache, configure, build_target, started=None):
         if action:
             try:
                 dispatcher.require_tools(action, target, 'artifact')
-            except (OSError, ValueError):
-                emit('Export prerequisites failed. No new common package was published.')
+            except (OSError, ValueError, KeyboardInterrupt):
+                print('Export prerequisites failed. No new common package was published.',
+                      file=sys.stderr, flush=True)
                 raise
         with build_tree_lock(paths.project), TemporaryDirectory(prefix='fly-package-result-') as scratch:
             receipt = Path(scratch) / 'receipt.json'
@@ -251,17 +313,18 @@ def execute(paths, args, *, cache, configure, build_target, started=None):
 
             package_zip = find_payload_zip(artifact_path, artifact)
         artifact_summary(paths.project, artifact, artifact_path, disposition, started, output, zip_path=package_zip)
+    artifact_result = {**input_data, 'target': target, 'build_type': build_type}
     if not action:
         if pack_guided and disposition != 'Current package verified':
             run_hints(dispatcher, target, artifact_path)
-        print(json.dumps({**input_data, 'target': target, 'build_type': build_type}))
+        print(json.dumps(artifact_result))
         return
 
     try:
         dispatcher.require_tools(action, target, kind, profile)
-    except (OSError, ValueError):
-        if pack_guided:
-            emit(f'Export did not complete. {disposition}. Manifest {app_path(paths.project, artifact_path)}')
+    except (OSError, ValueError, KeyboardInterrupt):
+        if command == 'make_img':
+            _report_export_failure(paths, artifact_path, disposition)
         raise
     options = {}
     if command == 'flash-run' and args.duration_ms is not None:
@@ -284,24 +347,31 @@ def execute(paths, args, *, cache, configure, build_target, started=None):
                                          options=options, build_type=build_type)
             data = dispatcher.execute_debug(action, request, profile, elf, debug_file, artifact=artifact)
     else:
-        request = dispatcher.request(action, 'execute', target=target, input_data=input_data,
-                                     options=options, build_type=build_type)
         try:
-            data = (dispatcher.flash_run(action, request, artifact) if name == 'flash-run'
-                    else dispatcher.invoke(action, request))
-        except (OSError, ValueError):
-            if pack_guided:
-                emit(f'Export did not complete. {disposition}. Manifest {app_path(paths.project, artifact_path)}')
+            request = dispatcher.request(action, 'execute', target=target, input_data=input_data,
+                                         options=options, build_type=build_type)
+            if command == 'make_img':
+                # Preserve the default command's machine output while retaining
+                # the explicit provider's existing output when --via was requested.
+                data = dispatcher.invoke(action, request, capture=not args.via)
+                export_path = _verified_export_path(data)
+            elif name == 'flash-run':
+                data = dispatcher.flash_run(action, request, artifact)
+            else:
+                data = dispatcher.invoke(action, request)
+        except (OSError, ValueError, KeyboardInterrupt):
+            if command == 'make_img':
+                _report_export_failure(paths, artifact_path, disposition)
             raise
     if pack_guided:
         emit(f'Export ready · {action["provider"]} · {target} / {build_type}')
-        archive_file('Export archive', Path(data['archive_path']))
+        archive_file('Export archive', export_path)
         if disposition != 'Current package verified':
             run_hints(dispatcher, target, artifact_path)
     elif name == 'flash-run':
         run_summary(dispatcher, action, target, data, artifact_path=artifact_path, artifact=artifact)
     if name != 'log':
-        print(json.dumps(data))
+        print(json.dumps(artifact_result if command == 'make_img' and not args.via else data))
 
 
 def _execute_binding(paths, dispatcher, binding_id):
