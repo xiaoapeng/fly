@@ -1,6 +1,7 @@
 """Contract and round-trip tests for the common firmware artifact."""
 
 from datetime import datetime, timezone
+import errno
 from hashlib import sha256
 import json
 import os
@@ -18,6 +19,7 @@ import zlib
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 
 import firmware_payload as payload
+import firmware_zip
 
 
 ARM_GCC = shutil.which("arm-none-eabi-gcc")
@@ -171,6 +173,34 @@ class PayloadTests(unittest.TestCase):
         self.assertEqual(list(expected.parent.parent.glob("*.zip")), [archive])
         self.assertEqual((pointer.read_bytes(), archive.read_bytes()), previous)
         payload.load_artifact(expected)
+
+    @unittest.skipIf(os.name == "nt", "The Windows publisher does not try hard links")
+    def test_zip_failure_on_no_link_filesystem_keeps_current_artifact(self):
+        original = self.package()
+        archive = self.archive(original)
+        pointer = archive.with_name("CURRENT.json")
+        index = self.project / "image" / "CURRENT.json"
+        original_bytes = {path: path.read_bytes() for path in (archive, pointer, index)}
+        initial_dirs = {path for path in archive.parent.iterdir() if path.is_dir()}
+        outside_zip = []
+
+        def copy_claims_name(_staged, destination):
+            with ZipFile(destination, "x") as other:
+                other.writestr("unrelated.txt", "copied by another program")
+            outside_zip.append(destination)
+            raise OSError(errno.ENOTSUP, "hard links unavailable")
+
+        self.raw.write_bytes(b"NEW FIRMWARE")
+        with patch.object(firmware_zip.os, "link", side_effect=copy_claims_name):
+            with self.assertRaises(OSError):
+                self.package()
+
+        occupied, = outside_zip
+        with ZipFile(occupied) as other:
+            self.assertEqual(other.namelist(), ["unrelated.txt"])
+        self.assertEqual({path: path.read_bytes() for path in original_bytes}, original_bytes)
+        self.assertEqual({path for path in archive.parent.iterdir() if path.is_dir()}, initial_dirs)
+        self.assertEqual(payload.find_artifact(self.project, "default", "Release"), Path(original["manifest_path"]))
 
     def test_same_name_and_versions_keep_different_firmware_zip_files(self):
         first = self.package()

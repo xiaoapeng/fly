@@ -191,6 +191,36 @@ class JLinkExportTests(unittest.TestCase):
             self.assertEqual(zipped.read(entry), asset)
         self.assertEqual(original.read_bytes(), previous)
 
+    def test_asset_truncated_after_opening_is_not_exported(self):
+        victim, _ = self.assets[0]
+        asset = b"A" * (2 * 1024 * 1024)
+        victim.write_bytes(asset)
+        original = self.assert_archive(self.export())
+        previous = original.read_bytes()
+        current = self.manifest_path.parent.parent / "CURRENT.json"
+        pointer = current.read_bytes()
+        copy_file = provider.shutil.copyfileobj
+
+        def truncate_then_copy(stream, destination):
+            if Path(stream.name) == victim:
+                self.assertEqual(stream.tell(), 80)  # The valid tool header was already read.
+                with victim.open("r+b") as changing:
+                    changing.truncate(128 * 1024)
+            return copy_file(stream, destination)
+
+        with patch.object(provider.shutil, "copyfileobj", side_effect=truncate_then_copy):
+            with self.assertRaisesRegex(ProviderError, "rtt-shell changed") as failed:
+                self.export()
+        self.assertEqual(failed.exception.code, "ARTIFACT_MISMATCH")
+        self.assertEqual(list(original.parent.glob("*.zip")), [original])
+        self.assertFalse(list(original.parent.glob(".export-*")))
+        self.assertEqual(original.read_bytes(), previous)
+        self.assertEqual(current.read_bytes(), pointer)
+
+        victim.write_bytes(asset)
+        self.assertEqual(self.assert_archive(self.export()), original)
+        self.assertEqual(original.read_bytes(), previous)
+
     def test_missing_zip_restores_original_name_and_corrupt_name_is_not_overwritten(self):
         first = self.assert_archive(self.export())
         first.unlink()
