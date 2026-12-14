@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from platform import system
 import shutil
 import stat
 import sys
@@ -112,22 +113,35 @@ def _entry(name, mode):
     return entry
 
 
+def _asset_mode(name, source_mode):
+    # Only the Unix RTT readers are executed with POSIX permission checks.
+    if name.endswith("/rtt-shell") and (system() == "Windows" or source_mode & 0o111):
+        return 0o755
+    return 0o644
+
+
 def _write_file(output, name, source, mode=None):
     with source.open("rb") as stream:
         metadata = os.fstat(stream.fileno())
+        header = b""
         if mode is None:
-            mode = stat.S_IMODE(metadata.st_mode) & 0o777
-            if os.name == "nt" and source.name == "rtt-shell":
-                mode |= 0o111  # Windows cannot record the Unix reader's execute bits.
+            mode = _asset_mode(name, metadata.st_mode)
+            # Read and keep the prefix from the very stream used to write the ZIP.
+            # A previous path check cannot vouch for assets that changed since.
+            header = stream.read(80)
+            if not header or header.startswith(b"version https://git-lfs.github.com/spec/v1"):
+                raise ProviderError("TOOL_MISSING",
+                                    f"{source} is empty or an LFS pointer; run git lfs pull in the FLY SDK")
         entry = _entry(name, mode)
         entry.file_size = metadata.st_size
         with output.open(entry, "w") as destination:
+            destination.write(header)
             shutil.copyfileobj(stream, destination)
 
 
-def _members(path):
+def _members(source):
     """Read entries to check their CRCs and identify the content independent of the ZIP encoding."""
-    with ZipFile(path) as archive:
+    with ZipFile(source) as archive:
         members = {}
         occupied = set()
         for entry in archive.infolist():
@@ -140,12 +154,16 @@ def _members(path):
     return members
 
 
-def _matches_export(path, members):
+def _reusable_digest(path, members):
     try:
-        return _members(path) == members
+        with path.open("rb") as stream:
+            if _members(stream) == members:
+                stream.seek(0)
+                return _digest(stream)
     except Exception:
-        # An unreadable ZIP is not proof that its name belongs to this export.
-        return False
+        # A ZIP that cannot be read and matched cannot be reused.
+        return None
+    return None
 
 
 def _stage_zip(staged, path, manifest, settings, assets):
@@ -204,13 +222,22 @@ def export(request, path, manifest, settings):
         # Hash the portable entry metadata and uncompressed content hashes.
         identity = json.dumps(members, sort_keys=True, separators=(",", ":")).encode("utf-8")
         export_id = hashlib.sha256(identity).hexdigest()
+        reusable = {}
+
+        def matches(candidate):
+            digest = _reusable_digest(candidate, members)
+            if digest is None:
+                return False
+            reusable[candidate] = digest
+            return True
+
         with file_lock(archive_dir / ".publish.lock"):
-            archive = select_zip_path(archive_dir, manifest, "jlink-offline", export_id=export_id,
-                                      matches=lambda candidate: _matches_export(candidate, members))
-            if not archive.exists():
+            archive = select_zip_path(archive_dir, manifest, "jlink-offline", export_id=export_id, matches=matches)
+            sha256 = reusable.get(archive)
+            if sha256 is None:
+                with staged.open("rb") as stream:
+                    sha256 = _digest(stream)
                 publish_new_zip(staged, archive)
-            with archive.open("rb") as stream:
-                sha256 = _digest(stream)
     print(f"J-Link export {artifact_id}: {archive}", flush=True)
     return {"artifact_id": artifact_id, "archive_path": str(archive), "sha256": sha256}
 

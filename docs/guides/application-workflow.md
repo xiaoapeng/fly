@@ -99,6 +99,8 @@ quick-demo_firmware_Release_default_APP-v1.2.3_BOOT-v1.0.0_499fe71408e1.zip
 
 文件名最多 200 个 ASCII 字符，含 `.zip`。超长字段保留可读前缀和固定摘要，例如发布包名 `production-release-with-remote-telemetry` 缩短为 `production-release-eb475945`。名称冲突时会延长 ID。Windows 下若项目根目录本身很长，可把工程放到更短的路径。
 
+新版执行普通 `make_img` 时会为匹配的历史归档发布可读名称的通用 ZIP，保留旧 ZIP 和完整工件 ID。使用 `--artifact` 显式选中历史清单只会校验指定归档，或按需导出专用 ZIP。
+
 交互终端会分别显示本次通用 ZIP 和离线导出的实际文件名与绝对路径。历史哈希命名 ZIP 仍可原样使用。解压后用 `--artifact` 指向其 `manifest.json`。完整工件 ID 仍保存在清单和命令的 JSON 响应中。 [CLI 参考](../reference/cli.md#固件动作参数)
 
 ### 配置固件分区
