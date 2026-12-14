@@ -135,12 +135,12 @@ class JLinkExportTests(unittest.TestCase):
         self.assertEqual(missing.returncode, 127)
         self.assertIn("install SEGGER J-Link Commander", missing.stderr)
 
-    def _build_rtt_elf(self, name, flash, rtt, *, strip_all=False):
+    def _build_rtt_elf(self, name, flash, rtt, *, strip_all=False, section_flags="aw"):
         build = self.project / "build"
         build.mkdir(exist_ok=True)
         source = build / f"{name}.s"
         source.write_text(".thumb\n.text\n.global entry\nentry: b .\n"
-                          '.section .rtt,"aw",%nobits\n.global _SEGGER_RTT\n'
+                          f'.section .rtt,"{section_flags}",%nobits\n.global _SEGGER_RTT\n'
                           ".type _SEGGER_RTT, %object\n_SEGGER_RTT: .space 32\n", encoding="utf-8")
         script = build / f"{name}.ld"
         script.write_text(f"ENTRY(entry)\nSECTIONS {{ .text {flash:#x} : {{ *(.text) }}\n"
@@ -179,6 +179,27 @@ class JLinkExportTests(unittest.TestCase):
             with ZipFile(archive) as zipped:
                 self.assertEqual(zipped.read("rtt-addresses.tsv"),
                                  b"APP\tv1.2.3\t" + app_rtt + b"\nBOOT\tv1.0.0\t0x20002100\n")
+
+    @unittest.skipUnless(ARM_GCC and ARM_OBJCOPY, "ARM GNU toolchain unavailable")
+    def test_rtt_table_skips_flash_and_read_only_symbols(self):
+        raw_boot, elf_boot, debug_boot = self._build_rtt_elf(
+            "boot", 0x08004000, 0x20004100, section_flags="a")
+        for app_rtt, expected in ((0x08001000, b""), (0x20001000, b"APP\tv1.2.3\t0x20001000\n")):
+            with self.subTest(app_rtt=hex(app_rtt)):
+                raw_app, elf_app, debug_app = self._build_rtt_elf("app", 0x08000000, app_rtt)
+                result = create_payload(
+                    self.project, target="default", build_type="Release", chip="fixture",
+                    firmware_name="segger-placements", firmware_parts=[
+                        f"APP:1.2.3:0x08000000:0x2000:{raw_app}",
+                        f"BOOT:1.0.0:0x08004000:0x2000:{raw_boot}"],
+                    symbols={"APP": (elf_app, debug_app), "BOOT": (elf_boot, debug_boot)}, objcopy=ARM_OBJCOPY)
+                manifest_path = Path(result["manifest_path"])
+                self.manifest = load_artifact(manifest_path)
+                archive = self.assert_archive(self.export(manifest_path=manifest_path))
+                with ZipFile(archive) as zipped:
+                    self.assertEqual(zipped.read("rtt-addresses.tsv"), expected)
+                    self.assertIn(b"APP.bin", zipped.read("download.jlink"))
+                    self.assertIn(b"BOOT.bin", zipped.read("download.jlink"))
 
     def test_reuse_ignores_timestamps_and_compression_without_replacing_zip(self):
         first = self.assert_archive(self.export())

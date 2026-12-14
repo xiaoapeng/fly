@@ -82,7 +82,7 @@ def _settings_table(settings):
     return "".join(f"{field}\t{value}\n" for field, value in zip(fields, settings))
 
 
-def _rtt_addresses(path, part):
+def _rtt_addresses(path, part, programmed_ranges):
     symbols = part["symbols"]
     if not symbols:
         return []
@@ -94,19 +94,28 @@ def _rtt_addresses(path, part):
         if len(content) != record["size"] or hashlib.sha256(content).hexdigest() != record["sha256"]:
             raise ProviderError("ARTIFACT_MISMATCH", f"{record['path']} changed during J-Link export")
         try:
-            addresses = ElfImage(content).defined_symbol_addresses("_SEGGER_RTT")
+            addresses = ElfImage(content).writable_symbol_addresses("_SEGGER_RTT")
         except ValueError:
             # An optional symbol table may be missing or use an unsupported form.
             continue
-        addresses = [address for address in addresses if 0 < address <= 0xffffffff]
+        addresses = [
+            address for address in addresses if 0 < address <= 0xffffffff
+            and not any(start <= address < end for start, end in programmed_ranges)
+        ]
         if addresses:
             return addresses
     return []
 
 
 def _rtt_table(path, partitions):
+    # Trust the selected archive's programmed ranges. The consuming board's
+    # present-day memory layout may differ from the one that produced the ELF.
+    programmed_ranges = []
+    for part in partitions:
+        start = int(part["address"], 16)
+        programmed_ranges.append((start, start + part["capacity"]))
     return "".join(f"{part['name']}\t{part['version']}\t{address:#x}\n"
-                   for part in partitions for address in _rtt_addresses(path, part))
+                   for part in partitions for address in _rtt_addresses(path, part, programmed_ranges))
 
 
 def _files(partitions):

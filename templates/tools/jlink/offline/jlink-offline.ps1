@@ -163,7 +163,7 @@ try {
 }
 
 if (-not $noWait) {
-    if ($exitCode -eq 0) {
+    if ($mode -eq 'burn' -and $exitCode -eq 0) {
         [Console]::WriteLine('This window will close in 10 seconds.')
         Start-Sleep -Seconds 10
     } else {
