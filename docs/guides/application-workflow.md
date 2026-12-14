@@ -85,7 +85,9 @@ cmake --build build/cmake
 
 在应用根目录运行 `./build.sh make_img` 即可构建并打包模板预设的 `default` 固件包。发布其他包时，把包名作为位置参数传入，例如 `./build.sh make_img app-release`。Windows 使用 `build.bat` 和相同的参数。通用固件目录和 ZIP 位于 `image/<包名>/<构建类型>/`，每次发布的目录名为 `<artifact-id>`，包含 `manifest.json`、各分区的最终 BIN 和已提供的符号文件。相同包名和构建类型下的 `CURRENT.json` 指向最近发布的归档。输入和归档校验一致时复用已有包。ZIP 缺失或损坏时，只要归档目录及内容仍通过校验，就可用原工件 ID 重建 ZIP。
 
-`./build.sh distclean` 清理 `build/`，固件包仍可通过 `--artifact /path/to/manifest.json` 使用。运行 `./build.sh make_img --via jlink` 同时生成通用 ZIP 和含 J-Link 脚本及 SDK 二进制资源的离线 ZIP。使用 `./build.sh make_img --via jlink --artifact /path/to/manifest.json` 从指定归档导出离线 ZIP。直接通过 CMake 构建的应用可以构建 `default_make_img` 目标打包。
+应用只选择了 J-Link 或同时选择 J-Link 和 Renode 时，`./build.sh make_img` 同时生成通用 ZIP 和 J-Link 离线 ZIP。Renode 提供仿真动作。只需要通用包时可用 `./build.sh make_img --no-export`，需要明确选择时用 `./build.sh make_img --via jlink`。对于多个导出工具，生成应用时可以用 `--default export=jlink` 设定默认值。直接构建 CMake 的 `default_make_img` 生成通用包。
+
+`./build.sh distclean` 清理 `build/` 后，已发布的固件包仍可用 `make_img --artifact /path/to/manifest.json` 校验。追加 `--via jlink` 从这份归档导出离线 ZIP。
 
 ### ZIP 文件名
 
@@ -104,6 +106,12 @@ quick-demo_firmware_Release_default_APP-v1.2.3_BOOT-v1.0.0_499fe71408e1.zip
 发布时，文件系统需要支持硬链接或排他重命名。若当前目录不支持，请把工程放到支持其中一种操作的本地文件系统后重试。
 
 交互终端会分别显示本次通用 ZIP 和离线导出的实际文件名与绝对路径。历史哈希命名 ZIP 仍可原样使用。解压后用 `--artifact` 指向其 `manifest.json`。完整工件 ID 仍保存在清单和命令的 JSON 响应中。 [CLI 参考](../reference/cli.md#固件动作参数)
+
+### 使用 J-Link 离线包
+
+解压完整的离线 ZIP。Windows 双击 `burn.bat` 烧录，或双击 `log.bat` 查看 RTT。烧录成功后结果停留约 10 秒，失败会停留并保留工具的报错。日志结束时会显示保存路径。自动化可加 `--nowait` 跳过停留，底层工具的退出码仍会返回。Linux/macOS 用 `./burn.sh` 和 `./log.sh`，烧录依赖本机的 `JLinkExe`，也可用 `JLINK_EXE` 指定其路径。接收方可以独立使用解压后的离线包。
+
+日志实时显示并追加到解压目录的 `log.txt`。每次启动日志都会写入会话时间。地址取自这份归档的 ELF 或配套调试文件，历史包再导出时也沿用其对应符号。只有一个不同地址时会自动使用，并显示对应分区。多个地址时会列出分区、版本和地址。用 `log.bat --partition APP` 或 `./log.sh --partition APP` 选择分区，或用 `--scan` 让 RTT 工具扫描。没有可用地址时直接走扫描。当前随包的 RTT 读取器即时保存完整日志行。退出前未换行的末段可能只显示在终端。读取器发生错误时，请同时查看终端原始诊断。
 
 ### 配置固件分区
 

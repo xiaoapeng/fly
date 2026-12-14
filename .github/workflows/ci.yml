@@ -124,7 +124,7 @@ jobs:
           python3 -m venv .venv
           .venv/bin/python -m pip install kconfiglib requests
       - name: Verify firmware ZIP publication
-        run: .venv/bin/python -m unittest tool.test.test_firmware_zip tool.test.test_jlink_export
+        run: .venv/bin/python -m unittest tool.test.test_firmware_zip tool.test.test_jlink_export tool.test.test_jlink_offline_posix
       - name: Build generated macOS project
         run: .venv/bin/python tool/test/check_standalone_projects.py --matrix host
 
@@ -149,7 +149,7 @@ jobs:
           python -m venv .venv
           & .\.venv\Scripts\python.exe -m pip install kconfiglib requests
       - name: Verify firmware ZIP publication
-        run: .\.venv\Scripts\python.exe -m unittest tool.test.test_firmware_zip tool.test.test_jlink_export
+        run: .\.venv\Scripts\python.exe -m unittest tool.test.test_firmware_zip tool.test.test_jlink_export tool.test.test_jlink_offline_windows
       - name: Build generated Windows project
         run: .\.venv\Scripts\python.exe tool/test/check_standalone_projects.py --matrix host
       - name: Verify Windows generator and application launchers

@@ -1,4 +1,4 @@
-"""Read the load image and debug link of a standalone ELF without a toolchain."""
+"""Read the load image, symbols and debug link of an ELF without a toolchain."""
 
 from dataclasses import dataclass
 import struct
@@ -19,6 +19,8 @@ class ElfImage:
             raise ValueError("unknown ELF word size or byte order")
         wide = data[4] == 2
         self.endian = "<" if data[5] == 1 else ">"
+        self._wide = wide
+        self._data = data
         header_fmt = "HHIQQQIHHHHHH" if wide else "HHIIIIIHHHHHH"
         ph_fmt = "IIQQQQQQ" if wide else "IIIIIIII"
         sh_fmt = "IIQQQQIIQQ" if wide else "IIIIIIIIII"
@@ -43,7 +45,8 @@ class ElfImage:
                 self._slice(data, offset, length)
                 segments.append((offset, vma, lma, length, memsize))
 
-        sections = [self._unpack(sh_fmt, data, shoff + index * shsize) for index in range(shcount)]
+        sections = self._headers = [self._unpack(sh_fmt, data, shoff + index * shsize)
+                                    for index in range(shcount)]
         names = self._slice(data, sections[names_idx][4], sections[names_idx][5])
         self.sections = {}
         loadable = []
@@ -81,6 +84,31 @@ class ElfImage:
         if offset + size > len(data):
             raise ValueError("ELF section exceeds file size")
         return data[offset:offset + size]
+
+    def defined_symbol_addresses(self, name):
+        """Find defined symbols in allocated sections, or absolute linker symbols."""
+        symbol_name = name.encode("ascii") + b"\0"
+        fmt = "IBBHQQ" if self._wide else "IIIBBH"
+        size = struct.calcsize(self.endian + fmt)
+        addresses = set()
+        for _, kind, _, _, offset, length, link, _, _, stride in self._headers:
+            if kind not in (2, 11):  # SHT_SYMTAB or SHT_DYNSYM
+                continue
+            if stride < size or length % stride or not 0 < link < len(self._headers):
+                raise ValueError("invalid ELF symbol table")
+            strings = self._headers[link]
+            if strings[1] != 3:  # SHT_STRTAB
+                raise ValueError("ELF symbol table has no string table")
+            names = self._slice(self._data, strings[4], strings[5])
+            for start in range(offset, offset + length, stride):
+                fields = self._unpack(fmt, self._data, start)
+                name_at = fields[0]
+                if not names.startswith(symbol_name, name_at):
+                    continue
+                section, address = (fields[3], fields[4]) if self._wide else (fields[5], fields[1])
+                if section == 0xfff1 or (0 < section < len(self._headers) and self._headers[section][2] & 0x2):
+                    addresses.add(address)
+        return sorted(addresses)
 
     def verify_binary(self, binary, address, capacity):
         if not self.loadable:

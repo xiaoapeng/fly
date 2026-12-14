@@ -1,0 +1,174 @@
+$ErrorActionPreference = 'Stop'
+
+function Require-File($RelativePath) {
+    $path = Join-Path $PSScriptRoot $RelativePath
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        throw "Missing package file $path. Extract the complete J-Link ZIP and try again."
+    }
+    return $path
+}
+
+function Get-JLinkSettings {
+    $settings = @{}
+    $path = Require-File 'jlink-settings.tsv'
+    foreach ($line in [IO.File]::ReadAllLines($path, [Text.Encoding]::UTF8)) {
+        $name, $value = $line -split "`t", 2
+        if (-not $name -or -not $value -or $value.Contains("`t") -or $settings.ContainsKey($name)) {
+            throw 'Invalid jlink-settings.tsv. Extract a new copy of the package.'
+        }
+        $settings[$name] = $value
+    }
+    foreach ($name in 'device', 'interface', 'speed', 'scan_chain') {
+        if (-not $settings.ContainsKey($name)) {
+            throw "Missing $name in jlink-settings.tsv. Extract a new copy of the package."
+        }
+    }
+    return $settings
+}
+
+function Get-RttAddress($Partition, $Scan) {
+    if ($Scan) {
+        [Console]::WriteLine('RTT address: scanning as requested.')
+        return
+    }
+
+    $path = Require-File 'rtt-addresses.tsv'
+    $candidates = @(
+        foreach ($line in [IO.File]::ReadAllLines($path, [Text.Encoding]::UTF8)) {
+            $name, $version, $address = $line -split "`t", 3
+            if ($name -notmatch '^[a-z0-9][a-z0-9_.-]*$' -or $version -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$' -or
+                $address -notmatch '^0x(?:0|[1-9a-f][0-9a-f]*)$') {
+                throw 'Invalid rtt-addresses.tsv. Extract a new copy of the package.'
+            }
+            [PSCustomObject]@{ Partition = $name; Version = $version; Address = $address }
+        }
+    )
+
+    if ($Partition) {
+        $selected = @($candidates | Where-Object { $_.Partition -ceq $Partition })
+    } else {
+        $selected = $candidates
+    }
+    $addresses = @($selected | Select-Object -ExpandProperty Address -Unique)
+    if ($addresses.Count -eq 1) {
+        foreach ($item in $selected) {
+            [Console]::WriteLine("RTT address for $($item.Partition) $($item.Version): $($item.Address)")
+        }
+        return $addresses[0]
+    }
+    if (-not $Partition -and $addresses.Count -eq 0) {
+        [Console]::WriteLine('No RTT symbol address in this package. Scanning for the RTT control block.')
+        return
+    }
+
+    [Console]::Error.WriteLine('RTT address candidates:')
+    foreach ($item in $candidates) {
+        [Console]::Error.WriteLine("  $($item.Partition) $($item.Version) at $($item.Address)")
+    }
+    if ($addresses.Count -gt 1 -and -not $Partition) {
+        throw [ArgumentException]::new('Multiple RTT addresses. Run log.bat --partition NAME or log.bat --scan.')
+    }
+    if ($addresses.Count -gt 1) {
+        throw [ArgumentException]::new("Partition $Partition has multiple RTT addresses. Run log.bat --scan.")
+    }
+    throw [ArgumentException]::new("No RTT address for partition $Partition. Select a listed partition or run log.bat --scan.")
+}
+
+$mode = $args[0]
+$noWait = $args -contains '--nowait'
+$scan = $false
+$partition = $null
+$usage = 'Usage: burn.bat [--nowait] | log.bat [--partition NAME | --scan] [--nowait]'
+$stage = 'reading options'
+$exitCode = 2
+$enteredPackage = $false
+try {
+    if ($mode -notin 'burn', 'log') {
+        throw $usage
+    }
+    for ($index = 1; $index -lt $args.Count; $index++) {
+        switch ($args[$index]) {
+            '--nowait' {}
+            '--help' { [Console]::WriteLine($usage); exit 0 }
+            '--scan' {
+                if ($mode -ne 'log') { throw $usage }
+                $scan = $true
+            }
+            '--partition' {
+                $index++
+                if ($mode -ne 'log' -or $partition -or $index -ge $args.Count -or
+                    $args[$index] -notmatch '^[a-z0-9][a-z0-9_.-]*$') { throw $usage }
+                $partition = $args[$index]
+            }
+            default { throw $usage }
+        }
+    }
+    if ($scan -and $partition) { throw $usage }
+
+    $exitCode = 1
+    $stage = 'opening the offline package'
+    Push-Location -LiteralPath $PSScriptRoot
+    $enteredPackage = $true
+    $settings = Get-JLinkSettings
+    if ([Environment]::Is64BitOperatingSystem) {
+        $platformDir = 'tool/jlink/win-x64'
+        $dllName = 'JLink_x64.dll'
+    } else {
+        $platformDir = 'tool/jlink/win-x86'
+        $dllName = 'JLinkARM.dll'
+    }
+    $null = Require-File "$platformDir/$dllName"
+
+    if ($mode -eq 'burn') {
+        $commander = Require-File "$platformDir/JLink.exe"
+        $null = Require-File 'download.jlink'
+        $nativeArgs = @('-ExitOnError', '1', '-NoGui', '1', '-AutoConnect', '1',
+            '-Device', $settings.device, '-If', $settings.interface, '-Speed', $settings.speed,
+            '-JTAGConf', $settings.scan_chain, '-CommandFile', 'download.jlink')
+        $stage = 'programming and verifying firmware'
+        [Console]::WriteLine("Programming and verifying $($settings.device) via $($settings.interface)...")
+        & $commander @nativeArgs
+        $exitCode = $LASTEXITCODE
+        if ($exitCode -ne 0) { throw "J-Link Commander exited with code $exitCode." }
+        [Console]::WriteLine('Firmware programmed and verified. J-Link reset and started the target.')
+    } else {
+        $reader = Require-File "$platformDir/rtt-shell.exe"
+        $stage = 'selecting the RTT address'
+        $address = Get-RttAddress $partition $scan
+        $nativeArgs = @('--device', $settings.device, '--if', $settings.interface.ToLowerInvariant(),
+            '--speed', $settings.speed,
+            '--out_log', 'log.txt')
+        if ($address) { $nativeArgs += @('--addr', $address) }
+
+        $stage = 'opening log.txt'
+        $logPath = Join-Path $PSScriptRoot 'log.txt'
+        $stamp = [DateTime]::UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture)
+        [IO.File]::AppendAllText($logPath, "`r`n--- RTT session started $stamp ---`r`n", [Text.UTF8Encoding]::new($false))
+        [Console]::WriteLine("Saving RTT output to $logPath. Press Ctrl+C to stop.")
+        $stage = 'reading RTT'
+        & $reader @nativeArgs
+        $exitCode = $LASTEXITCODE
+        if ($exitCode -ne 0) { throw "J-Link RTT reader exited with code $exitCode. Log saved to $logPath." }
+        [Console]::WriteLine("Log saved to $logPath")
+    }
+} catch {
+    if ($stage -eq 'selecting the RTT address' -and $_.Exception -is [ArgumentException]) { $exitCode = 2 }
+    if ($exitCode -eq 0) { $exitCode = 1 }
+    [Console]::Error.WriteLine("J-Link $mode failed while ${stage}: $($_.Exception.Message)")
+    if ($stage -in 'programming and verifying firmware', 'reading RTT') {
+        [Console]::Error.WriteLine('Check the probe connection, target power and device/interface. Review the tool output above.')
+    }
+} finally {
+    if ($enteredPackage) { Pop-Location }
+}
+
+if (-not $noWait) {
+    if ($exitCode -eq 0) {
+        [Console]::WriteLine('This window will close in 10 seconds.')
+        Start-Sleep -Seconds 10
+    } else {
+        [Console]::WriteLine('Press Enter or close this window.')
+        $null = [Console]::ReadLine()
+    }
+}
+exit $exitCode
