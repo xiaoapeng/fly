@@ -14,9 +14,8 @@ from zlib import error as CompressionError
 
 sys.path.insert(0, str(Path(os.environ["FLY_SDK_DIR"]) / "tool" / "python"))
 
-from action_protocol import read_json
 from file_lock import file_lock
-from firmware_payload import manifest_file
+from firmware_payload import manifest_file, read_verified_manifest_bytes
 from firmware_zip import publish_new_zip, select_zip_path
 from jlink_support import check_tool, device_settings, materialized, offline_assets, tool, tool_path
 from provider_runtime import ProviderError, provider_main, require_tool, run_child, tool_failed, validate_artifact
@@ -176,16 +175,9 @@ def _stage_zip(staged, path, manifest, settings, assets):
     if len({name.casefold() for name in names}) != len(names):
         raise ProviderError("ARTIFACT_INVALID", "Firmware names conflict with J-Link ZIP members")
 
-    # Freeze the validated manifest before assembling the ZIP. Verify the
-    # staged payload against it below in case the source changed during export.
-    snapshot = staged.with_name("manifest.json")
-    manifest_bytes = path.read_bytes()
-    snapshot.write_bytes(manifest_bytes)
-    if read_json(snapshot) != manifest:
-        raise ProviderError("ARTIFACT_MISMATCH", "Firmware manifest changed during J-Link export")
-
+    manifest_bytes = read_verified_manifest_bytes(path, manifest)
     with ZipFile(staged, "w", ZIP_DEFLATED) as output:
-        _write_file(output, "manifest.json", snapshot, 0o644)
+        output.writestr(_entry("manifest.json", 0o644), manifest_bytes)
         for record in records:
             _write_file(output, record["path"], manifest_file(path, record), 0o644)
         for name, body in scripts.items():

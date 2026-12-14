@@ -452,9 +452,8 @@ class _ZipMember(NamedTuple):
     digest: str
 
 
-def _zip_members(manifest_path, manifest):
-    # Preserve existing manifest bytes, but verify the bytes we record are
-    # still the exact JSON value already validated by load_artifact().
+def read_verified_manifest_bytes(manifest_path, manifest):
+    """Read the exact source bytes and compare them to an already verified manifest."""
     try:
         content = manifest_path.read_bytes()
         recorded = json.loads(content.decode("utf-8"), object_pairs_hook=_strict_object)
@@ -462,7 +461,12 @@ def _zip_members(manifest_path, manifest):
     except (OSError, ValueError) as error:
         raise ArtifactError(f"Cannot read manifest for ZIP publication: {error}") from error
     if not unchanged:
-        raise ArtifactError("Manifest changed before ZIP publication")
+        raise ArtifactError("Manifest changed before ZIP publication", "ARTIFACT_MISMATCH")
+    return content
+
+
+def _zip_members(manifest_path, manifest):
+    content = read_verified_manifest_bytes(manifest_path, manifest)
     files = {"manifest.json": _ZipMember(manifest_path, len(content), _digest(content))}
     for part in manifest["partitions"]:
         records = [part["bin"]]
