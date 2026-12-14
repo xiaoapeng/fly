@@ -102,10 +102,11 @@ fly_add_firmware_image(app-release IMAGE_NAME fixture CHIP test
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30)
 
                 args = SimpleNamespace(command='make_img', target='typo', build_type='Debug',
-                                       tool=[], list=False, via=None, artifact=None)
+                                       tool=[], list=False, via=None, artifact=None, no_export=False)
                 callbacks = dict(cache=get_cmake_cache_value, configure=configure, build_target=build_target)
                 with patch('build_actions.Dispatcher') as dispatcher, patch('build_actions.enabled', return_value=True), patch(
                         'build_reporting.enabled', return_value=True), patch('user_guidance.enabled', return_value=True):
+                    dispatcher.return_value.composition.actions = {}
                     dispatcher.return_value.artifact.side_effect = load_artifact
                     with redirect_stderr(io.StringIO()) as stderr, self.assertRaises(MissingPackageTarget) as failure:
                         execute(paths, args, **callbacks)

@@ -538,7 +538,7 @@ fly_add_firmware_image(bundle
     DEPENDS fly_app test_bootloader
 )
 ''', encoding="utf-8")
-    command = entrypoint(project, "build", "make_img", "bundle")
+    command = entrypoint(project, "build", "make_img", "bundle", "--no-export")
     run(command, project)
     package, manifest = current_package(project, build_type, "bundle")
     app, boot_part = manifest["partitions"]
@@ -717,7 +717,8 @@ def check_frdm_project(sdk, workspace, template, build_type):
         message = expected_log.encode("utf-8")
         if all(message + ending not in binary for ending in (b"\0", b"\n\0")):
             raise RuntimeError(f"{project.name} did not link the expected log {expected_log!r}")
-    make_img = entrypoint(project, "build", "make_img")
+    # This matrix verifies the common package and works with an LFS-pointer checkout.
+    make_img = entrypoint(project, "build", "make_img", "--no-export")
     run(make_img, project)
 
     for directory in ("build/", "image/"):

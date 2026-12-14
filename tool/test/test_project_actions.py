@@ -1,5 +1,6 @@
 """Contract regressions for template pack actions, independent of device tools."""
 
+import os
 import sys
 import tempfile
 import unittest
@@ -113,6 +114,14 @@ class ActionContracts(unittest.TestCase):
         self.assertTrue(self.dispatch.check(debug, input_kind='artifact', profile=outside)['available'])
         self.assertTrue(self.dispatch.check(flash_run, input_kind='artifact')['available'])
         self.assertFalse((self.root / 'build').exists())
+
+    def test_captured_provider_output_uses_unicode_under_legacy_console_encoding(self):
+        script = self.root / self.flash_run['tool_check']
+        contents = script.read_text(encoding='utf-8')
+        script.write_text('print("离线工具结果")\n' + contents, encoding='utf-8')
+        with patch.dict(os.environ, {'PYTHONIOENCODING': 'ascii'}):
+            status = self.dispatch.check(self.flash_run, input_kind='artifact')
+        self.assertTrue(status['available'])
 
     def test_flash_profile_requires_explicit_choice(self):
         self.assertEqual(choose_profile(self.debug, input_kind='artifact')['id'], 'owned')
