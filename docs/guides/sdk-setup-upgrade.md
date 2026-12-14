@@ -48,7 +48,7 @@ Windows 运行 `build.bat setup` 和 `build.bat build Debug`。`setup` 将锁定
 
 ### 同步 J-Link 离线导出
 
-应用仓保存了生成时的 J-Link 提供者脚本。要让已有应用采用新版离线 ZIP 命名，可用新版 SDK 临时生成同板卡、同 APP 和同工具组合的工程，将其中的 `tool/packs/tool/jlink/flash_actions.py` 同步到原应用，合并应用自己的改动。已发布的哈希命名 ZIP 仍可使用。 [ZIP 文件名](application-workflow.md#zip-文件名)
+应用仓保存了生成时的 J-Link 提供者脚本。仅升级 SDK 后，已有应用的 J-Link 离线导出仍可能使用完整哈希作为 ZIP 文件名。要启用新版命名，先保存应用内的修改。用新版 SDK 临时生成同板卡、同 APP 和同工具组合的工程，将两份 `tool/packs/tool/jlink/flash_actions.py` 做差异比较，把新版离线导出改动合并到应用。保留自己的脚本逻辑和 `pack.json` 工具设置。已发布的哈希命名 ZIP 仍可使用。 [ZIP 文件名](application-workflow.md#zip-文件名)
 
 ### 迁移早期板卡工程
 

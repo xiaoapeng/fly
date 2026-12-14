@@ -139,6 +139,57 @@ class JLinkExportTests(unittest.TestCase):
             self.assertEqual((first.getinfo(name).external_attr >> 16) & 0o777, 0o755)
             self.assertEqual((second.getinfo(name).external_attr >> 16) & 0o777, 0o644)
 
+    @unittest.skipIf(os.name == "nt", "Portable ZIP comparison needs controlled POSIX chmod")
+    def test_read_write_bits_and_windows_fallback_leave_export_identity_unchanged(self):
+        for source, _ in self.assets:
+            source.chmod(0o711 if source.name == "rtt-shell" else 0o700)
+        with patch.object(provider, "system", return_value="Darwin"):
+            original = self.assert_archive(self.export())
+        with ZipFile(original) as zipped:
+            for source, name in self.assets:
+                self.assertEqual((zipped.getinfo(name).external_attr >> 16) & 0o777,
+                                 0o755 if source.name == "rtt-shell" else 0o644)
+
+        for source, _ in self.assets:
+            source.chmod(0o666)
+        second = dict(self.request, project_root=str(self.project / "windows export"))
+        with patch.object(provider, "system", return_value="Windows"):
+            windows = self.assert_archive(self.export(request=second))
+        self.assertEqual(original.name, windows.name)
+        self.assertEqual(original.read_bytes(), windows.read_bytes())
+
+    def test_asset_turning_into_an_lfs_pointer_after_preflight_is_rejected(self):
+        original = self.assert_archive(self.export())
+        previous = original.read_bytes()
+        current = self.manifest_path.parent.parent / "CURRENT.json"
+        pointer = current.read_bytes()
+        victim, entry = self.assets[0]
+        asset = victim.read_bytes()
+        preflight = provider.materialized
+        amended = ("MCXN947", "SWD", "8000", "-1,-1")
+
+        def replace_after_check(source):
+            ready = preflight(source)
+            if source == victim and ready:
+                victim.write_bytes(b"version https://git-lfs.github.com/spec/v1\n"
+                                   b"oid sha256:" + b"a" * 64 + b"\nsize 9\n")
+            return ready
+
+        with patch.object(provider, "materialized", side_effect=replace_after_check):
+            with self.assertRaisesRegex(ProviderError, "is empty or an LFS pointer") as failed:
+                self.export(settings=amended)
+        self.assertEqual(failed.exception.code, "TOOL_MISSING")
+        self.assertEqual(list(original.parent.glob("*.zip")), [original])
+        self.assertFalse(list(original.parent.glob(".export-*")))
+        self.assertEqual(original.read_bytes(), previous)
+        self.assertEqual(current.read_bytes(), pointer)
+
+        victim.write_bytes(asset)
+        restored = self.assert_archive(self.export(settings=amended))
+        with ZipFile(restored) as zipped:
+            self.assertEqual(zipped.read(entry), asset)
+        self.assertEqual(original.read_bytes(), previous)
+
     def test_missing_zip_restores_original_name_and_corrupt_name_is_not_overwritten(self):
         first = self.assert_archive(self.export())
         first.unlink()
@@ -194,6 +245,34 @@ class JLinkExportTests(unittest.TestCase):
         self.assertEqual(first.read_bytes(), previous)
         self.assertEqual(current.read_bytes(), pointer)
         self.assertNotEqual(self.assert_archive(self.export(settings=amended)), first)
+
+    def test_zip_inserted_after_selection_is_not_reported_as_an_export(self):
+        original = self.assert_archive(self.export())
+        previous = original.read_bytes()
+        selector = provider.select_zip_path
+        occupied = {}
+        amended = ("MCXN947", "SWD", "8000", "-1,-1")
+
+        def insert_zip(*args, **kwargs):
+            candidate = selector(*args, **kwargs)
+            with ZipFile(candidate, "x") as zipped:
+                zipped.writestr("unrelated.txt", "appeared after selection")
+            occupied[candidate] = candidate.read_bytes()
+            return candidate
+
+        with patch.object(provider, "select_zip_path", side_effect=insert_zip):
+            with self.assertRaises(FileExistsError):
+                self.export(settings=amended)
+        collision, = occupied
+        self.assertEqual(original.read_bytes(), previous)
+        self.assertEqual(collision.read_bytes(), occupied[collision])
+
+        retried = self.assert_archive(self.export(settings=amended))
+        self.assertNotIn(retried, {original, collision})
+        self.assertEqual(collision.read_bytes(), occupied[collision])
+        with ZipFile(retried) as zipped:
+            self.assertNotIn("unrelated.txt", zipped.namelist())
+            self.assertIn(b"-Speed 8000", zipped.read("burn.sh"))
 
     def test_firmware_changed_after_validation_is_not_exported(self):
         first = self.assert_archive(self.export())

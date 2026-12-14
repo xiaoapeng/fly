@@ -3,6 +3,7 @@
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import shutil
 import struct
@@ -208,6 +209,7 @@ class PayloadTests(unittest.TestCase):
         manifest = current.read_bytes()
         archive = self.archive(repaired)
         archive.unlink()
+        os.utime(current.with_name("APP.bin"), (0, 0))
         extra_file = current.with_name("unverified.txt")
         extra_file.write_bytes(b"not part of the firmware artifact")
         self.assertEqual(self.package(), repaired)
@@ -228,7 +230,34 @@ class PayloadTests(unittest.TestCase):
         self.assertEqual(current.read_bytes(), manifest)
         self.assertEqual(payload.load_artifact(current)["artifact_id"], repaired["artifact_id"])
 
-    def test_legacy_hash_name_survives_packager_key_change_and_zip_loss(self):
+    def test_repair_rejects_source_changed_after_archive_validation(self):
+        first = self.package(self.part(), self.part("BOOT", "0x2000"))
+        archive = self.archive(first)
+        manifest_path = Path(first["manifest_path"])
+        pointer = archive.with_name("CURRENT.json")
+        original_pointer = pointer.read_bytes()
+        original_manifest = manifest_path.read_bytes()
+        archive.unlink()
+        zip_write = ZipFile.write
+        member_path = manifest_path.with_name("BOOT.bin")
+        original_member = member_path.read_bytes()
+
+        def change_during_write(handle, path, arcname):
+            if arcname == "BOOT.bin":
+                path.write_bytes(bytes([original_member[0] ^ 1]) + original_member[1:])
+            return zip_write(handle, path, arcname)
+
+        with patch.object(ZipFile, "write", change_during_write):
+            with self.assertRaisesRegex(payload.ArtifactError, "Staged firmware ZIP does not match"):
+                self.package(self.part(), self.part("BOOT", "0x2000"))
+        self.assertEqual(pointer.read_bytes(), original_pointer)
+        self.assertEqual(manifest_path.read_bytes(), original_manifest)
+        self.assertFalse(list(archive.parent.glob("*.zip")))
+        member_path.write_bytes(original_member)
+        self.assertEqual(self.package(self.part(), self.part("BOOT", "0x2000")), first)
+        self.assertEqual(self.archive(first), archive)
+
+    def test_legacy_zip_migrates_to_readable_name_without_rewriting_original(self):
         first = self.package()
         path = Path(first["manifest_path"])
         archive = self.archive(first)
@@ -244,12 +273,56 @@ class PayloadTests(unittest.TestCase):
         self.assertEqual(self.package(receipt=receipt), first)
         machine = json.loads(receipt.read_bytes())
         self.assertEqual(machine, {"artifact_id": first["artifact_id"], "reused": True,
-                                   "archive_path": str(legacy_zip)})
-        self.assertEqual((pointer.read_bytes(), legacy_zip.read_bytes(), path.read_bytes()), previous)
-        legacy_zip.unlink()
+                                   "archive_path": str(archive)})
+        upgraded_pointer = json.loads(pointer.read_bytes())
+        self.assertNotEqual(upgraded_pointer["key"], state["key"])
+        self.assertEqual(upgraded_pointer["zip_sha256"], sha256(archive.read_bytes()).hexdigest())
+        self.assertEqual((legacy_zip.read_bytes(), path.read_bytes()), previous[1:])
+        archive.unlink()
         self.assertEqual(self.package(receipt=receipt), first)
         self.assertEqual(Path(json.loads(receipt.read_bytes())["archive_path"]), archive)
         self.assertEqual(path.read_bytes(), previous[-1])
+
+    def test_production_change_invalidates_zip_reuse_even_when_raw_inputs_match(self):
+        first = self.package()
+        old_zip = self.archive(first)
+        old_bytes = old_zip.read_bytes()
+        pointer = old_zip.with_name("CURRENT.json")
+        state = json.loads(pointer.read_bytes())
+        state["key"] = "0" * 64
+        pointer.write_text(json.dumps(state), encoding="utf-8")
+        write_trailer = payload.append_factory_data_to_bin
+
+        def updated_rule(binary, version, name, firmware_name, description):
+            write_trailer(binary, version, name, firmware_name, description + " rule2")
+
+        with patch.object(payload, "append_factory_data_to_bin", updated_rule):
+            second = self.package()
+        self.assertNotEqual(first["artifact_id"], second["artifact_id"])
+        source = payload.load_artifact(first["manifest_path"])["partitions"][0]
+        updated = payload.load_artifact(second["manifest_path"])["partitions"][0]
+        self.assertEqual(source["raw"], updated["raw"])
+        self.assertNotEqual(source["bin"]["sha256"], updated["bin"]["sha256"])
+        with ZipFile(self.archive(second)) as archive:
+            self.assertIn(b" rule2", archive.read("APP.bin"))
+        self.assertEqual(old_zip.read_bytes(), old_bytes)
+
+    def test_missing_zip_does_not_repair_through_a_linked_current_directory(self):
+        first = self.package()
+        archive = self.archive(first)
+        manifest = Path(first["manifest_path"])
+        relocated = self.project / "relocated"
+        manifest.parent.rename(relocated)
+        try:
+            manifest.parent.symlink_to(relocated, target_is_directory=True)
+        except OSError as error:
+            self.skipTest(f"Directory symlinks unavailable: {error}")
+        archive.unlink()
+        second = self.package()
+        self.assertNotEqual(second["artifact_id"], first["artifact_id"])
+        self.assertEqual(Path(second["manifest_path"]), payload.find_artifact(self.project, "default", "Release"))
+        self.assertFalse(archive.exists())
+        self.assertEqual(payload.load_artifact(relocated / "manifest.json")["artifact_id"], first["artifact_id"])
 
     def test_case_only_zip_collision_preserves_other_file(self):
         first = self.package()
