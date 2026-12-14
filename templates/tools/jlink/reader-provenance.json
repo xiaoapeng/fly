@@ -3,7 +3,7 @@
   "commit": "c1d1ccec2250d3ee06cd7dd7c5d3d7f43095a1ce",
   "terminal_dependency": "209cb0caabb7e9bb15a0272fd0bb61271e564b61",
   "workflow": "https://github.com/xiaoapeng/rtt-shell/actions/runs/49292325614",
-  "status": "draft candidate with local macOS build",
+  "status": "all readers built by the upstream GitHub Actions workflow",
   "readers": {
     "linux-x64/rtt-shell": {
       "origin": "github-actions",
@@ -30,11 +30,10 @@
       "size": 627712
     },
     "macos/rtt-shell": {
-      "origin": "local-candidate",
-      "preset": "macos-universal-release",
-      "compiler": "Apple clang version 21.0.0 (clang-2100.1.1.101)",
-      "sha256": "e74f4a193688e19420b553b12811ef0049e50c1a95ad186c8bbcd123d4056ef6",
-      "size": 987192
+      "origin": "github-actions",
+      "job": "https://github.com/xiaoapeng/rtt-shell/actions/runs/49292325614/job/151673362573",
+      "sha256": "7133bb787906fb7ad101afcdede3175ba0ebf5ac499222c5802f1a783f1ec34a",
+      "size": 985720
     }
   }
 }
