@@ -15,9 +15,10 @@ from zlib import error as CompressionError
 sys.path.insert(0, str(Path(os.environ["FLY_SDK_DIR"]) / "tool" / "python"))
 
 from file_lock import file_lock
+from firmware_elf import ElfImage
 from firmware_payload import manifest_file, read_verified_manifest_bytes
 from firmware_zip import publish_new_zip, select_zip_path
-from jlink_support import check_tool, device_settings, materialized, offline_assets, tool, tool_path
+from jlink_support import asset_directory, check_tool, device_settings, materialized, offline_assets, tool, tool_path
 from provider_runtime import ProviderError, provider_main, require_tool, run_child, tool_failed, validate_artifact
 
 
@@ -61,30 +62,51 @@ def flash_run(request, path, manifest, settings):
     }
 
 
-def _launchers(settings):
-    device, interface, speed, _ = settings
-    flash_args = " ".join(_commander_args(settings))
-    rtt_args = f"--device {device} --if {interface} --speed {speed}"
-    cd_bin = '#!/bin/sh\nset -eu\ncd "$(dirname "$0")"\n'
-    platform_case = (
-        'case "$(uname -s):$(uname -m)" in\n'
-        '  Darwin:*) reader=tool/jlink/macos/rtt-shell ;;\n'
-        '  Linux:x86_64) reader=tool/jlink/linux-x64/rtt-shell ;;\n'
-        '  Linux:i?86) reader=tool/jlink/linux-x86/rtt-shell ;;\n'
-        '  *) echo "RTT reader unavailable on this host" >&2; exit 1 ;;\n'
-        'esac\n'
-    )
-    win_init = (
-        '@echo off\r\ncd /d "%~dp0" || exit /b 1\r\n'
-        'set "platform=win-x64"\r\n'
-        'if "%PROCESSOR_ARCHITECTURE%"=="x86" if "%PROCESSOR_ARCHITEW6432%"=="" set "platform=win-x86"\r\n'
-    )
-    return {
-        "burn.sh": f'{cd_bin}exec "${{JLINK_EXE:-JLinkExe}}" {flash_args} -CommandFile download.jlink\n',
-        "log.sh": f'{cd_bin}{platform_case}exec "$reader" {rtt_args}\n',
-        "burn.bat": f'{win_init}"tool\\jlink\\%platform%\\JLink.exe" {flash_args} -CommandFile download.jlink\r\nexit /b %errorlevel%\r\n',
-        "log.bat": f'{win_init}"tool\\jlink\\%platform%\\rtt-shell.exe" {rtt_args}\r\nexit /b %errorlevel%\r\n',
-    }
+def _launchers(request):
+    root = asset_directory(request).with_name("offline")
+    scripts = {}
+    for name in ("burn.sh", "log.sh", "burn.bat", "log.bat", "jlink-offline.ps1"):
+        try:
+            body = (root / name).read_text(encoding="utf-8")
+        except OSError as error:
+            raise ProviderError("TOOL_MISSING", f"Offline J-Link launcher {name} is missing from the SDK") from error
+        scripts[name] = body.replace("\n", "\r\n") if name.endswith(".bat") else body
+    return scripts
+
+
+def _settings_table(settings):
+    fields = ("device", "interface", "speed", "scan_chain")
+    for field, value in zip(fields, settings):
+        if not isinstance(value, str) or not value or any(char in value for char in "\r\n\t"):
+            raise ProviderError("INVALID_REQUEST", f"Invalid J-Link setting {field}", exit_code=2)
+    return "".join(f"{field}\t{value}\n" for field, value in zip(fields, settings))
+
+
+def _rtt_addresses(path, part):
+    symbols = part["symbols"]
+    if not symbols:
+        return []
+    for role in ("elf", "debug_file"):
+        record = symbols[role]
+        if not record:
+            continue
+        content = manifest_file(path, record).read_bytes()
+        if len(content) != record["size"] or hashlib.sha256(content).hexdigest() != record["sha256"]:
+            raise ProviderError("ARTIFACT_MISMATCH", f"{record['path']} changed during J-Link export")
+        try:
+            addresses = ElfImage(content).defined_symbol_addresses("_SEGGER_RTT")
+        except ValueError:
+            # An optional symbol table may be missing or use an unsupported form.
+            continue
+        addresses = [address for address in addresses if 0 < address <= 0xffffffff]
+        if addresses:
+            return addresses
+    return []
+
+
+def _rtt_table(path, partitions):
+    return "".join(f"{part['name']}\t{part['version']}\t{address:#x}\n"
+                   for part in partitions for address in _rtt_addresses(path, part))
 
 
 def _files(partitions):
@@ -172,11 +194,13 @@ def _reusable_digest(path, members):
     return None
 
 
-def _stage_zip(staged, path, manifest, settings, assets):
+def _stage_zip(staged, path, manifest, settings, assets, launchers):
     partitions = manifest["partitions"]
     records = list(_files(partitions))
-    scripts = {"download.jlink": _command_body(partitions, [part["bin"]["path"] for part in partitions]),
-               **_launchers(settings)}
+    scripts = {**launchers,
+               "download.jlink": _command_body(partitions, [part["bin"]["path"] for part in partitions]),
+               "jlink-settings.tsv": _settings_table(settings),
+               "rtt-addresses.tsv": _rtt_table(path, partitions)}
     names = ["manifest.json", *(record["path"] for record in records), *scripts,
              *(name for _, name in assets)]
     if len({name.casefold() for name in names}) != len(names):
@@ -217,7 +241,7 @@ def export(request, path, manifest, settings):
     artifact_id = manifest["artifact_id"]
     with tempfile.TemporaryDirectory(prefix=".export-", dir=archive_dir) as staging:
         staged = Path(staging) / "export.zip"
-        members = _stage_zip(staged, path, manifest, settings, assets)
+        members = _stage_zip(staged, path, manifest, settings, assets, _launchers(request))
         # Hash the portable entry metadata and uncompressed content hashes.
         identity = json.dumps(members, sort_keys=True, separators=(",", ":")).encode("utf-8")
         export_id = hashlib.sha256(identity).hexdigest()

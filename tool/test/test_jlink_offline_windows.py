@@ -1,0 +1,266 @@
+"""Exercise the unpacked Windows launchers against local native stand-ins."""
+
+import os
+from pathlib import Path
+import queue
+import shutil
+import signal
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+
+
+OFFLINE = Path(__file__).resolve().parents[2] / "templates/tools/jlink/offline"
+POWERSHELL = os.environ.get("FLY_TEST_POWERSHELL")
+GCC = shutil.which("gcc")
+FIXTURE = r"""
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+static void wait_for_test(void) { Sleep(1800); }
+#else
+#include <unistd.h>
+static void wait_for_test(void) { sleep(2); }
+#endif
+
+int main(int argc, char **argv)
+{
+    const char *last = strrchr(argv[0], '/');
+    const char *win_last = strrchr(argv[0], '\\');
+    const char *name = argv[0];
+    if (last != NULL) {
+        name = last + 1;
+    }
+    if (win_last != NULL) {
+        name = win_last + 1;
+    }
+
+    FILE *args = fopen("fixture-args.txt", "w");
+    if (args == NULL) {
+        return 91;
+    }
+    for (int i = 1; i < argc; ++i) {
+        fprintf(args, "%s\n", argv[i]);
+    }
+    fclose(args);
+
+    if (strstr(name, "rtt-shell.exe") != NULL) {
+        FILE *log = fopen("log.txt", "a");
+        if (log == NULL) {
+            return 92;
+        }
+        fputs("RTT first fragment", stdout);
+        fputs("RTT first fragment", log);
+        fflush(stdout);
+        fflush(log);
+        if (getenv("FLY_TEST_SLOW_RTT") != NULL) {
+            wait_for_test();
+        }
+        fputs(" and end\n", stdout);
+        fputs(" and end\n", log);
+        fclose(log);
+    } else {
+        puts("Commander fixture output");
+    }
+
+    const char *status = getenv("FLY_TEST_TOOL_STATUS");
+    if (status != NULL) {
+        fputs("original native error\n", stderr);
+        return atoi(status);
+    }
+    return 0;
+}
+"""
+
+
+@unittest.skipUnless(os.name == "nt" or POWERSHELL, "Windows PowerShell or optional local PowerShell is required")
+@unittest.skipUnless(GCC, "gcc is required for the native stand-in")
+class OfflineWindowsLauncherTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        fixture_dir = tempfile.TemporaryDirectory(prefix="fly J-Link mock tool ")
+        cls.addClassCleanup(fixture_dir.cleanup)
+        source = Path(fixture_dir.name) / "fixture.c"
+        source.write_text(FIXTURE, encoding="ascii")
+        cls.fixture = source.with_suffix(".exe")
+        subprocess.run([GCC, "-std=c11", "-Wall", "-Wextra", str(source), "-o", str(cls.fixture)], check=True)
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="fly J-Link launcher ")
+        self.addCleanup(temporary.cleanup)
+        self.outside = Path(temporary.name).resolve()
+        self.root = self.outside / "固件 with spaces"
+        self.root.mkdir()
+        for name in ("burn.bat", "log.bat"):
+            launcher = (OFFLINE / name).read_text(encoding="ascii").replace("\n", "\r\n")
+            (self.root / name).write_bytes(launcher.encode("ascii"))
+        shutil.copyfile(OFFLINE / "jlink-offline.ps1", self.root / "jlink-offline.ps1")
+        for platform, library in (("win-x64", "JLink_x64.dll"), ("win-x86", "JLinkARM.dll")):
+            tools = self.root / "tool" / "jlink" / platform
+            tools.mkdir(parents=True)
+            for name in ("JLink.exe", "rtt-shell.exe"):
+                shutil.copy2(self.fixture, tools / name)
+            (tools / library).touch()
+        (self.root / "download.jlink").write_text('loadfile "APP.bin" 0x0\n', encoding="ascii")
+        (self.root / "jlink-settings.tsv").write_text(
+            "device\tMCXN947_M33_0\ninterface\tSWD\nspeed\t5000\nscan_chain\t-1,-1\n", encoding="ascii")
+        self.addresses = self.root / "rtt-addresses.tsv"
+        self.addresses.write_text("APP\tv1.2.3\t0x20001000\n", encoding="ascii")
+        self.log = self.root / "log.txt"
+        self.argv = self.root / "fixture-args.txt"
+
+    def command(self, mode, *options):
+        if os.name == "nt":
+            return [os.environ["COMSPEC"], "/d", "/c", "call", str(self.root / (mode + ".bat")), *options]
+        return [POWERSHELL, "-NoLogo", "-NoProfile", "-File", str(self.root / "jlink-offline.ps1"), mode, *options]
+
+    def invoke(self, mode, *options, exit_code=None):
+        env = dict(os.environ)
+        if exit_code is not None:
+            env["FLY_TEST_TOOL_STATUS"] = str(exit_code)
+        return subprocess.run(self.command(mode, *options), cwd=self.outside, env=env,
+                              text=True, errors="replace", capture_output=True, timeout=30)
+
+    def arguments(self):
+        return self.argv.read_text(encoding="ascii").splitlines()
+
+    def test_burning_package_with_relative_inputs_and_original_exit_status(self):
+        success = self.invoke("burn", "--nowait")
+        self.assertEqual(success.returncode, 0, (success.stdout, success.stderr))
+        self.assertIn("Commander fixture output", success.stdout)
+        self.assertIn("programmed and verified", success.stdout)
+        self.assertNotIn("10 seconds", success.stdout)
+        self.assertEqual(self.arguments(), [
+            "-ExitOnError", "1", "-NoGui", "1", "-AutoConnect", "1", "-Device", "MCXN947_M33_0",
+            "-If", "SWD", "-Speed", "5000", "-JTAGConf", "-1,-1", "-CommandFile", "download.jlink",
+        ])
+        failure = self.invoke("burn", "--nowait", exit_code=23)
+        self.assertEqual(failure.returncode, 23, (failure.stdout, failure.stderr))
+        self.assertIn("original native error", failure.stderr)
+        self.assertIn("programming and verifying firmware", failure.stderr)
+        self.assertNotIn("Press Enter", failure.stdout)
+
+    def test_success_shows_the_close_delay(self):
+        before = time.monotonic()
+        success = self.invoke("burn")
+        self.assertEqual(success.returncode, 0, (success.stdout, success.stderr))
+        self.assertIn("This window will close in 10 seconds", success.stdout)
+        self.assertGreaterEqual(time.monotonic() - before, 9.5)
+
+    def test_failure_waits_on_console_input_and_keeps_exit_status(self):
+        env = dict(os.environ, FLY_TEST_TOOL_STATUS="23")
+        with subprocess.Popen(self.command("burn"), cwd=self.outside, env=env, stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace") as child:
+            stdout, stderr = child.communicate(input="\n", timeout=15)
+            self.assertEqual(child.returncode, 23, (stdout, stderr))
+            self.assertIn("Press Enter", stdout)
+            self.assertIn("original native error", stderr)
+
+    def test_lack_of_bundled_library_reports_package_setup_failure(self):
+        for library in self.root.glob("tool/jlink/*/*.dll"):
+            library.unlink()
+        failure = self.invoke("burn", "--nowait")
+        self.assertEqual(failure.returncode, 1, (failure.stdout, failure.stderr))
+        self.assertIn("opening the offline package", failure.stderr)
+        self.assertIn("Extract the complete J-Link ZIP", failure.stderr)
+        self.assertFalse(self.argv.exists())
+
+    def test_rtt_ambiguous_selected_shared_and_scanning(self):
+        self.addresses.write_text("APP\tv1.2.3\t0x20001000\nBOOT\tv1.0.0\t0x20002000\n", encoding="ascii")
+        ambiguous = self.invoke("log", "--nowait")
+        self.assertEqual(ambiguous.returncode, 2, (ambiguous.stdout, ambiguous.stderr))
+        self.assertIn("APP v1.2.3 at 0x20001000", ambiguous.stderr)
+        self.assertIn("BOOT v1.0.0 at 0x20002000", ambiguous.stderr)
+        self.assertFalse(self.argv.exists())
+
+        selected = self.invoke("log", "--partition", "BOOT", "--nowait")
+        self.assertEqual(selected.returncode, 0, (selected.stdout, selected.stderr))
+        self.assertIn("RTT address for BOOT v1.0.0: 0x20002000", selected.stdout)
+        self.assertEqual(self.arguments(), ["--device", "MCXN947_M33_0", "--if", "swd", "--speed", "5000",
+                                            "--out_log", "log.txt", "--addr", "0x20002000"])
+        self.assertIn("Log saved to", selected.stdout)
+
+        scan = self.invoke("log", "--scan", "--nowait")
+        self.assertEqual(scan.returncode, 0, (scan.stdout, scan.stderr))
+        self.assertNotIn("--addr", self.arguments())
+
+        self.addresses.write_text("APP\tv1.2.3\t0x20001000\nBOOT\tv1.0.0\t0x20001000\n", encoding="ascii")
+        shared = self.invoke("log", "--nowait")
+        self.assertEqual(shared.returncode, 0, (shared.stdout, shared.stderr))
+        self.assertIn("RTT address for APP", shared.stdout)
+        self.assertIn("RTT address for BOOT", shared.stdout)
+        self.assertEqual(self.arguments()[-2:], ["--addr", "0x20001000"])
+
+        self.addresses.write_text("", encoding="ascii")
+        missing = self.invoke("log", "--nowait", exit_code=25)
+        self.assertEqual(missing.returncode, 25, (missing.stdout, missing.stderr))
+        self.assertIn("Scanning for the RTT control block", missing.stdout)
+        self.assertIn("original native error", missing.stderr)
+        self.assertIn("Log saved to", missing.stderr)
+        self.assertNotIn("--addr", self.arguments())
+        text = self.log.read_text(encoding="utf-8")
+        self.assertEqual(text.count("RTT session started "), 4)
+        self.assertEqual(text.count("RTT first fragment and end"), 4)
+
+    def test_rtt_displays_and_saves_unterminated_text_while_running(self):
+        env = dict(os.environ, FLY_TEST_SLOW_RTT="1")
+        with subprocess.Popen(self.command("log", "--nowait"), cwd=self.outside, env=env, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, stdin=subprocess.DEVNULL) as child:
+            progress = queue.Queue()
+            observed = queue.Queue()
+
+            def relay():
+                received = bytearray()
+                while block := child.stdout.read(1):
+                    received.extend(block)
+                    if received.endswith(b"RTT first fragment"):
+                        progress.put(True)
+                observed.put(bytes(received))
+
+            relay_thread = threading.Thread(target=relay, daemon=True)
+            relay_thread.start()
+            try:
+                progress.get(timeout=15)
+                self.assertIsNone(child.poll())
+                deadline = time.monotonic() + 0.5
+                while b"RTT first fragment" not in self.log.read_bytes() and time.monotonic() < deadline:
+                    time.sleep(0.025)
+                self.assertIn(b"RTT first fragment", self.log.read_bytes())
+                stdout = observed.get(timeout=15)
+                self.assertEqual(child.wait(timeout=15), 0, (stdout, child.stderr.read()))
+                self.assertIn(b"Log saved to", stdout)
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                relay_thread.join(timeout=5)
+
+
+    @unittest.skipIf(os.name == "nt", "PowerShell process-group interruption tested on the local POSIX host")
+    def test_rtt_retains_partial_output_when_interrupted(self):
+        self.log.write_text("earlier session\n", encoding="ascii")
+        env = dict(os.environ, FLY_TEST_SLOW_RTT="1")
+        with subprocess.Popen(self.command("log", "--nowait"), cwd=self.outside, env=env, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True) as child:
+            try:
+                deadline = time.monotonic() + 10
+                while b"RTT first fragment" not in self.log.read_bytes() and time.monotonic() < deadline:
+                    time.sleep(0.025)
+                self.assertIsNone(child.poll())
+                partial = self.log.read_bytes()
+                self.assertTrue(partial.startswith(b"earlier session\n"))
+                self.assertIn(b"RTT session started ", partial)
+                self.assertTrue(partial.endswith(b"RTT first fragment"))
+                os.killpg(child.pid, signal.SIGINT)
+                child.wait(timeout=10)
+                self.assertEqual(self.log.read_bytes(), partial)
+            finally:
+                if child.poll() is None:
+                    os.killpg(child.pid, signal.SIGKILL)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -21,7 +22,7 @@ SDK = Path(__file__).resolve().parents[2]
 JLINK = SDK / "templates/tools/jlink"
 sys.path.insert(0, str(SDK / "tool/python"))
 
-from firmware_payload import ArtifactError, create_payload, load_artifact
+from firmware_payload import OBJCOPY_ARGS, ArtifactError, create_payload, load_artifact
 from provider_runtime import ProviderError
 
 
@@ -34,6 +35,8 @@ def _load_provider():
 
 
 provider = _load_provider()
+ARM_GCC = shutil.which("arm-none-eabi-gcc")
+ARM_OBJCOPY = shutil.which("arm-none-eabi-objcopy")
 
 
 class JLinkExportTests(unittest.TestCase):
@@ -54,6 +57,7 @@ class JLinkExportTests(unittest.TestCase):
         self.manifest = load_artifact(self.manifest_path)
         self.settings = ("MCXN947", "SWD", "4000", "-1,-1")
         self.assets = provider.offline_assets(self.request)
+        shutil.copytree(JLINK / "offline", self.assets[0][0].parents[2] / "offline")
         for index, (source, name) in enumerate(self.assets):
             source.parent.mkdir(parents=True, exist_ok=True)
             source.write_text(f"fixture asset {index}: {name}", encoding="utf-8")
@@ -81,12 +85,17 @@ class JLinkExportTests(unittest.TestCase):
         with ZipFile(archive) as zipped:
             self.assertIsNone(zipped.testzip())
             expected = {"manifest.json", "APP.bin", "BOOT.bin", "download.jlink",
-                        "burn.sh", "log.sh", "burn.bat", "log.bat"}
+                        "burn.sh", "log.sh", "burn.bat", "log.bat", "jlink-offline.ps1",
+                        "jlink-settings.tsv", "rtt-addresses.tsv"}
             self.assertEqual(set(zipped.namelist()), expected | {name for _, name in self.assets})
             for record in self.manifest["partitions"]:
                 member = record["bin"]
                 self.assertEqual(sha256(zipped.read(member["path"])).hexdigest(), member["sha256"])
             self.assertEqual(zipped.read("manifest.json"), self.manifest_path.read_bytes())
+            self.assertEqual(zipped.read("rtt-addresses.tsv"), b"")
+            self.assertEqual(zipped.read("jlink-settings.tsv"),
+                             b"device\tMCXN947\ninterface\tSWD\nspeed\t4000\nscan_chain\t-1,-1\n")
+            self.assertIn(b"\r\n", zipped.read("burn.bat"))
             self.assertEqual((zipped.getinfo("burn.sh").external_attr >> 16) & 0o777, 0o755)
             self.assertEqual((zipped.getinfo("burn.bat").external_attr >> 16) & 0o777, 0o644)
 
@@ -96,6 +105,80 @@ class JLinkExportTests(unittest.TestCase):
         other = self.assert_archive(self.export(manifest_path=relocated / "manifest.json", request=request))
         self.assertEqual(other.name, archive.name)
         self.assertEqual(other.read_bytes(), archive.read_bytes())
+
+    @unittest.skipIf(os.name == "nt", "POSIX Commander launcher")
+    def test_posix_burn_from_unicode_path_preserves_commander_result(self):
+        archive = self.assert_archive(self.export())
+        extracted = self.project / "解包 目录"
+        with ZipFile(archive) as zipped:
+            zipped.extractall(extracted)
+        fake = self.project / "探针 替身"
+        fake.write_text('#!/bin/sh\nprintf "%s\n" "$PWD" "$@" > commander.args\n'
+                        'printf "Commander diagnostic\n" >&2\nexit "$TOOL_CODE"\n', encoding="utf-8")
+        fake.chmod(0o755)
+        launcher = extracted / "burn.sh"
+        for code in (0, 23):
+            env = dict(os.environ, JLINK_EXE=str(fake), TOOL_CODE=str(code))
+            completed = subprocess.run(["sh", launcher], cwd=self.project, env=env,
+                                       capture_output=True, text=True, timeout=10)
+            self.assertEqual(completed.returncode, code)
+            args = (extracted / "commander.args").read_text().splitlines()
+            self.assertEqual(args[0], str(extracted))
+            self.assertEqual(args[1:], ["-ExitOnError", "1", "-NoGui", "1", "-AutoConnect", "1",
+                                       "-Device", "MCXN947", "-If", "SWD", "-Speed", "4000", "-JTAGConf",
+                                       "-1,-1", "-CommandFile", "download.jlink"])
+            self.assertIn("Commander diagnostic", completed.stderr)
+            self.assertIn("verification completed" if code == 0 else "failed (exit 23)",
+                          completed.stdout if code == 0 else completed.stderr)
+        missing = subprocess.run(["sh", launcher], cwd=self.project, capture_output=True, text=True,
+                                 env=dict(os.environ, JLINK_EXE=str(extracted / "missing")), timeout=10)
+        self.assertEqual(missing.returncode, 127)
+        self.assertIn("install SEGGER J-Link Commander", missing.stderr)
+
+    def _build_rtt_elf(self, name, flash, rtt, *, strip_all=False):
+        build = self.project / "build"
+        build.mkdir(exist_ok=True)
+        source = build / f"{name}.s"
+        source.write_text(".thumb\n.text\n.global entry\nentry: b .\n"
+                          '.section .rtt,"aw",%nobits\n.global _SEGGER_RTT\n'
+                          ".type _SEGGER_RTT, %object\n_SEGGER_RTT: .space 32\n", encoding="utf-8")
+        script = build / f"{name}.ld"
+        script.write_text(f"ENTRY(entry)\nSECTIONS {{ .text {flash:#x} : {{ *(.text) }}\n"
+                          f" .rtt {rtt:#x} (NOLOAD) : {{ *(.rtt) }} }}\n", encoding="utf-8")
+        elf, debug, raw = (build / f"{name}.{suffix}" for suffix in ("elf", "debug", "bin"))
+        commands = [
+            [ARM_GCC, "-mcpu=cortex-m3", "-mthumb", "-g", "-nostdlib", "-T", script, source, "-o", elf],
+            [ARM_OBJCOPY, "--only-keep-debug", elf, debug],
+            [ARM_OBJCOPY, "--strip-all" if strip_all else "--strip-debug", elf],
+            [ARM_OBJCOPY, f"--add-gnu-debuglink={debug}", elf],
+            [ARM_OBJCOPY, *OBJCOPY_ARGS, elf, raw],
+        ]
+        for command in commands:
+            subprocess.run(command, check=True, capture_output=True, text=True)
+        return raw, elf, debug
+
+    @unittest.skipUnless(ARM_GCC and ARM_OBJCOPY, "ARM GNU toolchain unavailable")
+    def test_rtt_table_uses_only_selected_archived_elf_and_debug_pair(self):
+        def package(app_rtt):
+            raw_app, elf_app, debug_app = self._build_rtt_elf("app", 0, app_rtt)
+            raw_boot, elf_boot, debug_boot = self._build_rtt_elf("boot", 0x4000, 0x20002100, strip_all=True)
+            return create_payload(
+                self.project, target="default", build_type="Release", chip="fixture",
+                firmware_name="archived-rtt", firmware_parts=[
+                    f"APP:1.2.3:0x0:0x2000:{raw_app}", f"BOOT:1.0.0:0x4000:0x2000:{raw_boot}"],
+                symbols={"APP": (elf_app, debug_app), "BOOT": (elf_boot, debug_boot)}, objcopy=ARM_OBJCOPY)
+
+        old = package(0x20001000)
+        current = package(0x20001800)
+        self.assertNotEqual(old["artifact_id"], current["artifact_id"])
+        shutil.rmtree(self.project / "build")
+        for result, app_rtt in ((current, b"0x20001800"), (old, b"0x20001000")):
+            path = Path(result["manifest_path"])
+            self.manifest = load_artifact(path)
+            archive = self.assert_archive(self.export(manifest_path=path))
+            with ZipFile(archive) as zipped:
+                self.assertEqual(zipped.read("rtt-addresses.tsv"),
+                                 b"APP\tv1.2.3\t" + app_rtt + b"\nBOOT\tv1.0.0\t0x20002100\n")
 
     def test_reuse_ignores_timestamps_and_compression_without_replacing_zip(self):
         first = self.assert_archive(self.export())
@@ -124,7 +207,7 @@ class JLinkExportTests(unittest.TestCase):
         self.assertEqual(len({original, changed_settings, changed_asset}), 3)
         self.assertEqual(original.read_bytes(), original_bytes)
         with ZipFile(changed_settings) as zipped:
-            self.assertIn(b"-Speed 8000", zipped.read("burn.sh"))
+            self.assertIn(b"speed\t8000", zipped.read("jlink-settings.tsv"))
         with ZipFile(changed_asset) as zipped:
             self.assertEqual(zipped.read(self.assets[0][1]), b"changed tool")
 
@@ -303,7 +386,7 @@ class JLinkExportTests(unittest.TestCase):
         self.assertEqual(collision.read_bytes(), occupied[collision])
         with ZipFile(retried) as zipped:
             self.assertNotIn("unrelated.txt", zipped.namelist())
-            self.assertIn(b"-Speed 8000", zipped.read("burn.sh"))
+            self.assertIn(b"speed\t8000", zipped.read("jlink-settings.tsv"))
 
     def test_manifest_changed_after_validation_is_not_exported(self):
         first = self.assert_archive(self.export())
