@@ -137,6 +137,13 @@ def _write_file(output, name, source, mode=None):
             destination.write(header)
             shutil.copyfileobj(stream, destination)
 
+        # Closing the ZIP writer replaces file_size with the actual byte count.
+        after = os.fstat(stream.fileno())
+        if (entry.file_size != metadata.st_size or after.st_size != metadata.st_size
+                or after.st_mtime_ns != metadata.st_mtime_ns or after.st_ctime_ns != metadata.st_ctime_ns
+                or after.st_mode != metadata.st_mode):
+            raise ProviderError("ARTIFACT_MISMATCH", f"{name} changed during J-Link export")
+
 
 def _members(source):
     """Read entries to check their CRCs and identify the content independent of the ZIP encoding."""

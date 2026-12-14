@@ -1,4 +1,5 @@
 import errno
+import os
 import re
 import sys
 import tempfile
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 
+import firmware_zip
 from firmware_zip import ZIP_NAME_LIMIT, publish_new_zip, select_zip_path, zip_name_candidates
 
 
@@ -64,17 +66,65 @@ class FirmwareZipNames(unittest.TestCase):
                                              matches=lambda path: path.read_bytes() == b"complete ZIP"), selected)
 
 
-    def test_publication_on_a_filesystem_without_hard_links(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary)
-            staged = directory / "staged.zip"
-            staged.write_bytes(b"new")
-            target = directory / "target.zip"
-            target.write_bytes(b"old")
-            with patch("firmware_zip.os.link", side_effect=OSError(errno.ENOTSUP, "no hard links")):
-                with self.assertRaises(FileExistsError):
-                    publish_new_zip(staged, target)
-                self.assertEqual(target.read_bytes(), b"old")
-                fresh = directory / "fresh.zip"
-                publish_new_zip(staged, fresh)
-            self.assertEqual(fresh.read_bytes(), b"new")
+class FirmwareZipPublication(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        directory = Path(temporary.name)
+        self.staged = directory / "staged.zip"
+        self.staged.write_bytes(b"complete new ZIP")
+        self.target = directory / "target.zip"
+
+    def test_publication_never_replaces_an_existing_target(self):
+        self.target.write_bytes(b"old ZIP")
+        with self.assertRaises(FileExistsError):
+            publish_new_zip(self.staged, self.target)
+        self.assertEqual(self.target.read_bytes(), b"old ZIP")
+        self.assertEqual(self.staged.read_bytes(), b"complete new ZIP")
+
+    @unittest.skipUnless(sys.platform in ("darwin", "linux"), "requires a native POSIX fallback")
+    def test_publication_without_hard_links(self):
+        with patch("firmware_zip.os.link", side_effect=OSError(errno.ENOTSUP, "no hard links")):
+            try:
+                publish_new_zip(self.staged, self.target)
+            except OSError as error:
+                if error.errno != errno.ENOTSUP:
+                    raise
+                self.assertFalse(self.target.exists())
+                self.assertEqual(self.staged.read_bytes(), b"complete new ZIP")
+                self.skipTest(str(error))
+        self.assertEqual(self.target.read_bytes(), b"complete new ZIP")
+
+    @unittest.skipUnless(sys.platform in ("darwin", "linux"), "requires a native POSIX fallback")
+    def test_publication_without_hard_links_preserves_late_collision(self):
+        rename_exclusive = firmware_zip._rename_zip_exclusive
+        rename = os.rename
+
+        def publish_with_late_collision(operation, source, destination):
+            self.target.write_bytes(b"ZIP published by another writer")
+            return operation(source, destination)
+
+        with patch("firmware_zip.os.link", side_effect=OSError(errno.ENOTSUP, "no hard links")), \
+                patch("firmware_zip._rename_zip_exclusive",
+                      side_effect=lambda source, destination:
+                      publish_with_late_collision(rename_exclusive, source, destination)), \
+                patch("firmware_zip.os.rename",
+                      side_effect=lambda source, destination:
+                      publish_with_late_collision(rename, source, destination)):
+            with self.assertRaises(OSError) as caught:
+                publish_new_zip(self.staged, self.target)
+        self.assertEqual(self.target.read_bytes(), b"ZIP published by another writer")
+        self.assertEqual(self.staged.read_bytes(), b"complete new ZIP")
+        if caught.exception.errno == errno.ENOTSUP:
+            self.skipTest(str(caught.exception))
+        self.assertIsInstance(caught.exception, FileExistsError)
+
+    @unittest.skipUnless(sys.platform in ("darwin", "linux"), "requires a native POSIX fallback")
+    def test_publication_fails_clearly_when_exclusive_rename_is_unavailable(self):
+        with patch("firmware_zip.os.link", side_effect=OSError(errno.ENOTSUP, "no hard links")), \
+                patch("ctypes.CDLL", return_value=object()):
+            with self.assertRaisesRegex(OSError, "Atomic ZIP publication is unsupported") as caught:
+                publish_new_zip(self.staged, self.target)
+        self.assertEqual(caught.exception.errno, errno.ENOTSUP)
+        self.assertFalse(self.target.exists())
+        self.assertEqual(self.staged.read_bytes(), b"complete new ZIP")

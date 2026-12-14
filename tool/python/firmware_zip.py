@@ -4,6 +4,7 @@ import errno
 from hashlib import sha256
 import os
 import re
+import sys
 
 
 ZIP_NAME_LIMIT = 200
@@ -66,17 +67,52 @@ def select_zip_path(directory, manifest, purpose, *, export_id=None, matches=Non
     raise FileExistsError(f"No unused firmware ZIP name in {directory}")
 
 
+def _exclusive_rename_unavailable(destination):
+    return OSError(errno.ENOTSUP, "Atomic ZIP publication is unsupported on this filesystem or platform",
+                   destination)
+
+
+def _rename_zip_exclusive(staged, destination):
+    if sys.platform not in ("darwin", "linux"):
+        raise _exclusive_rename_unavailable(destination)
+    try:
+        import ctypes
+    except ImportError as error:
+        raise _exclusive_rename_unavailable(destination) from error
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    source = os.fsencode(staged)
+    target = os.fsencode(destination)
+    if sys.platform == "darwin":
+        rename = getattr(libc, "renamex_np", None)
+        argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint)
+        args = (source, target, 0x4)  # RENAME_EXCL
+    else:
+        rename = getattr(libc, "renameat2", None)
+        argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+        args = (-100, source, -100, target, 1)  # AT_FDCWD and RENAME_NOREPLACE
+    if rename is None:
+        raise _exclusive_rename_unavailable(destination)
+
+    rename.argtypes = argtypes
+    rename.restype = ctypes.c_int
+    if rename(*args) != 0:
+        code = ctypes.get_errno()
+        if code in (errno.EINVAL, errno.ENOSYS, errno.ENOTSUP, errno.EOPNOTSUPP):
+            raise _exclusive_rename_unavailable(destination)
+        raise OSError(code, os.strerror(code), destination)
+
+
 def publish_new_zip(staged, destination):
-    """Publish a complete ZIP under the destination's lock."""
-    if os.name != "nt":
-        try:
-            os.link(staged, destination)
-            return
-        except OSError as error:
-            if error.errno not in (errno.ENOSYS, errno.ENOTSUP, errno.EOPNOTSUPP, errno.EPERM, errno.EXDEV):
-                raise
-    # Windows rename is non-replacing. On POSIX file systems without hard
-    # links, the publisher's lock serializes selection and this rename.
-    if os.path.lexists(destination):
-        raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), destination)
-    staged.rename(destination)
+    """Publish a complete ZIP without replacing an existing file."""
+    if os.name == "nt":
+        # Windows rename refuses to replace an existing destination.
+        staged.rename(destination)
+        return
+
+    try:
+        os.link(staged, destination)
+    except OSError as error:
+        if error.errno not in (errno.ENOSYS, errno.ENOTSUP, errno.EOPNOTSUPP, errno.EPERM, errno.EXDEV):
+            raise
+        _rename_zip_exclusive(staged, destination)

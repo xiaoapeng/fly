@@ -101,6 +101,8 @@ quick-demo_firmware_Release_default_APP-v1.2.3_BOOT-v1.0.0_499fe71408e1.zip
 
 新版执行普通 `make_img` 时会为匹配的历史归档发布可读名称的通用 ZIP，保留旧 ZIP 和完整工件 ID。使用 `--artifact` 显式选中历史清单只会校验指定归档，或按需导出专用 ZIP。
 
+发布时，文件系统需要支持硬链接或排他重命名。若当前目录不支持，请把工程放到支持其中一种操作的本地文件系统后重试。
+
 交互终端会分别显示本次通用 ZIP 和离线导出的实际文件名与绝对路径。历史哈希命名 ZIP 仍可原样使用。解压后用 `--artifact` 指向其 `manifest.json`。完整工件 ID 仍保存在清单和命令的 JSON 响应中。 [CLI 参考](../reference/cli.md#固件动作参数)
 
 ### 配置固件分区
