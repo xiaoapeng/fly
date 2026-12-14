@@ -109,7 +109,7 @@ quick-demo_firmware_Release_default_APP-v1.2.3_BOOT-v1.0.0_499fe71408e1.zip
 
 ### 使用 J-Link 离线包
 
-解压完整的离线 ZIP。Windows 双击 `burn.bat` 烧录，或双击 `log.bat` 查看 RTT。烧录成功后结果停留约 10 秒，失败会停留并保留工具的报错。日志结束时会显示保存路径。自动化可加 `--nowait` 跳过停留，底层工具的退出码仍会返回。Linux/macOS 用 `./burn.sh` 和 `./log.sh`，烧录依赖本机的 `JLinkExe`，也可用 `JLINK_EXE` 指定其路径。接收方可以独立使用解压后的离线包。
+解压完整的离线 ZIP。Windows 双击 `burn.bat` 烧录，或双击 `log.bat` 查看 RTT。烧录成功后结果停留约 10 秒，失败会停留并保留工具的报错。日志结束时会显示保存路径并等待确认。自动化可加 `--nowait` 跳过停留，底层工具的退出码仍会返回。Linux/macOS 用 `./burn.sh` 和 `./log.sh`，烧录依赖本机的 `JLinkExe`，也可用 `JLINK_EXE` 指定其路径。接收方可以独立使用解压后的离线包。
 
 日志实时显示并追加到解压目录的 `log.txt`。每次启动日志都会写入会话时间。地址取自这份归档的 ELF 或配套调试文件，历史包再导出时也沿用其对应符号。只有一个不同地址时会自动使用，并显示对应分区。多个地址时会列出分区、版本和地址。用 `log.bat --partition APP` 或 `./log.sh --partition APP` 选择分区，或用 `--scan` 让 RTT 工具扫描。没有可用地址时直接走扫描。当前随包的 RTT 读取器即时保存完整日志行。退出前未换行的末段可能只显示在终端。读取器发生错误时，请同时查看终端原始诊断。
 

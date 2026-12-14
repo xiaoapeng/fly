@@ -151,6 +151,35 @@ class OfflineWindowsLauncherTests(unittest.TestCase):
         self.assertIn("This window will close in 10 seconds", success.stdout)
         self.assertGreaterEqual(time.monotonic() - before, 9.5)
 
+    def test_successful_log_displays_path_and_waits_for_enter(self):
+        with subprocess.Popen(self.command("log"), cwd=self.outside, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, text=True, errors="replace") as child:
+            progress = queue.Queue()
+
+            def read_prompt():
+                lines = []
+                for line in child.stdout:
+                    lines.append(line)
+                    if "Press Enter" in line or "10 seconds" in line:
+                        break
+                progress.put("".join(lines))
+
+            reader = threading.Thread(target=read_prompt, daemon=True)
+            reader.start()
+            try:
+                before_exit = progress.get(timeout=15)
+                self.assertIn("Log saved to", before_exit)
+                self.assertIn("Press Enter or close this window.", before_exit)
+                self.assertNotIn("10 seconds", before_exit)
+                self.assertIsNone(child.poll())
+                self.assertIn("RTT first fragment and end", self.log.read_text(encoding="utf-8"))
+                _, stderr = child.communicate(input="\n", timeout=15)
+                self.assertEqual(child.returncode, 0, (before_exit, stderr))
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                reader.join(timeout=5)
+
     def test_failure_waits_on_console_input_and_keeps_exit_status(self):
         env = dict(os.environ, FLY_TEST_TOOL_STATUS="23")
         with subprocess.Popen(self.command("burn"), cwd=self.outside, env=env, stdin=subprocess.PIPE,
@@ -183,6 +212,7 @@ class OfflineWindowsLauncherTests(unittest.TestCase):
         self.assertEqual(self.arguments(), ["--device", "MCXN947_M33_0", "--if", "swd", "--speed", "5000",
                                             "--out_log", "log.txt", "--addr", "0x20002000"])
         self.assertIn("Log saved to", selected.stdout)
+        self.assertNotIn("Press Enter", selected.stdout)
 
         scan = self.invoke("log", "--scan", "--nowait")
         self.assertEqual(scan.returncode, 0, (scan.stdout, scan.stderr))

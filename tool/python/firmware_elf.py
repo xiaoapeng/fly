@@ -85,8 +85,8 @@ class ElfImage:
             raise ValueError("ELF section exceeds file size")
         return data[offset:offset + size]
 
-    def defined_symbol_addresses(self, name):
-        """Find defined symbols in allocated sections, or absolute linker symbols."""
+    def writable_symbol_addresses(self, name):
+        """Return symbol addresses within writable, non-executable allocated data sections."""
         symbol_name = name.encode("ascii") + b"\0"
         fmt = "IBBHQQ" if self._wide else "IIIBBH"
         size = struct.calcsize(self.endian + fmt)
@@ -106,7 +106,11 @@ class ElfImage:
                 if not names.startswith(symbol_name, name_at):
                     continue
                 section, address = (fields[3], fields[4]) if self._wide else (fields[5], fields[1])
-                if section == 0xfff1 or (0 < section < len(self._headers) and self._headers[section][2] & 0x2):
+                if not 0 < section < len(self._headers):
+                    continue
+                _, kind, flags, start, _, length, *_ = self._headers[section]
+                # PROGBITS or NOBITS, writable and allocated with no executable flag.
+                if kind in (1, 8) and (flags & 0x7) == 0x3 and start <= address < start + length:
                     addresses.add(address)
         return sorted(addresses)
 
