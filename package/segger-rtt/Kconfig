@@ -1,6 +1,8 @@
+comment "SEGGER RTT is required by the selected template packages"
+    depends on "$(FLY_REQUIRED_CONFIG_PACKAGE_SEGGER_RTT)" = "y"
 
 config PACKAGE_SEGGER_RTT
-        bool "SEGGER RTT Supported"
+    bool "SEGGER RTT Supported" if "$(FLY_REQUIRED_CONFIG_PACKAGE_SEGGER_RTT)" != "y"
+    default y if "$(FLY_REQUIRED_CONFIG_PACKAGE_SEGGER_RTT)" = "y"
     help
         "SEGGER RTT Supported"
-
