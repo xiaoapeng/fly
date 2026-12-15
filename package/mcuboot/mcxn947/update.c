@@ -46,9 +46,21 @@ static void report_state(void)
     SEGGER_RTT_WriteString(0, text);
 }
 
+/* Publish from the public API even when the application owns transport and
+ * never polls the example mailbox. Only poll() owns command result and ACK. */
+static void publish_state(enum fly_update_state next)
+{
+    state = next;
+    box->received = received;
+    box->flash_error = mcx_flash_error;
+    __DMB();
+    box->state = state;
+    __DSB();
+}
+
 static int fail(int result)
 {
-    state = FLY_ERROR;
+    publish_state(FLY_ERROR);
     report_state();
     return result;
 }
@@ -73,8 +85,7 @@ void fly_update_init(void)
     box->minor = current->ih_ver.iv_minor;
     box->revision = current->ih_ver.iv_revision;
     box->build = current->ih_ver.iv_build_num;
-    box->state = state;
-    __DMB();
+    publish_state(state);
     box->magic = 0x31594c46u;
 }
 
@@ -89,8 +100,8 @@ int fly_update_begin(uint32_t size, const uint8_t sha256[32])
     memcpy(expected, sha256, sizeof(expected));
     total = size;
     received = mcx_flash_error = 0;
+    publish_state(FLY_DOWNLOADING);
     if (flash_area_erase(secondary, 0, SECONDARY_SIZE)) return fail(FLY_FLASH);
-    state = FLY_DOWNLOADING;
     return FLY_OK;
 }
 
@@ -113,6 +124,7 @@ int fly_update_write(uint32_t offset, const void *data, uint32_t length)
             return fail(FLY_FLASH);
     }
     received += length;
+    box->received = received;
     return FLY_OK;
 }
 
@@ -152,7 +164,7 @@ int fly_update_finish(void)
         return fail(FLY_INCOMPATIBLE);
     }
     LOG("Candidate verified");
-    state = FLY_READY;
+    publish_state(FLY_READY);
     return FLY_OK;
 }
 
@@ -160,7 +172,7 @@ int fly_update_request_test(void)
 {
     if (state != FLY_READY) return FLY_STATE;
     if (boot_set_pending(0) || boot_swap_type() != BOOT_SWAP_TYPE_TEST) return fail(FLY_FLASH);
-    state = FLY_PENDING;
+    publish_state(FLY_PENDING);
     report_state();
     return FLY_OK;
 }
@@ -175,7 +187,7 @@ int fly_update_confirm(void)
     if (state != FLY_TRIAL || boot_swap_type() != BOOT_SWAP_TYPE_REVERT) return FLY_STATE;
     if (!fly_update_self_test()) return FLY_SELF_TEST;
     if (boot_set_confirmed() || boot_swap_type() != BOOT_SWAP_TYPE_NONE) return fail(FLY_FLASH);
-    state = FLY_IDLE;
+    publish_state(FLY_IDLE);
     report_state();
     return FLY_OK;
 }
@@ -205,9 +217,6 @@ void fly_update_poll(void)
     default: rc = FLY_ARGUMENT; break;
     }
     box->result = (uint32_t)rc;
-    box->received = received;
-    box->state = state;
-    box->flash_error = mcx_flash_error;
     __DMB();
     box->ack = request;
     if (command == 7) fly_update_reset();
