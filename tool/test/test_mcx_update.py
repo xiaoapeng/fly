@@ -18,6 +18,11 @@ client = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(client)
 
 
+class OfflineLink:
+    def JLINKARM_ReadMemEx(self, *args):
+        return -1
+
+
 class Mailbox:
     def __init__(self):
         self.header = [client.MAGIC] + [0] * 15
@@ -104,9 +109,75 @@ class UpdateTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "busy"):
             self.invoke("status")
         self.probe.header[0] = 0
-        with self.assertRaisesRegex(RuntimeError, "not ready"):
+        with patch.object(client.time, "monotonic", side_effect=[0, 1, 10]), self.assertRaisesRegex(
+                RuntimeError, "not ready"):
             self.invoke("status")
         self.assertFalse(self.probe.commands)
+
+    def test_status_waits_for_boot_publication_without_premature_writes(self):
+        read = self.probe.read
+        samples = iter([None, (0,) * 16, (0,) * 16])
+
+        def booting():
+            sample = next(samples, True)
+            if sample is True:
+                return read()
+            self.assertEqual(self.probe.commands, [])
+            if sample is None:
+                return client.Probe(OfflineLink()).read()
+            return sample
+
+        with patch.object(self.probe, "read", side_effect=booting):
+            self.assertIn("state=confirmed", self.invoke("status"))
+        self.assertEqual(self.probe.commands, [client.STATUS])
+
+    def test_reset_loss_before_ack_waits_for_new_app_and_queries_it_once(self):
+        read = self.probe.read
+        samples = iter([None, None, (0,) * 16])
+
+        def rebooting():
+            if self.probe.commands[-1:] == [client.RESET]:
+                sample = next(samples, True)
+                if sample is None:
+                    return client.Probe(OfflineLink()).read()
+                if sample is not True:
+                    return sample
+            return read()
+
+        with patch.object(self.probe, "read", side_effect=rebooting):
+            self.assertIn("state=trial", self.invoke("upgrade", self.image))
+            samples = iter([None, (0,) * 16])
+            self.assertIn("state=confirmed", self.invoke("reset"))
+        self.assertEqual(self.probe.commands.count(client.RESET), 2)
+        self.assertEqual(self.probe.commands[-3:], [client.STATUS, client.RESET, client.STATUS])
+
+    def test_reset_transport_never_returns_does_not_replay(self):
+        read = self.probe.read
+
+        def offline():
+            if client.RESET in self.probe.commands:
+                return client.Probe(OfflineLink()).read()
+            return read()
+
+        with patch.object(self.probe, "read", side_effect=offline), patch.object(
+                client.time, "monotonic", side_effect=range(200)), self.assertRaisesRegex(
+                RuntimeError, "Cannot read MCUboot application mailbox"):
+            self.invoke("reset")
+        self.assertEqual(self.probe.commands, [client.STATUS, client.RESET])
+
+    def test_explicit_reset_rejection_stops_immediately(self):
+        write = self.probe.write
+
+        def reject(offset, data):
+            write(offset, data)
+            if self.probe.commands[-1:] == [client.RESET]:
+                self.probe.header[1:3] = [struct.unpack("<I", data)[0]] * 2
+                self.probe.header[7] = 6
+
+        with patch.object(self.probe, "write", side_effect=reject), self.assertRaisesRegex(
+                RuntimeError, "unavailable"):
+            self.invoke("reset")
+        self.assertEqual(self.probe.commands, [client.STATUS, client.RESET])
 
     def test_default_image_verifies_current_manifest_and_sha(self):
         with tempfile.TemporaryDirectory() as work, patch.object(client, "__file__", str(Path(work) / "mcuboot.py")):
