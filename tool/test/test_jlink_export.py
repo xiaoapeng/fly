@@ -257,14 +257,19 @@ exit 0
         (extracted / "download.jlink").write_text(commands)
         (extracted / "jlink-settings.tsv").write_text(provider._settings_table(self.settings, commands))
         env = dict(os.environ, TMPDIR=str(self.project) + "/", JLINK_EXE=str(commander))
-        for mode in ("trial", "pending", "swap", "busy", "ok"):
+        for mode in ("trial", "pending", "swap", "busy", "race", "ok"):
             with self.subTest(mode=mode):
                 env["FLY_TEST_STOP"] = mode
                 result = subprocess.run(["sh", extracted / "burn.sh"], cwd=self.project, env=env,
                                         capture_output=True, text=True, timeout=10)
                 self.assertIn("SaveBin", result.stdout)
                 self.assertNotIn("//fly-jlink", result.stdout)
-                if mode == "ok":
+                if mode == "race":
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout.count("J-Link>VerifyBin"), 3)
+                    self.assertNotRegex(result.stdout, r"J-Link>(r\s|h\s|loadfile)")
+                elif mode == "ok":
+                    self.assertEqual(result.stdout.count("J-Link>VerifyBin"), 3)
                     self.assertEqual(result.returncode, 0, (result.stderr, result.stdout))
                     self.assertIn('J-Link>loadfile', result.stdout)
                     args = (extracted / "fixture-args.txt").read_text()
@@ -313,8 +318,13 @@ exit 0
                 (folder / "boot").write_bytes(b"BOOT")
                 return 0
             with patch.object(provider, "run_child", side_effect=save):
-                serial = provider._check_mcx_state(Path("JLinkExe"), self.settings, self.project, guard)
+                serial, checks = provider._check_mcx_state(Path("JLinkExe"), self.settings, self.project, guard)
                 self.assertEqual(serial, "1234")
+                expected = ["0x131ff0", "0x3ffd0", "0x20054000"]
+                if guard.startswith("4 "):
+                    expected.insert(0, "0x0")
+                self.assertEqual([line.split(", ")[1] for line in checks.splitlines()], expected)
+                self.assertTrue(all(line.startswith("VerifyBin ") for line in checks.splitlines()))
         for mode in ("pending", "trial", "swap", "busy"):
             with self.assertRaisesRegex(ProviderError, "update active"):
                 check(mode, "0 -")
@@ -322,6 +332,34 @@ exit 0
         check("idle", "0 -")
         with self.assertRaisesRegex(ProviderError, "matching BOOT"):
             check("confirmed", "4 " + "0" * 64)
+
+    def test_mcx_changed_snapshot_stops_before_project_reset(self):
+        calls = []
+
+        def commander(args, stdout=None):
+            script = Path(args[-1])
+            lines = script.read_text().splitlines()
+            calls.append(lines)
+            self.assertEqual(args[args.index("-ExitOnError") + 1], "1")
+            if stdout is not None:
+                stdout.write(b"S/N: 1234\n")
+                (script.parent / "mailbox").write_bytes(bytes(36))
+                (script.parent / "primary").write_bytes(b"\xff" * 48)
+                (script.parent / "secondary").write_bytes(b"\xff" * 16)
+                return 0
+            self.assertEqual(args[args.index("-SelectEmuBySN") + 1], "1234")
+            self.assertTrue(all(line.startswith("VerifyBin ") for line in lines[:3]))
+            self.assertTrue(lines[2].endswith('mailbox", 0x20054000'))
+            self.assertEqual(lines[3:5], ["r", "h"])
+            return 99  # Mailbox changed after the read-only connection.
+
+        manifest = dict(self.manifest, chip="MCXN947")
+        with patch.object(provider, "tool", return_value=Path(sys.executable)), patch.object(
+                provider, "run_child", side_effect=commander), redirect_stdout(io.StringIO()):
+            with self.assertRaises(ProviderError) as error:
+                provider.flash_run(self.request, self.manifest_path, manifest, self.settings)
+        self.assertEqual(error.exception.exit_code, 99)
+        self.assertEqual(len(calls), 2)
 
     def _build_rtt_elf(self, name, flash, rtt, *, strip_all=False, section_flags="aw"):
         build = self.project / "build"

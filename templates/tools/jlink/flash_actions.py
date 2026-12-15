@@ -86,7 +86,12 @@ def _check_mcx_state(commander, settings, folder, guard):
     if int(size) and (not running or hashlib.sha256(state["boot"]).hexdigest() != digest):
         raise ProviderError("TOOL_FAILED", "APP-only requires the matching BOOT and a running confirmed APP. "
                             "For initial installation use flash-run default.")
-    return serials[0]
+    # Re-read the approved snapshot in the exclusive programming session.
+    # With ExitOnError=1 a mismatch exits before the first reset/halt. Check
+    # the request/ack pair last, immediately before Commander takes control.
+    checks = "".join(f'VerifyBin "{tool_path(commander, folder / name)}", {address:#x}\n'
+                     for name, (address, _) in reversed(reads.items()))
+    return serials[0], checks
 
 
 def _command_body(partitions, filenames, completion=None):
@@ -129,9 +134,11 @@ def flash_run(request, path, manifest, settings):
         completion = Path(work) / "completed.log"
         guard = _mcx_guard(manifest)
         args = _commander_args(settings)
+        checks = ""
         if guard:
-            args.extend(["-SelectEmuBySN", _check_mcx_state(commander, settings, Path(work), guard)])
-        commands = _command_body(partitions, filenames, tool_path(commander, completion))
+            serial, checks = _check_mcx_state(commander, settings, Path(work), guard)
+            args.extend(["-SelectEmuBySN", serial])
+        commands = checks + _command_body(partitions, filenames, tool_path(commander, completion))
         script.write_text(commands, encoding="utf-8")
         status = run_child([commander, *args, "-CommandFile", tool_path(commander, script)])
         if status:
