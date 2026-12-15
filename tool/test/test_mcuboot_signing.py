@@ -170,6 +170,22 @@ class SignedFirmwareTests(ArmFixture):
         self.assertRegex(self.package(failed=True).lower(), "slot|capacity|too large")
         self.assertFalse((self.project / "image/default/Release/CURRENT.json").exists())
 
+    def test_reindexed_archive_must_leave_space_for_swap_status(self):
+        path, manifest, app = self.publish()
+        # imgtool 2.5.0 Image.check_trailer, unencrypted, default 128 sectors.
+        # Keep the signed bytes fixed: a fresh ECDSA signature may differ in length.
+        for align, reserved in ((1, 0x1B0), (2, 0x330), (4, 0x630), (8, 0xC30), (16, 0x1850), (32, 0x30A0)):
+            with self.subTest(align=align):
+                app["mcuboot"]["align"] = align
+                minimum = (app["bin"]["size"] + reserved + align - 1) // align * align
+                app["capacity"] = app["mcuboot"]["slot_size"] = minimum
+                manifest["artifact_id"] = payload._artifact_id(manifest)
+                path.write_text(json.dumps(manifest))
+                self.assertEqual(payload.load_artifact(path), manifest)
+
+                app["capacity"] = app["mcuboot"]["slot_size"] = minimum - align
+                self.assert_invalid_release(path, manifest, "slot capacity|swap status")
+
     def test_slot_start_must_match_elf_minus_header(self):
         self.configure("-DSLOT_ADDRESS=0x10400")
         self.assertRegex(self.package(failed=True).lower(), "load address|0x10800")
