@@ -32,10 +32,11 @@ function(fly_add_mcxn947_bootloader name)
     endforeach()
     target_compile_options(${engine} PRIVATE -Os -g -UNDEBUG)
     target_include_directories(${engine} PUBLIC "${dir}" "${output}" "${dir}/../renode_mcxn947"
-        "${upstream}/include" "${upstream}/src" "${port_MCUBOOT_DIR}/sim/mcuboot-sys/csupport"
+        "${upstream}/include" "${port_MCUBOOT_DIR}/sim/mcuboot-sys/csupport"
         "${tiny}/include" "${port_MBEDTLS_DIR}/include" "${port_K4_DIR}"
         "$<TARGET_PROPERTY:arch-mcxn947-core0,INTERFACE_INCLUDE_DIRECTORIES>"
         "$<TARGET_PROPERTY:segger-rtt,INTERFACE_INCLUDE_DIRECTORIES>")
+    target_include_directories(${engine} SYSTEM PUBLIC "${upstream}/src")
     target_compile_definitions(${engine} PUBLIC MBEDTLS_CONFIG_FILE="config-asn1.h"
         FLASH_DRIVER_IS_FLASH_RESIDENT=1
         "$<TARGET_PROPERTY:arch-mcxn947-core0,INTERFACE_COMPILE_DEFINITIONS>")
@@ -43,7 +44,7 @@ function(fly_add_mcxn947_bootloader name)
     target_link_libraries(${name} PRIVATE ${engine} segger-rtt c gcc)
     target_compile_options(${name} PRIVATE -Os -g)
     target_link_options(${name} PRIVATE -nostartfiles "-T${output}/boot.ld"
-        "-Wl,--wrap=bootutil_tlv_iter_next,--wrap=boot_fih_memequal,--wrap=bootutil_find_key,--wrap=bootutil_verify_sig")
+        "-Wl,--wrap=bootutil_img_validate,--wrap=bootutil_tlv_iter_next,--wrap=boot_fih_memequal,--wrap=bootutil_find_key,--wrap=bootutil_verify_sig")
     set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS "${output}/boot.ld")
     fly_add_target_bin(${name})
     fly_add_target_map(${name})

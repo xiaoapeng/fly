@@ -3,12 +3,36 @@
 #include "bootutil/bootutil.h"
 #include "bootutil/bootutil_public.h"
 #include "boot_log.h"
-#include "layout.h"
+#include "profile.h"
+#include <flash_map_backend/flash_map_backend.h>
 #include "SEGGER_RTT.h"
 
 extern volatile uint32_t _diag[4];
 extern uint32_t _stack_top;
 extern uint32_t mcx_flash_error;
+
+/* Enforce the board contract on each image MCUboot authenticates, including
+ * the secondary candidate before any exchange. Never turn failure into success. */
+extern __typeof__(bootutil_img_validate) __real_bootutil_img_validate;
+fih_ret __wrap_bootutil_img_validate(struct boot_loader_state *state, struct image_header *hdr,
+                                    const struct flash_area *area, uint8_t *tmp, uint32_t size,
+                                    uint8_t *seed, int seed_size, uint8_t *digest)
+{
+    FIH_DECLARE(result, FIH_FAILURE);
+    FIH_CALL(__real_bootutil_img_validate, result, state, hdr, area, tmp, size, seed, seed_size, digest);
+    if (FIH_NOT_EQ(result, FIH_SUCCESS)) FIH_RET(result);
+    uint32_t offset = boot_get_state_secondary_offset(state, area);
+    uint32_t base = flash_area_get_off(area) + offset;
+    if (!profile_matches(hdr, base, SLOT_SIZE - SECTOR_SIZE)) {
+        SEGGER_RTT_WriteString(0, "[BOOT] Rejected: incompatible signed layout\n");
+        FIH_RET(FIH_FAILURE);
+    }
+    if (!profile_vectors_valid(hdr, base)) {
+        SEGGER_RTT_WriteString(0, "[BOOT] Rejected: invalid APP vectors\n");
+        FIH_RET(FIH_FAILURE);
+    }
+    FIH_RET(result);
+}
 
 static __attribute__((noreturn)) void halt(unsigned reason)
 {
@@ -42,13 +66,12 @@ void reset(void)
     _diag[0] = 2;
     FIH_CALL(boot_go, result, &rsp);
     if (FIH_NOT_EQ(result, FIH_SUCCESS)) halt(0xe2);
-    if (rsp.br_image_off != PRIMARY_BASE || rsp.br_hdr->ih_hdr_size != HEADER_SIZE ||
-        rsp.br_hdr->ih_flags || rsp.br_hdr->ih_img_size < 8) halt(0xe1);
+    if (rsp.br_image_off != PRIMARY_BASE ||
+        !profile_matches(rsp.br_hdr, PRIMARY_BASE, SLOT_SIZE - SECTOR_SIZE)) halt(0xe1);
+    if (!profile_vectors_valid(rsp.br_hdr, PRIMARY_BASE)) halt(0xe3);
     boot_log_verified(&rsp.br_hdr->ih_ver);
     const uint32_t *v = (const void *)APP_BASE;
     uint32_t sp = v[0], pc = v[1];
-    if (sp <= 0x20000000 || sp > 0x20050000 || (sp & 7) || !(pc & 1) || pc < APP_BASE ||
-        pc >= APP_BASE + rsp.br_hdr->ih_img_size) halt(0xe3);
     boot_log_jump();
     _diag[0] = 3;
     *(volatile uint32_t *)0xe000ed08 = APP_BASE;

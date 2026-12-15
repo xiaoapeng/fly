@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "fly_update.h"
-#include "layout.h"
+#include "profile.h"
 #include "bootutil_priv.h"
 #include "bootutil/bootutil_public.h"
 #include "tinycrypt/sha256.h"
@@ -82,7 +82,8 @@ enum fly_update_state fly_update_status(void) { return state; }
 
 int fly_update_begin(uint32_t size, const uint8_t sha256[32])
 {
-    if (state != FLY_IDLE || boot_swap_type() != BOOT_SWAP_TYPE_NONE) return FLY_BUSY;
+    if ((state != FLY_IDLE && state != FLY_DOWNLOADING && state != FLY_READY) ||
+        boot_swap_type() != BOOT_SWAP_TYPE_NONE) return FLY_BUSY;
     if (!sha256 || size < HEADER_SIZE + 8 + sizeof(struct image_tlv_info) ||
         size > SLOT_SIZE - SECTOR_SIZE) return FLY_ARGUMENT;
     memcpy(expected, sha256, sizeof(expected));
@@ -129,15 +130,14 @@ int fly_update_finish(void)
     }
     struct image_header hdr;
     memcpy(&hdr, (const void *)CANDIDATE, sizeof(hdr));
-    if (hdr.ih_magic != IMAGE_MAGIC || hdr.ih_hdr_size != HEADER_SIZE || hdr.ih_flags ||
-        hdr.ih_protect_tlv_size || hdr.ih_load_addr || hdr.ih_img_size < 8 ||
-        hdr.ih_img_size > total - HEADER_SIZE - sizeof(struct image_tlv_info)) {
-        LOG("Incompatible MCUboot image layout");
+    if (!profile_matches(&hdr, CANDIDATE, total - sizeof(struct image_tlv_info))) {
+        LOG("Incompatible signed layout");
         return fail(FLY_INCOMPATIBLE);
     }
+    uint32_t tlv_offset = HEADER_SIZE + hdr.ih_img_size + hdr.ih_protect_tlv_size;
     struct image_tlv_info info;
-    memcpy(&info, (const void *)(CANDIDATE + HEADER_SIZE + hdr.ih_img_size), sizeof(info));
-    if (info.it_magic != IMAGE_TLV_INFO_MAGIC || info.it_tlv_tot != total - HEADER_SIZE - hdr.ih_img_size)
+    memcpy(&info, (const void *)(CANDIDATE + tlv_offset), sizeof(info));
+    if (info.it_magic != IMAGE_TLV_INFO_MAGIC || info.it_tlv_tot != total - tlv_offset)
         return fail(FLY_INVALID);
 
     uint8_t buffer[512];
@@ -147,10 +147,7 @@ int fly_update_finish(void)
         LOG("Image verification failed: check trusted key, signature and digest");
         return fail(FLY_INVALID);
     }
-    const uint32_t *vectors = (const void *)(CANDIDATE + HEADER_SIZE);
-    uint32_t sp = vectors[0], pc = vectors[1];
-    if (sp <= 0x20000000 || sp > 0x20050000 || (sp & 7) || !(pc & 1) || pc < APP_BASE ||
-        pc >= APP_BASE + hdr.ih_img_size) {
+    if (!profile_vectors_valid(&hdr, CANDIDATE)) {
         LOG("Incompatible APP vectors");
         return fail(FLY_INCOMPATIBLE);
     }
@@ -207,7 +204,7 @@ void fly_update_poll(void)
     case 7: rc = FLY_OK; break;
     default: rc = FLY_ARGUMENT; break;
     }
-    box->result = rc;
+    box->result = (uint32_t)rc;
     box->received = received;
     box->state = state;
     box->flash_error = mcx_flash_error;
