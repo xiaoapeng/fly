@@ -37,6 +37,10 @@ The OTA payload is the unmodified `APP.signed.bin` from the archive. Keep the co
 with the path to the original archive's `manifest.json`. Keep its files together. The export
 uses imgtool 2.5.0 and the archived public key to verify the signed image.
 
+**Old standalone J-Link ZIPs do not gain update-state checks when the SDK is upgraded.**
+Before using an older package on an MCUboot device, re-export it from the original archive
+with the current SDK, even for a plain APP.
+
 ### Test confirmation and rollback
 
 Use the Python interpreter for your platform (`py` on Windows). Install the SEGGER J-Link
