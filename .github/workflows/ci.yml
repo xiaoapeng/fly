@@ -55,7 +55,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/imgtool"
           "$RUNNER_TEMP/imgtool/bin/python" -m pip install imgtool==2.5.0
           FLY_MCUBOOT_IMGTOOL="$RUNNER_TEMP/imgtool/bin/imgtool" \
-            .venv/bin/python -m unittest -v tool.test.test_mcuboot_signing.SignedFirmwareTests
+            .venv/bin/python -m unittest -v tool.test.test_mcuboot_signing.SignedFirmwareTests tool.test.test_mcuboot_keygen.KeygenTests
       - name: Build generated ARM projects and package FRDM templates
         run: .venv/bin/python tool/test/check_standalone_projects.py --matrix arm --startup-only-licensed
 
@@ -156,6 +156,13 @@ jobs:
           & .\.venv\Scripts\python.exe -m pip install kconfiglib requests
       - name: Verify firmware ZIP publication
         run: .\.venv\Scripts\python.exe -m unittest tool.test.test_firmware_zip tool.test.test_jlink_export tool.test.test_jlink_offline_windows
+      - name: Verify fly.bat key generation and Windows access controls
+        shell: pwsh
+        run: |
+          python -m venv "$env:RUNNER_TEMP\imgtool"
+          & "$env:RUNNER_TEMP\imgtool\Scripts\python.exe" -m pip install imgtool==2.5.0
+          $env:FLY_MCUBOOT_IMGTOOL = "$env:RUNNER_TEMP\imgtool\Scripts\imgtool.exe"
+          & .\.venv\Scripts\python.exe -m unittest -v tool.test.test_mcuboot_keygen
       - name: Build generated Windows project
         run: .\.venv\Scripts\python.exe tool/test/check_standalone_projects.py --matrix host
       - name: Verify Windows generator and application launchers
