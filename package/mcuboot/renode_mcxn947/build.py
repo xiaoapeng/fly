@@ -53,6 +53,7 @@ def build(mcuboot, rtt, public_key, output):
             "arm-none-eabi-gcc", "-mcpu=cortex-m33", "-mthumb", "-mfloat-abi=soft", "-Os", "-g",
             "-ffunction-sections", "-fdata-sections", "-I.", *(f"-I{path}" for path in includes),
             '-DMBEDTLS_CONFIG_FILE="config-asn1.h"', *sources, "-nostartfiles", "--specs=nosys.specs",
+            "-Wl,--wrap=bootutil_tlv_iter_next",
             "-Wl,--wrap=boot_fih_memequal,--wrap=bootutil_find_key,--wrap=bootutil_verify_sig",
             "-T", HERE / "boot.ld", "-Wl,--gc-sections", "-o", "boot.elf",
         ], cwd=work, check=True)
