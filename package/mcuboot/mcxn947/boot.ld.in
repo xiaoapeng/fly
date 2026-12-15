@@ -1,0 +1,37 @@
+/* BOOT uses the top 64 KiB of Core 0 SRAM. */
+ENTRY(reset)
+MEMORY {
+    FLASH(rx) : ORIGIN = @FLY_MCUBOOT_BOOT_ADDRESS@, LENGTH = @FLY_MCUBOOT_BOOT_SIZE@
+    RAM(rw) : ORIGIN = 0x20050000, LENGTH = 64K
+}
+SECTIONS {
+    .text : {
+        KEEP(*(.vectors))
+        *(.text*) *(.rodata*)
+        . = ALIGN(4);
+    } > FLASH
+
+    .rtt (NOLOAD) : { KEEP(*(.bss._SEGGER_RTT)) } > RAM
+    ASSERT(_SEGGER_RTT == ORIGIN(RAM), "Unexpected Boot RTT address")
+
+    .data : {
+        _data = .;
+        *(.ramfunc*)
+        *(.data*)
+        . = ALIGN(4);
+        _edata = .;
+    } > RAM AT> FLASH
+    _idata = LOADADDR(.data);
+    .bss (NOLOAD) : {
+        _bss = .;
+        *(.bss*) *(COMMON)
+        . = ALIGN(4);
+        _ebss = .;
+    } > RAM
+
+    _diag = ORIGIN(RAM) + LENGTH(RAM) - 16;
+    _stack_top = _diag - 16;
+    ASSERT(_ebss <= @FLY_MCUBOOT_MAILBOX@, "Boot data overlaps mailbox")
+    ASSERT(_stack_top - 16K >= @FLY_MCUBOOT_MAILBOX@ + 1088, "Boot stack overlaps mailbox")
+    .diagnostics _diag (NOLOAD) : { . += 16; } > RAM
+}
