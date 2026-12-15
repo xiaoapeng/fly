@@ -24,7 +24,7 @@ REASONS = {
     "wrong-key": "untrusted signing key",
     "bad-vectors": "invalid APP vectors",
     "no-signature": "missing ECDSA-P256 signature",
-    "malformed-tlv": "image validation failed",
+    "malformed-tlv": "image TLV scan failed",
 }
 PACKAGE = """
     fly_add_mcuboot_image(signed_app TARGET fly_app VERSION 1.2.3+4
