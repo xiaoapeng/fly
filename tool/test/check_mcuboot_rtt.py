@@ -12,6 +12,7 @@ import struct
 import subprocess
 import sys
 from tempfile import TemporaryDirectory, mkdtemp
+from zipfile import ZipFile
 
 SDK = Path(__file__).resolve().parents[2]
 MODEL = SDK / "templates/tools/renode/models/frdm-mcxn947-core0.repl"
@@ -80,10 +81,11 @@ def build_images(root, mcuboot, imgtool):
     app, rtt = prepare_app(root)
     public = root / "test-public.pem"
     with TemporaryDirectory(prefix="fly-mcuboot-keys-") as keys:
-        key, other = Path(keys) / "test.pem", Path(keys) / "other.pem"
-        for path in (key, other):
-            run(root, path.stem + "-keygen.log", [imgtool, "keygen", "-t", "ecdsa-p256", "-k", path])
-        run(root, "public.log", [imgtool, "getpub", "-e", "pem", "-k", key, "-o", public])
+        trusted, untrusted = Path(keys) / "trusted keys", Path(keys) / "other keys"
+        for folder in (trusted, untrusted):
+            run(root, folder.name + "-keygen.log", [SDK / "fly.sh", "keygen", "--output", folder])
+        key, other = trusted / "private.pem", untrusted / "private.pem"
+        shutil.copyfile(trusted / "public.pem", public)
         run(root, "boot-build.log", [sys.executable, BUILDER, "--mcuboot", mcuboot, "--rtt", rtt,
                                     "--public-key", public, "--output", root / "boot"])
         releases = app / "image/default/Release"
@@ -93,6 +95,18 @@ def build_images(root, mcuboot, imgtool):
             run(app, name + "-package.log", ["./build.sh", "make_img", "--no-export"],
                 env=dict(os.environ, FLY_MCUBOOT_IMGTOOL=str(imgtool), FLY_MCUBOOT_SIGNING_KEY=str(signer)))
             packages[name] = releases / json.loads((releases / "CURRENT.json").read_text())["artifact_id"]
+        secrets = [file.read_bytes().splitlines()[1] for file in (key, other)]
+        for log in root.rglob("*.log"):
+            data = log.read_bytes()
+            require(b"PRIVATE KEY-----" not in data and all(secret not in data for secret in secrets),
+                    f"private signing material in {log}")
+        for release in packages.values():
+            archive, = releases.glob(f"*_{release.name[:12]}.zip")
+            with ZipFile(archive) as zipped:
+                for member in zipped.namelist():
+                    data = zipped.read(member)
+                    require(b"PRIVATE KEY" not in data and all(secret not in data for secret in secrets),
+                            f"private signing material in {member}")
         package = packages["valid"]
         wrong = packages["wrong-key"]
         require(package != wrong and (wrong / "BOOT.bin").read_bytes() == (package / "BOOT.bin").read_bytes(),
