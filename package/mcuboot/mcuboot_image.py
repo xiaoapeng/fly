@@ -75,7 +75,7 @@ def _settings(version, header_size, slot_size, align):
     return numbers
 
 
-def _key_hash(pem):
+def public_key_der(pem):
     if not isinstance(pem, str) or len(pem) > 256 or not re.fullmatch(
             r"-----BEGIN PUBLIC KEY-----\n[A-Za-z0-9+/=\n]+\n-----END PUBLIC KEY-----\n?", pem):
         raise ValueError("Expected an MCUboot public key in PEM format")
@@ -83,7 +83,7 @@ def _key_hash(pem):
     # SubjectPublicKeyInfo: id-ecPublicKey, prime256v1, uncompressed EC point.
     if len(der) != len(_P256_SPKI) + 64 or not der.startswith(_P256_SPKI):
         raise ValueError("Expected an ECDSA-P256 public key")
-    return hashlib.sha256(der).digest()
+    return der
 
 
 def verify_image(binary, metadata):
@@ -92,7 +92,7 @@ def verify_image(binary, metadata):
         raise ValueError("Invalid MCUboot metadata")
     header, slot, align = metadata["header_size"], metadata["slot_size"], metadata["align"]
     version = _settings(metadata["version"], header, slot, align)
-    key_hash = _key_hash(metadata["public_key"])
+    key_hash = hashlib.sha256(public_key_der(metadata["public_key"])).digest()
     if len(binary) < 32:
         raise ValueError("MCUboot image truncated")
     # imgtool 2.5.0 Image._trailer_size for our unencrypted swap profile:
@@ -140,7 +140,7 @@ def sign(args):
     _check_imgtool_version()
     _imgtool("keyinfo", "-k", key, "--require", "private")
     public = _imgtool("getpub", "-k", key, "-e", "pem").decode("ascii").replace("\r\n", "\n")
-    _key_hash(public)
+    public_key_der(public)
     metadata = dict(version=args.version, header_size=args.header_size, slot_size=args.slot_size,
                     align=args.align, public_key=public)
     description = (json.dumps(metadata, indent=2) + "\n").encode("ascii")
