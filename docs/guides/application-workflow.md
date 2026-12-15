@@ -109,7 +109,13 @@ quick-demo_firmware_Release_default_APP-v1.2.3_BOOT-v1.0.0_499fe71408e1.zip
 
 ### 使用 J-Link 离线包
 
-解压完整的离线 ZIP。Windows 双击 `burn.bat` 烧录，或双击 `log.bat` 查看 RTT。烧录成功后结果停留约 10 秒，失败会停留并保留工具的报错。日志结束时会显示保存路径并等待确认。自动化可加 `--nowait` 跳过停留，底层工具的退出码仍会返回。Linux/macOS 用 `./burn.sh` 和 `./log.sh`，需要本机安装 SEGGER J-Link 软件。可用 `JLINK_EXE` 指定 Linux/macOS 烧录工具的位置。Windows 使用随包的 Commander 和 DLL。收包方可直接使用解压后的离线文件，无须安装 FLY。
+解压完整的离线 ZIP。Windows 双击 `burn.bat` 烧录，或双击 `log.bat` 查看 RTT。烧录成功后结果停留约 10 秒，失败会停留并保留工具的报错。日志结束时会显示保存路径并等待确认。自动化可加 `--nowait` 跳过停留。Commander 返回非零时，脚本保留它的退出码。Linux/macOS 用 `./burn.sh` 和 `./log.sh`，需要本机安装 SEGGER J-Link 软件。可用 `JLINK_EXE` 指定 Linux/macOS 烧录工具的位置。Windows 使用随包的 Commander 和 DLL。收包方可直接使用解压后的离线文件，无须安装 FLY。
+
+烧录请使用 `burn.bat` 或 `burn.sh`。启动器先核对 `download.jlink` 的 SHA-256，防止命令缺失。请保留原文件和换行格式。若提示校验失败，请重新解压完整的新离线 ZIP。旧工程升级时先[同步 J-Link 提供者](sdk-setup-upgrade.md#同步-j-link-离线导出)再导出。
+
+离线启动器与工程内的 `flash-run --via jlink` 均使用 Commander 的 [LoadFile 编程与校验](https://kb.segger.com/J-Link_Commander#LoadFile)，出错即停。执行完所有分区、复位和启动命令后，Commander 会在本次临时目录创建日志。仅当日志非空且工具返回 0 时，FLY 才报告成功。直接运行原始 `download.jlink` 不包含这项完成检查。
+
+若看到 `verification not confirmed` 或烧录中断，设备可能已部分写入。即使 Commander 显示 `Script processing completed.`，也请先核对设备和固件，检查探针连接、目标供电与临时目录写入权限，再重新执行完整烧录。要确认业务程序已运行，请查看 RTT 启动日志。
 
 日志实时显示并追加到解压目录的 `log.txt`。每次启动日志都会写入会话时间。地址取自这份归档的 ELF 或配套调试文件，历史包再导出时也沿用其对应符号。只有一个不同地址时会自动使用，并显示对应分区。多个地址时会列出分区、版本和地址。用 `log.bat --partition APP` 或 `./log.sh --partition APP` 选择分区，或用 `--scan` 让 RTT 工具扫描。没有可用地址时直接走扫描。RTT 读取器即时保存完整日志行，结束时追加已显示但尚未换行的末段。按 Ctrl+C 结束会话。读取故障和日志落盘故障会给出诊断并返回非零状态。
 

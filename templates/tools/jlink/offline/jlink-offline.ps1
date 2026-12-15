@@ -82,6 +82,7 @@ $usage = 'Usage: burn.bat [--nowait] | log.bat [--partition NAME | --scan] [--no
 $stage = 'reading options'
 $exitCode = 2
 $enteredPackage = $false
+$burnWork = $null
 try {
     if ($mode -notin 'burn', 'log') {
         throw $usage
@@ -121,15 +122,38 @@ try {
 
     if ($mode -eq 'burn') {
         $commander = Require-File "$platformDir/JLink.exe"
-        $null = Require-File 'download.jlink'
+        $source = Require-File 'download.jlink'
+        $bytes = [IO.File]::ReadAllBytes($source)
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try {
+            $digest = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '')
+        } finally {
+            $sha.Dispose()
+        }
+        if ($digest -ne $settings.download_sha256) {
+            throw 'Missing or changed download.jlink checksum. Extract a complete, newly exported ZIP.'
+        }
+
+        # Only this run can produce this log, after all LoadFile commands and Go.
+        $folder = Join-Path ([IO.Path]::GetTempPath()) ("fly-jlink-" + [Guid]::NewGuid().ToString('N'))
+        $burnWork = (New-Item -ItemType Directory -Path $folder).FullName
+        $receipt = Join-Path $burnWork 'completed.log'
+        $scriptPath = Join-Path $burnWork 'download.jlink'
+        $commands = [Text.Encoding]::UTF8.GetString($bytes)
+        if (-not $commands.EndsWith("qc`n")) { throw 'Incomplete download.jlink. Extract a fresh ZIP.' }
+        $commands = $commands.Substring(0, $commands.Length - 3) + "Log `"$receipt`"`nqc`n"
+        [IO.File]::WriteAllText($scriptPath, $commands, [Text.UTF8Encoding]::new($false))
         $nativeArgs = @('-ExitOnError', '1', '-NoGui', '1', '-AutoConnect', '1',
             '-Device', $settings.device, '-If', $settings.interface, '-Speed', $settings.speed,
-            '-JTAGConf', $settings.scan_chain, '-CommandFile', 'download.jlink')
+            '-JTAGConf', $settings.scan_chain, '-CommandFile', $scriptPath)
         $stage = 'programming and verifying firmware'
         [Console]::WriteLine("Programming and verifying $($settings.device) via $($settings.interface)...")
         & $commander @nativeArgs
         $exitCode = $LASTEXITCODE
         if ($exitCode -ne 0) { throw "J-Link Commander exited with code $exitCode." }
+        if (-not [IO.File]::Exists($receipt) -or ([IO.FileInfo]::new($receipt)).Length -eq 0) {
+            throw 'Programming and verification not confirmed. Check for interruption and writable temporary storage before retrying.'
+        }
         [Console]::WriteLine('Firmware programmed and verified. J-Link reset and started the target.')
     } else {
         $reader = Require-File "$platformDir/rtt-shell.exe"
@@ -159,6 +183,7 @@ try {
         [Console]::Error.WriteLine('Check the probe connection, target power and device/interface. Review the tool output above.')
     }
 } finally {
+    if ($burnWork) { Remove-Item -LiteralPath $burnWork -Recurse -Force -ErrorAction SilentlyContinue }
     if ($enteredPackage) { Pop-Location }
 }
 
