@@ -80,7 +80,7 @@ def prepare_app(root):
 def build_images(root, mcuboot, imgtool):
     app, rtt = prepare_app(root)
     public = root / "test-public.pem"
-    with TemporaryDirectory(prefix="fly-mcuboot-keys-") as keys:
+    with TemporaryDirectory(prefix="fly-mcuboot-keys-", dir=app) as keys:
         trusted, untrusted = Path(keys) / "trusted keys", Path(keys) / "other keys"
         for folder in (trusted, untrusted):
             run(root, folder.name + "-keygen.log", [SDK / "fly.sh", "keygen", "--output", folder])

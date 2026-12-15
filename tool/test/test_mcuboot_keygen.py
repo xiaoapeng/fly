@@ -1,4 +1,4 @@
-"""Acceptance tests for FLY key generation outside all SDK/application trees."""
+"""Acceptance tests for FLY key generation in disposable directories."""
 
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
@@ -28,8 +28,8 @@ class KeygenLauncher(unittest.TestCase):
                         FLY_MCUBOOT_IMGTOOL=IMGTOOL or str(self.root / "missing"))
         self.env.pop("FLY_MCUBOOT_SIGNING_KEY", None)
 
-    def launch(self, *arguments):
-        result = subprocess.run([*LAUNCH, *arguments], cwd=self.root, env=self.env,
+    def launch(self, *arguments, launcher=LAUNCH):
+        result = subprocess.run([*launcher, *arguments], cwd=self.root, env=self.env,
                                 capture_output=True, stdin=subprocess.DEVNULL, timeout=30)
         text = (result.stdout + result.stderr).decode("utf-8", errors="replace")
         self.assertFalse("-----BEGIN" in text or "TEST_SECRET" in text, "key material in CLI output")
@@ -202,16 +202,19 @@ exec "$REAL_TOOL" "$@"
                     self.assertEqual(set(self.root.iterdir()), {tool, stamp})
                 stamp.unlink()
 
-    def test_unversioned_sdk_rejects_output_inside_itself(self):
+    def check_new_location(self, output, launcher=LAUNCH):
+        code, text = self.launch("keygen", "--output", output, launcher=launcher)
+        self.assertEqual(code, 0, text)
+        self.assertRegex(text.lower(), "back ?up")
+        self.assertIn("commit", text.lower())
+        self.check_pair(output)
+
+    def test_unversioned_sdk_accepts_new_output_inside_itself(self):
         sdk = self.root / "standalone"
         for folder in ("tool/python", "package/mcuboot"):
             shutil.copytree(SDK / folder, sdk / folder, ignore=shutil.ignore_patterns("__pycache__"))
         launcher = shutil.copy2(LAUNCH[-1], sdk)
-        command = [*LAUNCH[:-1], launcher, "keygen", "--output", sdk / "keys"]
-        result = subprocess.run(command, env=self.env, cwd=self.root, capture_output=True, timeout=30)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn(b"SDK", result.stderr)
-        self.assertFalse((sdk / "keys").exists())
+        self.check_new_location(sdk / "keys", [*LAUNCH[:-1], launcher])
 
     @unittest.skipUnless(os.name == "posix" and os.geteuid() != 0, "requires an unprivileged POSIX user")
     def test_unwritable_parent_is_unchanged(self):
@@ -239,7 +242,7 @@ exec "$REAL_TOOL" "$@"
         self.assertEqual(file.read_bytes(), b"preserve")
         self.assertEqual(set(self.root.iterdir()), {empty, file})
 
-    def test_nested_output_under_git_and_app_is_rejected(self):
+    def test_nested_output_under_git_and_app_is_allowed(self):
         for name, marker in (("git", ".git"), ("worktree", ".git"), ("app", "fly.project.json")):
             with self.subTest(name=name):
                 base = self.root / name
@@ -249,24 +252,25 @@ exec "$REAL_TOOL" "$@"
                     (base / marker).mkdir()
                 else:
                     (base / marker).write_text("{}")
-                code, text = self.generate(nested / "keys")
-                self.assertNotEqual(code, 0)
-                self.assertIn("outside", text.lower())
-                self.assertEqual(list(nested.iterdir()), [])
+                self.check_new_location(nested / "keys")
+                self.assertEqual(list(nested.iterdir()), [nested / "keys"])
 
     @unittest.skipUnless(os.name == "posix", "symlinks require privileges on Windows")
-    def test_symlinks_preserve_existing_targets_and_do_not_hide_a_worktree(self):
+    def test_symlink_parent_is_allowed_but_symlink_destination_is_not(self):
         repo = self.root / "work"
         (repo / ".git").mkdir(parents=True)
         link = self.root / "linked"
         link.symlink_to(repo, target_is_directory=True)
         dangling = self.root / "dangling"
         dangling.symlink_to(self.root / "absent")
-        for target in (link, dangling, link / "child"):
+        for target in (link, dangling):
             self.assertNotEqual(self.generate(target)[0], 0)
         self.assertTrue(link.is_symlink() and dangling.is_symlink())
         self.assertEqual(list(repo.iterdir()), [repo / ".git"])
         self.assertFalse((self.root / "absent").exists())
+        self.check_new_location(link / "child")
+        self.assertTrue((repo / "child" / "private.pem").is_file())
+        self.assertNotEqual(self.generate(repo / "child")[0], 0)
 
 
 if __name__ == "__main__":
