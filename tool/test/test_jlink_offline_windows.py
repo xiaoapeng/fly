@@ -86,7 +86,22 @@ int main(int argc, char **argv)
                 fclose(script);
                 return 99;
             }
+            if (mode && !strcmp(mode, "replace") && !strncmp(line, "loadfile ", 9)) {
+                char *first = strchr(line, '"'), *last = strrchr(line, '"');
+                if (!first || first == last) return 91;
+                *last = '\0';
+                FILE *image = fopen(first + 1, "rb");
+                char bytes[4];
+                if (!image || fread(bytes, 1, 4, image) != 4 || memcmp(bytes, "test", 4)) return 92;
+                fclose(image);
+            }
             if (!strncmp(line, "SaveBin ", 8)) {
+                if (mode && !strcmp(mode, "replace")) {
+                    FILE *changed = fopen("APP.signed.bin", "wb");
+                    if (!changed) return 93;
+                    fputs("swap", changed);
+                    fclose(changed);
+                }
                 char *first = strchr(line, '"'), *last = strrchr(line, '"');
                 if (!first || first == last) return 96;
                 unsigned int addr, length;
@@ -215,7 +230,7 @@ class OfflineWindowsLauncherTests(unittest.TestCase):
                     "r\nh\nloadfile \"APP.signed.bin\" 0x10000\nr\ng\nqc\n")
         (self.root / "download.jlink").write_bytes(commands.encode("ascii"))
         (self.root / "jlink-settings.tsv").write_bytes(provider._settings_table(settings, commands).encode("ascii"))
-        for mode in ("trial", "pending", "swap", "busy", "race", "ok"):
+        for mode in ("trial", "pending", "swap", "busy", "race", "ok", "replace"):
             with self.subTest(mode=mode):
                 result = self.invoke("burn", "--nowait", stop=mode)
                 self.assertIn("SaveBin", result.stdout, result.stderr)
@@ -223,8 +238,12 @@ class OfflineWindowsLauncherTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertEqual(result.stdout.count("J-Link>VerifyBin"), 3)
                     self.assertNotRegex(result.stdout, r"J-Link>(r\s|h\s|loadfile)")
-                elif mode == "ok":
+                elif mode in ("ok", "replace"):
                     self.assertEqual(result.stdout.count("J-Link>VerifyBin"), 3)
+                    if mode == "replace":
+                        self.assertEqual(binary.read_bytes(), b"swap")
+                        path = result.stdout.split('J-Link>loadfile "')[1].split('"')[0]
+                        self.assertFalse(Path(path).exists(), "Private image copy should have been removed")
                     self.assertEqual(result.returncode, 0, (result.stderr, result.stdout))
                     self.assertIn('J-Link>loadfile', result.stdout)
                     self.assertEqual(self.arguments()[:2], ["-SelectEmuBySN", "1234"])

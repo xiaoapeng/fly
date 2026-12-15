@@ -257,7 +257,7 @@ exit 0
         (extracted / "download.jlink").write_text(commands)
         (extracted / "jlink-settings.tsv").write_text(provider._settings_table(self.settings, commands))
         env = dict(os.environ, TMPDIR=str(self.project) + "/", JLINK_EXE=str(commander))
-        for mode in ("trial", "pending", "swap", "busy", "race", "ok"):
+        for mode in ("trial", "pending", "swap", "busy", "race", "ok", "replace"):
             with self.subTest(mode=mode):
                 env["FLY_TEST_STOP"] = mode
                 result = subprocess.run(["sh", extracted / "burn.sh"], cwd=self.project, env=env,
@@ -268,8 +268,12 @@ exit 0
                     self.assertNotEqual(result.returncode, 0)
                     self.assertEqual(result.stdout.count("J-Link>VerifyBin"), 3)
                     self.assertNotRegex(result.stdout, r"J-Link>(r\s|h\s|loadfile)")
-                elif mode == "ok":
+                elif mode in ("ok", "replace"):
                     self.assertEqual(result.stdout.count("J-Link>VerifyBin"), 3)
+                    if mode == "replace":
+                        self.assertEqual(binary.read_bytes(), b"swap")
+                        path = result.stdout.split('J-Link>loadfile "')[1].split('"')[0]
+                        self.assertFalse(Path(path).exists(), "Private image copy should have been removed")
                     self.assertEqual(result.returncode, 0, (result.stderr, result.stdout))
                     self.assertIn('J-Link>loadfile', result.stdout)
                     args = (extracted / "fixture-args.txt").read_text()
@@ -295,6 +299,10 @@ exit 0
         boot = dict(name="BOOT", address="0x0", bin=dict(size=4, sha256=digest))
         manifest["partitions"].append(boot)
         self.assertEqual(provider._mcx_guard(manifest), "0 -")
+        manifest["partitions"].append(dict(name="EXTRA", address="0x100000"))
+        with self.assertRaisesRegex(ProviderError, "permits only APP"):
+            provider._mcx_guard(manifest)
+        manifest["partitions"].pop()
         boot["bin"]["size"] += 1
         with self.assertRaisesRegex(ProviderError, "different BOOT"):
             provider._mcx_guard(manifest)
@@ -343,6 +351,7 @@ exit 0
             self.assertEqual(args[args.index("-ExitOnError") + 1], "1")
             if stdout is not None:
                 stdout.write(b"S/N: 1234\n")
+                (self.manifest_path.parent / "APP.bin").write_bytes(b"replaced")
                 (script.parent / "mailbox").write_bytes(bytes(36))
                 (script.parent / "primary").write_bytes(b"\xff" * 48)
                 (script.parent / "secondary").write_bytes(b"\xff" * 16)
@@ -351,6 +360,9 @@ exit 0
             self.assertTrue(all(line.startswith("VerifyBin ") for line in lines[:3]))
             self.assertTrue(lines[2].endswith('mailbox", 0x20054000'))
             self.assertEqual(lines[3:5], ["r", "h"])
+            image = Path(lines[5].split('"')[1])
+            self.assertEqual(image.parent, script.parent)
+            self.assertEqual(image.read_bytes(), b"integration fixture")
             return 99  # Mailbox changed after the read-only connection.
 
         manifest = dict(self.manifest, chip="MCXN947")
