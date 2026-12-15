@@ -1,5 +1,6 @@
 """Exercise the unpacked Windows launchers against local native stand-ins."""
 
+import hashlib
 import os
 from pathlib import Path
 import queue
@@ -217,7 +218,7 @@ class OfflineWindowsLauncherTests(unittest.TestCase):
         for mode in ("trial", "pending", "swap", "busy", "race", "ok"):
             with self.subTest(mode=mode):
                 result = self.invoke("burn", "--nowait", stop=mode)
-                self.assertIn("SaveBin", result.stdout)
+                self.assertIn("SaveBin", result.stdout, result.stderr)
                 if mode == "race":
                     self.assertNotEqual(result.returncode, 0)
                     self.assertEqual(result.stdout.count("J-Link>VerifyBin"), 3)
@@ -236,6 +237,26 @@ class OfflineWindowsLauncherTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("APP.signed.bin", result.stderr)
         self.assertNotIn("SaveBin", result.stdout)
+
+    def test_app_only_requires_the_actual_boot_digest(self):
+        settings = ("MCXN947_M33_0", "SWD", "4000", "-1,-1")
+        for boot in (bytes(4), b"\xff" * 4):
+            with self.subTest(boot=boot):
+                commands = (f"qc\n// MCUboot 4 {hashlib.sha256(boot).hexdigest()}\n"
+                            'r\nh\nloadfile "APP.signed.bin" 0x10000\nr\ng\nqc\n')
+                (self.root / "download.jlink").write_bytes(commands.encode("ascii"))
+                table = provider._settings_table(settings, commands)
+                (self.root / "jlink-settings.tsv").write_bytes(table.encode("ascii"))
+                result = self.invoke("burn", "--nowait")
+                # The fixture returns four erased BOOT bytes.
+                if boot == bytes(4):
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("matching BOOT", result.stderr)
+                    self.assertNotIn("J-Link>loadfile", result.stdout)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout.count("J-Link>VerifyBin"), 4)
+                    self.assertIn("J-Link>loadfile", result.stdout)
 
     def test_incomplete_command_file_cannot_reuse_a_previous_success(self):
         self.assertEqual(self.invoke("burn", "--nowait").returncode, 0)

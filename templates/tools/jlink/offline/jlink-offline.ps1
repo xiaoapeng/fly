@@ -26,6 +26,16 @@ function Get-JLinkSettings {
     return $settings
 }
 
+# Use the same .NET implementation even when the host has no utility module.
+function Get-BytesDigest([byte[]]$Bytes) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        return [BitConverter]::ToString($sha.ComputeHash($Bytes)).Replace('-', '')
+    } finally {
+        $sha.Dispose()
+    }
+}
+
 function Read-McxState($Name, $Length) {
     $data = [IO.File]::ReadAllBytes((Join-Path $burnWork $Name))
     if ($data.Length -ne $Length) { throw "Incomplete MCUboot $Name read. Nothing programmed." }
@@ -34,7 +44,7 @@ function Read-McxState($Name, $Length) {
 
 function Confirm-McxState([int]$Size, $Expected) {
     if ($Size -gt 65536) { throw 'Invalid MCUboot BOOT size.' }
-    $reads = @(
+    [string[]]$reads = @(
         "SaveBin `"$(Join-Path $burnWork mailbox)`", 0x20054000, 0x24"
         "SaveBin `"$(Join-Path $burnWork primary)`", 0x3ffd0, 0x30"
         "SaveBin `"$(Join-Path $burnWork secondary)`", 0x131ff0, 0x10"
@@ -64,7 +74,7 @@ function Confirm-McxState([int]$Size, $Expected) {
     if ($Size -gt 0) {
         $boot = Join-Path $burnWork boot
         if (-not $running -or ([IO.FileInfo]::new($boot)).Length -ne $Size -or
-            (Get-FileHash -LiteralPath $boot -Algorithm SHA256).Hash -ne $Expected) {
+            (Get-BytesDigest ([IO.File]::ReadAllBytes($boot))) -ne $Expected) {
             throw 'APP-only requires a running confirmed APP and matching BOOT. Use the full package first.'
         }
     }
@@ -169,12 +179,7 @@ try {
         $commander = Require-File "$platformDir/JLink.exe"
         $source = Require-File 'download.jlink'
         $bytes = [IO.File]::ReadAllBytes($source)
-        $sha = [Security.Cryptography.SHA256]::Create()
-        try {
-            $digest = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '')
-        } finally {
-            $sha.Dispose()
-        }
+        $digest = Get-BytesDigest $bytes
         if ($digest -ne $settings.download_sha256) {
             throw 'Missing or changed download.jlink checksum. Extract a complete, newly exported ZIP.'
         }
@@ -197,7 +202,7 @@ try {
             $commands = $commands.Substring($Matches[0].Length)
             while ($commands -match '^// SHA256 ([0-9a-f]{64}) ([A-Za-z0-9_.-]+)\n') {
                 $file = Require-File $Matches[2]
-                if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $Matches[1]) {
+                if ((Get-BytesDigest ([IO.File]::ReadAllBytes($file))) -ne $Matches[1]) {
                     throw "Changed $file. Extract a fresh copy of this package."
                 }
                 $commands = $commands.Substring($Matches[0].Length)
