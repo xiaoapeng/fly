@@ -15,8 +15,9 @@ _PURPOSE = re.compile(r"[a-z][a-z0-9-]{0,15}")
 _WINDOWS_DEVICE = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)", re.IGNORECASE)
 
 
-def _component(value, limit):
-    clean = re.sub(r"[^A-Za-z0-9._-]+", "-", value).strip("._-") or "item"
+def _component(value, limit, *, allow_plus=False):
+    pattern = r"[^A-Za-z0-9._+-]+" if allow_plus else r"[^A-Za-z0-9._-]+"
+    clean = re.sub(pattern, "-", value).strip("._-") or "item"
     if _WINDOWS_DEVICE.match(clean):
         clean = "item-" + clean
     if clean == value and len(clean) <= limit:
@@ -34,14 +35,15 @@ def zip_name_candidates(manifest, purpose, *, export_id=None):
         raise ValueError("Invalid purpose or identity for a firmware ZIP")
     versions = "_".join(f"{part['name']}-{part['version']}"
                         for part in sorted(manifest["partitions"], key=lambda part: part["name"]))
+    allow_plus = "+" in versions
     fields = (manifest["firmware_name"], manifest["build_type"], manifest["target"], versions)
     for width in _ID_LENGTHS:
         suffixes = [identity[:width] for identity in identities]
         # Reserve separators, the extension and the variable identity suffixes.
         budget = ZIP_NAME_LIMIT - len(purpose) - sum(map(len, suffixes)) - len(fields) - len(suffixes) - 4
-        tokens = [_component(field, limit) for field, limit in zip(fields, _COMPONENT_LIMITS)]
+        tokens = [_component(field, limit, allow_plus=allow_plus) for field, limit in zip(fields, _COMPONENT_LIMITS)]
         if sum(map(len, tokens)) > budget:
-            tokens = [_component(field, min(limit, budget // len(fields)))
+            tokens = [_component(field, min(limit, budget // len(fields)), allow_plus=allow_plus)
                       for field, limit in zip(fields, _COMPONENT_LIMITS)]
         firmware, build_type, target, partitions = tokens
         yield "_".join([firmware, purpose, build_type, target, partitions, *suffixes]) + ".zip"

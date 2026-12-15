@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -144,6 +145,28 @@ def _capacity_failed(name, actual, limit):
                          "CAPACITY_EXCEEDED", partition=name, packed_size=actual, capacity=limit)
 
 
+def _bin_name(part):
+    suffix = ".signed.bin" if "mcuboot" in part else ".bin"
+    return part["name"] + suffix
+
+
+def _symbol_input(part, binary):
+    """Return the bytes covered by the ELF and their physical load address."""
+    address = int(part["address"], 16)
+    if "mcuboot" not in part:
+        return binary, address
+    # Only the SDK's own optional verifier may unwrap a signed image. Never
+    # take a module name or code path from the archive being checked.
+    verifier = Path(__file__).resolve().parents[2] / "package/mcuboot/mcuboot_image.py"
+    metadata = part["mcuboot"]
+    payload = runpy.run_path(str(verifier))["verify_image"](binary, metadata)
+    if part["version"] != "v" + metadata["version"] or part["capacity"] != metadata["slot_size"]:
+        raise ValueError("MCUboot version or slot capacity differs from partition")
+    if address % metadata["align"]:
+        raise ValueError("MCUboot slot address is not aligned")
+    return payload, address + metadata["header_size"]
+
+
 def _verify_partition(manifest_path, part, claimed):
     name = part["name"]
     binary = _read_file(manifest_path, part["bin"], f"{name} BIN", claimed)
@@ -177,7 +200,8 @@ def _verify_partition(manifest_path, part, claimed):
         raise ArtifactError(f"Partition {name}: unsupported ELF export rule")
     try:
         image = ElfImage(elf)
-        lma = image.verify_binary(binary, int(part["address"], 16), part["capacity"])
+        payload, address = _symbol_input(part, binary)
+        lma = image.verify_binary(payload, address, part["capacity"])
         if part["objcopy"]["load_address"] != hex(lma):
             raise ValueError("ELF load address differs from recorded objcopy load address")
         image.verify_debug_file(debug_name, debug)
@@ -187,15 +211,27 @@ def _verify_partition(manifest_path, part, claimed):
 
 def _validate_ranges(partitions):
     names = set()
+    binaries = set()
     regions = []
     for part in partitions:
-        _keys(part, _PARTITION_FIELDS, "partition")
+        signed = isinstance(part, dict) and "mcuboot" in part
+        _keys(part, _PARTITION_FIELDS + (" mcuboot" if signed else ""), "partition")
         name = _string(part["name"], "partition name", _NAME)
         if name.casefold() in names:
             raise ArtifactError(f"Repeated partition {name!r}")
         names.add(name.casefold())
+        # A raw APP.signed and a signed APP both export APP.signed.bin.
+        binary = _bin_name(part).casefold()
+        if binary in binaries:
+            raise ArtifactError(f"Conflicting BIN name for partition {name!r}")
+        binaries.add(binary)
         address = int(_string(part["address"], f"{name} address", _HEX_ADDRESS), 16)
-        _string(part["version"], f"{name} version", _VERSION)
+        if signed:
+            if part["origin"] != "built":
+                raise ArtifactError(f"Partition {name}: signed image requires a project ELF")
+            _string(part["version"], f"{name} version")
+        else:
+            _string(part["version"], f"{name} version", _VERSION)
         capacity = _uint(part["capacity"], f"{name} capacity", 1)
         regions.append((address, address + capacity, name))
     regions.sort()
@@ -366,15 +402,15 @@ def _write_symbols(package, name, snapshot, part, objcopy_tool, objcopy_version)
         debug_file = _record(debug_path, debug)
 
     try:
-        address = int(part["address"], 16)
+        payload, address = _symbol_input(part, raw)
         elf = ElfImage(content)
-        lma = elf.verify_binary(raw, address, part["capacity"])
+        lma = elf.verify_binary(payload, address, part["capacity"])
         elf.verify_debug_file(debug_name, debug)
         with TemporaryDirectory(prefix=".fly-objcopy-", dir=package.parent) as temp:
             export = Path(temp) / "raw.bin"
             command = [objcopy_tool, *OBJCOPY_ARGS, str(package / elf_path), str(export)]
             subprocess.run(command, check=True, capture_output=True, text=True)
-            if export.read_bytes() != raw:
+            if export.read_bytes() != payload:
                 raise ValueError("raw BIN differs from objcopy export")
     except (ValueError, subprocess.CalledProcessError) as error:
         raise ArtifactError(f"Partition {name}: {error}", "ARTIFACT_MISMATCH", partition=name) from error
@@ -483,7 +519,7 @@ def _matches_inputs(archived, requested, snapshot, tool_version):
         if any(part[field] != spec[field] for field in ("version", "address", "capacity", "origin")):
             return False
         raw, elf, debug_name, debug = snapshot[name]
-        if part["bin"] != _record(Path(f"{name}.bin"), raw):
+        if part.get("mcuboot") != spec.get("mcuboot") or part["bin"] != _record(Path(_bin_name(spec)), raw):
             return False
         symbols = None
         if elf is not None:
@@ -530,19 +566,22 @@ def _cache_lookup(output, key, requested, snapshot, objcopy, tool_version):
 
 
 def create_payload(project_root, *, target, build_type, chip, firmware_name,
-                   firmware_parts, symbols=None, external_symbols=None, objcopy=None, receipt=None):
-    """Package raw binaries and paired symbols, then publish one artifact atomically."""
+                   firmware_parts, symbols=None, external_symbols=None, mcuboot=None, objcopy=None, receipt=None):
+    """Package final binaries and paired symbols, then publish one artifact atomically."""
     project_root = Path(project_root).resolve(strict=True)
     for value, field in ((target, "target"), (build_type, "build type"), (chip, "chip")):
         _string(value, field, _NAME)
     _validate_firmware_name(firmware_name)
-    parts = parse_firmware_parts(firmware_parts)
+    mcuboot = mcuboot or {}
+    parts = parse_firmware_parts(firmware_parts, signed_partitions=mcuboot)
     if not parts:
         raise ArtifactError("Expected at least one firmware partition")
     symbols = symbols or {}
     external_symbols = external_symbols or {}
     if symbols.keys() & external_symbols.keys():
         raise ArtifactError("A partition cannot declare both built and external symbols")
+    if mcuboot.keys() - symbols.keys():
+        raise ArtifactError("MCUboot partitions require matching project symbols")
     all_symbols = {**symbols, **external_symbols}
     if all_symbols.keys() - {part.bin_name for part in parts}:
         raise ArtifactError("Symbol declaration refers to an unknown partition")
@@ -554,12 +593,15 @@ def create_payload(project_root, *, target, build_type, chip, firmware_name,
     for part in parts:
         text = part.start_addr
         address = int(text, 16 if text.lower().startswith("0x") else 10)
-        manifest["partitions"].append({
+        record = {
             "name": part.bin_name, "version": part.bin_version_str,
             "address": hex(address), "capacity": part.capacity, "bin": None,
             "origin": "built" if part.bin_name in symbols else "external",
             "symbols": None, "objcopy": None,
-        })
+        }
+        if part.bin_name in mcuboot:
+            record["mcuboot"] = _read_json(mcuboot[part.bin_name])
+        manifest["partitions"].append(record)
     manifest["partitions"].sort(key=lambda part: part["name"])
     _validate_ranges(manifest["partitions"])
     snapshot = _snapshot(parts, all_symbols)
@@ -609,7 +651,7 @@ def _stage_payload(package, manifest, snapshot, objcopy, tool_version):
         raw = snapshot[name][0]
         if len(raw) > part["capacity"]:
             raise _capacity_failed(name, len(raw), part["capacity"])
-        binary = package / f"{name}.bin"
+        binary = package / _bin_name(part)
         binary.write_bytes(raw)
         part["bin"] = _record(Path(binary.name), raw)
         _write_symbols(package, name, snapshot[name], part, objcopy, tool_version)
@@ -684,6 +726,7 @@ def main():
     parser.add_argument("--firmware-parts", nargs="+", required=True)
     parser.add_argument("--symbols", nargs=3, action="append", default=[], metavar=("NAME", "ELF", "DEBUG"))
     parser.add_argument("--external-symbols", nargs=3, action="append", default=[], metavar=("NAME", "ELF", "DEBUG"))
+    parser.add_argument("--mcuboot", nargs=2, action="append", default=[], metavar=("NAME", "METADATA"))
     parser.add_argument("--objcopy")
     options = vars(parser.parse_args())
     try:
@@ -693,6 +736,10 @@ def main():
             if len(symbols) != len(pairs):
                 raise ArtifactError("Repeated symbols declaration")
             options[field] = symbols
+        signed = options["mcuboot"]
+        options["mcuboot"] = dict(signed)
+        if len(options["mcuboot"]) != len(signed):
+            raise ArtifactError("Repeated MCUboot declaration")
         receipt = os.environ.get(PACKAGE_RECEIPT)
         print(json.dumps(create_payload(**options, receipt=Path(receipt) if receipt else None)))
     except (OSError, ValueError) as error:

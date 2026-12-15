@@ -17,7 +17,7 @@ class FirmwarePart(NamedTuple):
     file_path: str
 
 
-def _parse_firmware_part(specification):
+def _parse_firmware_part(specification, signed_partitions):
     # Leave the BIN path intact, including any colon in a Windows drive letter.
     fields = specification.split(":", 4)
     if len(fields) != 5:
@@ -25,10 +25,16 @@ def _parse_firmware_part(specification):
     name, version, address, capacity_text, path = fields
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name):
         raise ValueError(f"Invalid firmware partition name {name!r}.")
-    version_match = re.fullmatch(r"[vr]?([0-9]+)\.([0-9]+)(?:\.([0-9]+))?", version.strip().lower())
-    if not version_match:
-        raise ValueError(f"Partition {name}: invalid version {version!r}.")
-    major, minor, patch = map(int, version_match.groups(default="0"))
+    if name in signed_partitions:
+        if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+\+[0-9]+", version):
+            raise ValueError(f"Partition {name}: expected MAJOR.MINOR.REVISION+BUILD.")
+        version = "v" + version
+    else:
+        match = re.fullmatch(r"[vr]?([0-9]+)\.([0-9]+)(?:\.([0-9]+))?", version.strip().lower())
+        if not match:
+            raise ValueError(f"Partition {name}: invalid version {version!r}.")
+        major, minor, patch = map(int, match.groups(default="0"))
+        version = f"v{major}.{minor}.{patch}"
     if not _UNSIGNED_NUMBER.fullmatch(address):
         raise ValueError(f"Partition {name}: invalid flash address {address!r}.")
     if not _UNSIGNED_NUMBER.fullmatch(capacity_text):
@@ -40,14 +46,14 @@ def _parse_firmware_part(specification):
     binary = Path(path)
     if not binary.is_file() or binary.stat().st_size == 0:
         raise ValueError(f"Firmware binary is missing or empty: {path}")
-    return FirmwarePart(name, f"v{major}.{minor}.{patch}", address, capacity, path)
+    return FirmwarePart(name, version, address, capacity, path)
 
 
-def parse_firmware_parts(specifications):
+def parse_firmware_parts(specifications, *, signed_partitions=()):
     names = set()
     parts = []
     for specification in specifications:
-        part = _parse_firmware_part(specification)
+        part = _parse_firmware_part(specification, signed_partitions)
         name = part.bin_name.casefold()
         if name in names:
             raise ValueError(f"Firmware partition {part.bin_name!r} was specified more than once.")
