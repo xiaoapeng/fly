@@ -5,7 +5,6 @@
 #include <nanosig/nanosig_module.h>
 
 #include "board.h"
-#include "mid/firmware_info.h"
 
 static _Noreturn void stop(const char *message)
 {
@@ -55,7 +54,6 @@ static void run_app(void *argument)
 int main(void)
 {
     board_init();
-    fly_log_firmware_info();
 
     const configSTACK_DEPTH_TYPE app_stack_words = 256u;
     if (xTaskCreate(run_app, "app", app_stack_words, NULL, tskIDLE_PRIORITY + 1u, NULL) != pdPASS) {

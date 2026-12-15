@@ -5,7 +5,3 @@ target_sources("${FLY_PACK_TARGET}" PRIVATE "${FLY_BOARD_APP_SOURCE}")
 if(FLY_PACK_APP_CMAKE)
     include("${FLY_WORKSPACE_DIR}/${FLY_PACK_APP_CMAKE}")
 endif()
-
-if(CONFIG_FACTORY_DATA_SUPPORTED AND NOT FLY_BOARD_HOST)
-    target_sources("${FLY_PACK_TARGET}" PRIVATE mid/firmware_info.c)
-endif()

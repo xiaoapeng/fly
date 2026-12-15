@@ -72,9 +72,8 @@ def artifact_summary(project, artifact, path, disposition, started, output=None,
     emit(f'\n{disposition} · {artifact["firmware_name"]} · '
          f'{artifact["target"]} / {artifact["build_type"]} · {monotonic() - started:.1f}s')
     for part in artifact['partitions']:
-        crc = part['trailer']['crc32']
         emit(f'  {part["name"]} {part["version"]} at {part["address"]} · '
-             f'{part["bin"]["size"]:,} B / {part["capacity"]:,} B with padding and trailer · CRC32 {crc}')
+             f'{part["bin"]["size"]:,} B / {part["capacity"]:,} B · SHA-256 {part["bin"]["sha256"]}')
         symbols = part['symbols'] or {}
         for label, record in (('BIN', part['bin']), ('ELF', symbols.get('elf')),
                               ('Separate debug', symbols.get('debug_file'))):
