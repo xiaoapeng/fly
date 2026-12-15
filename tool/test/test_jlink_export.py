@@ -285,7 +285,8 @@ exit 0
         binary.write_bytes(b"test")
         for state, kind, reset in (("plain", "offset-v1", True), ("small", "offset-v1", False),
                                    ("ok", "offset-v1", False), ("stale", "-", False),
-                                   ("ok", "legacy", False)):
+                                   ("ok", "legacy", False), ("plain", "legacy", False),
+                                   ("factory", "legacy", False)):
             with self.subTest(state=state, kind=kind):
                 package = commands.replace("MCUboot 0 -", f"MCUboot 0 {kind}")
                 (extracted / "download.jlink").write_bytes(package.encode("ascii"))
@@ -297,9 +298,13 @@ exit 0
                 if kind == "legacy":
                     self.assertNotEqual(outcome.returncode, 0)
                     self.assertIn("Legacy signed APP", outcome.stderr)
+                    self.assertNotIn("J-Link>SaveBin", outcome.stdout)
                     self.assertNotIn("J-Link>loadfile", outcome.stdout)
                 else:
                     self.assertEqual(outcome.returncode, 0, outcome.stderr)
+                    self.assertNotIn("j-link>erase", outcome.stdout.lower())
+                    self.assertEqual(outcome.stdout.count('exec SetDisableSkipBlankDataOnProg = 1'), int(reset))
+                    self.assertEqual(outcome.stdout.count('exec SetDisableSkipBlankDataOnProg = 0'), int(reset))
                     self.assertEqual(outcome.stdout.count('.primary-reset.bin" 0x3e000'), int(reset))
                     self.assertEqual(outcome.stdout.count('.primary-reset.bin", 0x3e000'), int(reset))
         binary.write_bytes(b"changed")
@@ -368,8 +373,9 @@ exit 0
                 init = lines[len(expected):]
                 if guard == "0 offset-v1" and mode in ("plain", "partial", "stale"):
                     sector = self.project / ".primary-reset.bin"
-                    self.assertEqual(init, ["r", "h", f'loadfile "{sector}" 0x3e000',
-                                            f'VerifyBin "{sector}", 0x3e000'])
+                    self.assertEqual(init, ["exec SetDisableSkipBlankDataOnProg = 1", "r", "h",
+                                            f'loadfile "{sector}" 0x3e000', f'VerifyBin "{sector}", 0x3e000',
+                                            "exec SetDisableSkipBlankDataOnProg = 0"])
                     self.assertEqual(sector.read_bytes(), b"\xff" * 8192)
                     sector.unlink()
                 else:
@@ -387,8 +393,12 @@ exit 0
             check("idle", "0 offset-v1")
             check("confirmed", "0 -")
             check("stale", "0 -")
-        with self.assertRaisesRegex(ProviderError, "Legacy signed APP"):
-            check("idle", "0 legacy")
+        # This archive can still be exported, but no probe or target state
+        # can prove its compatibility to this SDK.
+        with patch.object(provider, "run_child") as child:
+            with self.assertRaisesRegex(ProviderError, "Legacy signed APP"):
+                provider._check_mcx_state(Path("JLinkExe"), self.settings, self.project, "0 legacy")
+            child.assert_not_called()
         with self.assertRaisesRegex(ProviderError, "matching BOOT"):
             check("confirmed", "4 " + "0" * 64)
 

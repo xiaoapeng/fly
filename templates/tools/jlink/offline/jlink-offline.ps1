@@ -43,6 +43,9 @@ function Read-McxState($Name, $Length) {
 }
 
 function Confirm-McxState([int]$Size, $Expected) {
+    if ($Expected -eq 'legacy') {
+        throw 'Legacy signed APP lacks a BOOT binding. Use its original SDK and matching BOOT, or rebuild a bound APP.'
+    }
     if ($Size -gt 65536) { throw 'Invalid MCUboot BOOT size.' }
     [string[]]$reads = @(
         "SaveBin `"$(Join-Path $burnWork mailbox)`", 0x20054000, 0x24"
@@ -83,9 +86,6 @@ function Confirm-McxState([int]$Size, $Expected) {
         ($blank -or $confirmed)
     if ($secondary -ne ('F' * 32) -or -not ($plain -or $factory -or $idle)) {
         throw 'MCUboot update active or state unknown. Check mcuboot.py status, confirm the trial or reset to revert.'
-    }
-    if ($idle -and $Expected -eq 'legacy') {
-        throw 'Legacy signed APP is incompatible with offset-v1 BOOT. Use a signed APP built for this BOOT.'
     }
     if ($plain -and $Expected -eq 'offset-v1' -and $sector -ne ('F' * 16384)) {
         [Console]::WriteLine('Initializing MCUboot primary state sector [0x3e000, 0x40000).')
@@ -244,7 +244,9 @@ try {
             )
             $sectorFile = Join-Path $burnWork '.primary-reset.bin'
             if ([IO.File]::Exists($sectorFile)) {
-                $checks += @('r', 'h', "loadfile `"$sectorFile`" 0x3e000", "VerifyBin `"$sectorFile`", 0x3e000")
+                $checks += @('exec SetDisableSkipBlankDataOnProg = 1', 'r', 'h',
+                             "loadfile `"$sectorFile`" 0x3e000", "VerifyBin `"$sectorFile`", 0x3e000",
+                             'exec SetDisableSkipBlankDataOnProg = 0')
             }
             $commands = ($checks -join "`n") + "`n" + $commands
         }

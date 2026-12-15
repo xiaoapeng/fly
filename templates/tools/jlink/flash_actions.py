@@ -56,6 +56,9 @@ def _mcx_guard(manifest):
 
 def _check_mcx_state(commander, settings, folder, guard):
     size, digest = guard.split()
+    if digest == "legacy":
+        raise ProviderError("ARTIFACT_INVALID", "Legacy signed APP has no compatible BOOT binding. "
+                            "Use its original SDK and matching BOOT, or rebuild a bound APP.")
     reads = {"mailbox": (0x20054000, 36), "primary": (0x3e000, 8192), "secondary": (0x131ff0, 16),
              "vectors": (0, 8), "header": (0x10000, 4), "phase": (0x2005fff0, 4)}
     if int(size):
@@ -104,9 +107,6 @@ def _check_mcx_state(commander, settings, folder, guard):
     if state["secondary"] != b"\xff" * 16 or not (plain or factory or idle):
         raise ProviderError("TOOL_FAILED", "MCUboot update active or state unknown. Check mcuboot.py status; "
                             "confirm the trial or reset to revert before programming.")
-    if idle and digest == "legacy":
-        raise ProviderError("ARTIFACT_INVALID", "Legacy signed APP is incompatible with offset-v1 BOOT. "
-                            "Use a signed APP built for this BOOT.")
     if int(size) and (not idle or hashlib.sha256(state["boot"]).hexdigest() != digest):
         raise ProviderError("TOOL_FAILED", "APP-only requires the matching BOOT and a running confirmed APP. "
                             "For initial installation use flash-run default.")
@@ -117,12 +117,15 @@ def _check_mcx_state(commander, settings, folder, guard):
                      for name, (address, _) in reversed(reads.items()))
     if plain and digest == "offset-v1" and state["primary"] != b"\xff" * 8192:
         # The last primary sector was program space in the old application.
-        # Never issue an unbounded erase. Verify the exact 8 KiB before installing.
+        # LoadFile may skip blank data. Keep both erase endpoints inside this
+        # sector and verify all 8 KiB before installing either executable.
         sector = folder / ".primary-reset.bin"
         sector.write_bytes(b"\xff" * 8192)
         file = tool_path(commander, sector)
         print("Initializing MCUboot primary state sector [0x3e000, 0x40000).", flush=True)
-        checks += f'r\nh\nloadfile "{file}" 0x3e000\nVerifyBin "{file}", 0x3e000\n'
+        checks += ('exec SetDisableSkipBlankDataOnProg = 1\nr\nh\n'
+                   f'loadfile "{file}" 0x3e000\nVerifyBin "{file}", 0x3e000\n'
+                   'exec SetDisableSkipBlankDataOnProg = 0\n')
     return serials[0], checks
 
 

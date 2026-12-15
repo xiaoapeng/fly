@@ -95,9 +95,9 @@ int main(int argc, char **argv)
                 if (!image || fread(bytes, 1, 4, image) != 4 || memcmp(bytes, "test", 4)) return 92;
                 fclose(image);
             }
-            if (!strncmp(line, "loadfile ", 9) && strstr(line, ".primary-reset.bin")) {
+            if (!strncmp(line, "VerifyBin ", 10) && strstr(line, ".primary-reset.bin")) {
                 char *first = strchr(line, '"'), *last = strrchr(line, '"');
-                if (!first || first == last || strncmp(last + 1, " 0x3e000", 8)) return 90;
+                if (!first || first == last || strncmp(last + 1, ", 0x3e000", 9)) return 90;
                 *last = '\0';
                 FILE *sector = fopen(first + 1, "rb");
                 if (!sector) return 89;
@@ -276,7 +276,8 @@ class OfflineWindowsLauncherTests(unittest.TestCase):
         binary.write_bytes(b"test")
         for state, kind, reset in (("plain", "offset-v1", True), ("small", "offset-v1", False),
                                    ("ok", "offset-v1", False), ("stale", "-", False),
-                                   ("ok", "legacy", False)):
+                                   ("ok", "legacy", False), ("plain", "legacy", False),
+                                   ("factory", "legacy", False)):
             with self.subTest(state=state, kind=kind):
                 package = commands.replace("MCUboot 0 -", f"MCUboot 0 {kind}")
                 (self.root / "download.jlink").write_bytes(package.encode("ascii"))
@@ -286,9 +287,13 @@ class OfflineWindowsLauncherTests(unittest.TestCase):
                 if kind == "legacy":
                     self.assertNotEqual(outcome.returncode, 0)
                     self.assertIn("Legacy signed APP", outcome.stderr)
+                    self.assertNotIn("J-Link>SaveBin", outcome.stdout)
                     self.assertNotIn("J-Link>loadfile", outcome.stdout)
                 else:
                     self.assertEqual(outcome.returncode, 0, outcome.stderr)
+                    self.assertNotIn("j-link>erase", outcome.stdout.lower())
+                    self.assertEqual(outcome.stdout.count('exec SetDisableSkipBlankDataOnProg = 1'), int(reset))
+                    self.assertEqual(outcome.stdout.count('exec SetDisableSkipBlankDataOnProg = 0'), int(reset))
                     self.assertEqual(outcome.stdout.count('.primary-reset.bin" 0x3e000'), int(reset))
                     self.assertEqual(outcome.stdout.count('.primary-reset.bin", 0x3e000'), int(reset))
         binary.write_bytes(b"changed")

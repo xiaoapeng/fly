@@ -79,6 +79,7 @@ read_hex() {
 }
 check_mcuboot() {
     size=$1 expected=$2
+    [ "$expected" != legacy ] || fail 'Legacy signed APP lacks a BOOT binding. Use its original SDK and matching BOOT, or rebuild a bound APP.'
     case "$size" in ''|*[!0-9]*) fail 'Invalid MCUboot BOOT size.' ;; esac
     [ "$size" -le 65536 ] || fail 'Invalid MCUboot BOOT size.'
     {
@@ -126,9 +127,6 @@ check_mcuboot() {
         ffffffffffffffff:*) printf '%s\n' "$primary" | grep -Eq '^f{96}$' || fail "$busy" ;;
         *) fail "$busy" ;;
     esac
-    if [ "$idle" = yes ] && [ "$expected" = legacy ]; then
-        fail 'Legacy signed APP is incompatible with offset-v1 BOOT. Use a signed APP built for this BOOT.'
-    fi
     if [ "$size" -gt 0 ]; then
         [ "$idle" = yes ] && [ -f "$work/boot" ] && [ "$(wc -c < "$work/boot")" -eq "$size" ] ||
             fail 'APP-only requires a running confirmed APP and matching BOOT. Use the full package first.'
@@ -165,7 +163,9 @@ receipt="$work/completed.log"
         printf 'VerifyBin "%s/primary", 0x3e000\n' "$work" || exit 1
         printf 'VerifyBin "%s/mailbox", 0x20054000\n' "$work" || exit 1
         if [ -f "$work/.primary-reset.bin" ]; then
-            printf 'r\nh\nloadfile "%s/.primary-reset.bin" 0x3e000\nVerifyBin "%s/.primary-reset.bin", 0x3e000\n' "$work" "$work" || exit 1
+            printf 'exec SetDisableSkipBlankDataOnProg = 1\nr\nh\n' || exit 1
+            printf 'loadfile "%s/.primary-reset.bin" 0x3e000\nVerifyBin "%s/.primary-reset.bin", 0x3e000\n' "$work" "$work" || exit 1
+            printf 'exec SetDisableSkipBlankDataOnProg = 0\n' || exit 1
         fi
         # Expand only the generated relative BIN paths, preserving spaces.
         FLY_STAGE="$work" awk -v first="$first" '

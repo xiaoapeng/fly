@@ -16,8 +16,10 @@ that 8 KiB sector `[0x3e000, 0x40000)` before loading BOOT and APP. They skip a 
 To go back, confirm the trial or finish rollback first. Once confirmed, run `make_img` and
 `flash-run` from the plain project. Its native reset vector identifies the new application
 even if an old image header remains. Use the full package to switch back to MCUboot.
-An old signed APP without a matching offset-v1 layout and BOOT binding cannot replace
-the APP on this BOOT. Build a matching `app-only` package instead.
+You can still read and export supported historical archives. The current SDK and its offline
+launchers refuse to flash a legacy signed APP-only release without an offset-v1 BOOT binding,
+even on a blank board or a board running a plain APP. Use the original SDK and matching BOOT
+for that release, or rebuild with the current template.
 
 From the project directory, run (on Windows use `build.bat` instead of `./build.sh`):
 
