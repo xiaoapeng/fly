@@ -77,10 +77,10 @@ class JlinkOfflinePosixTests(unittest.TestCase):
         self.assertRegex(log, r"--- RTT session started \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ ---")
 
     def test_multiple_addresses_require_partition_or_scan(self):
-        self.addresses.write_text("APP\tv1.2.3\t0x20000000\nBOOT\tv1.0.0\t0x20000010\n")
+        self.addresses.write_text("APP\tv1.2.3+4\t0x20000000\nBOOT\tv1.0.0\t0x20000010\n")
         unclear = self.run_log()
         self.assertEqual(unclear.returncode, 2)
-        self.assertIn("APP v1.2.3 at 0x20000000", unclear.stderr)
+        self.assertIn("APP v1.2.3+4 at 0x20000000", unclear.stderr)
         self.assertIn("BOOT v1.0.0 at 0x20000010", unclear.stderr)
         self.assertFalse(self.arguments.exists())
         self.assertFalse(self.log.exists())

@@ -50,6 +50,12 @@ jobs:
           .venv/bin/python -m pip install kconfiglib requests
       - name: Validate action and firmware protocols
         run: .venv/bin/python -m unittest discover -s tool/test -p "test_*.py"
+      - name: Verify MCUboot signed images and keyless export
+        run: |
+          python3 -m venv "$RUNNER_TEMP/imgtool"
+          "$RUNNER_TEMP/imgtool/bin/python" -m pip install imgtool==2.5.0
+          FLY_MCUBOOT_IMGTOOL="$RUNNER_TEMP/imgtool/bin/imgtool" \
+            .venv/bin/python -m unittest -v tool.test.test_mcuboot_signing.SignedFirmwareTests
       - name: Build generated ARM projects and package FRDM templates
         run: .venv/bin/python tool/test/check_standalone_projects.py --matrix arm --startup-only-licensed
 
