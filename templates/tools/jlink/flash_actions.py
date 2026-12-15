@@ -37,11 +37,10 @@ def _mcx_guard(manifest):
                   or len(parts) != len(manifest["partitions"])):
         raise ProviderError("ARTIFACT_INVALID", "MCXN947 MCUboot permits only APP or BOOT + APP")
     if not bound:
-        if any("mcuboot" in p for p in parts.values()) and not (
-                "BOOT" in parts and int(parts["BOOT"]["address"], 16) == 0):
-            return "0 legacy"
+        if any("mcuboot" in p for p in parts.values()):
+            return "0 -" if "BOOT" in parts and int(parts["BOOT"]["address"], 16) == 0 else "0 legacy"
         # A raw APP can also overwrite a live swap or rollback.
-        return "0 -"
+        return "0 native" if app.get("address") == "0x0" and "BOOT" not in parts else "0 -"
     size, digest = meta["boot_size"], meta["boot_sha256"]
     if (not 0 < size <= 65536 or not re.fullmatch("[a-f0-9]{64}", digest)
             or int(app["address"], 16) != 0x10000 or app["bin"]["size"] > 0x2e000):
@@ -94,17 +93,26 @@ def _check_mcx_state(commander, settings, folder, guard):
     erased = vectors == b"\xff" * 8
     running = mailbox[:4] == b"FLY1"
     signed = state["header"] == bytes.fromhex("3db8f396")
+    mailbox_idle = (state["phase"] == b"\x03\0\0\0" and running
+                    and mailbox[32:] == bytes(4) and mailbox[4:8] == mailbox[8:12])
+    if signed and running and not mailbox_idle:
+        native = False
     primary = state["primary"][-48:]
     magic = bytes.fromhex("10002de15d29410b8d77679c110f1f8a")
     blank = primary == b"\xff" * 48
     confirmed = primary[0] == primary[16] == 1 and primary[32:] == magic
+    # With a known native reset vector and a raw incoming package, both
+    # addresses can hold application data instead of swap status.
+    native_reflash = native and size == "0" and digest == "native"
     # A short native APP leaves the previous signed header, confirmed trailer
     # and RAM intact. Its reset vector, not those stale bytes, now owns boot.
     plain = native and (primary[32:] != magic or confirmed)
     factory = erased and not signed and not running and blank
-    idle = (sp == 0x2005ffe0 and signed and state["phase"] == b"\x03\0\0\0" and running
-            and mailbox[32:] == bytes(4) and mailbox[4:8] == mailbox[8:12] and (blank or confirmed))
-    if state["secondary"] != b"\xff" * 16 or not (plain or factory or idle):
+    idle = sp == 0x2005ffe0 and signed and mailbox_idle and (blank or confirmed)
+    if not native_reflash and (state["secondary"] != b"\xff" * 16 or not (plain or factory or idle)):
+        if native and digest == "offset-v1" and state["secondary"] != b"\xff" * 16:
+            raise ProviderError("INCOMPATIBLE_TARGET", "MCUboot secondary slot has existing data at 0x131ff0. "
+                                "No firmware programmed. Check the migration layout and back up the data.")
         reason = "MCUboot update active or state unknown"
         if running and mailbox[32:] == b"\x04\0\0\0":
             reason = "MCUboot update active (trial)"

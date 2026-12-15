@@ -78,12 +78,18 @@ function Confirm-McxState([int]$Size, $Expected) {
     $magic = '10002DE15D29410B8D77679C110F1F8A'
     $blank = $primary -eq ('F' * 96)
     $confirmed = $primary -match "^01.{30}01.{30}$magic$"
-    $plain = $vectors -match '^00[CE]00420.[13579BDF]..0[0-9AB]00$' -and $vectors -notmatch '^.{10}0[0-3]0000$' -and
-        (-not $primary.EndsWith($magic) -or $confirmed)
+    $mailboxIdle = $phase -eq '03000000' -and $running -and
+        $mailbox.EndsWith('00000000') -and $mailbox.Substring(8, 8) -eq $mailbox.Substring(16, 8)
+    $native = $vectors -match '^00[CE]00420.[13579BDF]..0[0-9AB]00$' -and $vectors -notmatch '^.{10}0[0-3]0000$'
+    if ($signed -and $running -and -not $mailboxIdle) { $native = $false }
+    # A known native reset vector permits application data in both slots.
+    if ($native -and $Size -eq 0 -and $Expected -eq 'native') { return $serials[0] }
+    if ($native -and $Expected -eq 'offset-v1' -and $secondary -ne ('F' * 32)) {
+        throw 'MCUboot secondary slot has existing data at 0x131ff0. Check the migration layout and back up the data.'
+    }
+    $plain = $native -and (-not $primary.EndsWith($magic) -or $confirmed)
     $factory = $vectors -eq ('F' * 16) -and -not $signed -and -not $running -and $blank
-    $idle = $vectors.StartsWith('E0FF0520') -and $signed -and $phase -eq '03000000' -and $running -and
-        $mailbox.EndsWith('00000000') -and $mailbox.Substring(8, 8) -eq $mailbox.Substring(16, 8) -and
-        ($blank -or $confirmed)
+    $idle = $vectors.StartsWith('E0FF0520') -and $signed -and $mailboxIdle -and ($blank -or $confirmed)
     if ($secondary -ne ('F' * 32) -or -not ($plain -or $factory -or $idle)) {
         throw 'MCUboot update active or state unknown. Check mcuboot.py status, confirm the trial or reset to revert.'
     }
@@ -217,7 +223,7 @@ try {
             '-JTAGConf', $settings.scan_chain, '-CommandFile', $scriptPath)
         if ($commands.StartsWith("qc`n")) {
             $stage = 'checking MCUboot update state'
-            if ($commands -notmatch '^qc\n// MCUboot ([0-9]+) (-|legacy|offset-v1|[0-9a-f]{64})\n') { throw 'Invalid MCUboot guard.' }
+            if ($commands -notmatch '^qc\n// MCUboot ([0-9]+) (-|native|legacy|offset-v1|[0-9a-f]{64})\n') { throw 'Invalid MCUboot guard.' }
             $bootSize, $bootHash = $Matches[1], $Matches[2]
             $commands = $commands.Substring($Matches[0].Length)
             while ($commands -match '^// SHA256 ([0-9a-f]{64}) ([A-Za-z0-9_.-]+)\n') {
