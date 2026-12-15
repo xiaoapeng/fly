@@ -32,6 +32,23 @@ fih_ret __wrap_boot_fih_memequal(const void *a, const void *b, size_t n)
     return result;
 }
 
+/* This single-slot loader makes one complete validation pass. Absence is
+ * knowable only when MCUboot reaches the end of the full TLV area cleanly. */
+int __real_bootutil_tlv_iter_next(struct image_tlv_iter *, uint32_t *, uint16_t *, uint16_t *);
+int __wrap_bootutil_tlv_iter_next(struct image_tlv_iter *it, uint32_t *off, uint16_t *len,
+                                 uint16_t *type)
+{
+    static bool saw_signature;
+    int rc = __real_bootutil_tlv_iter_next(it, off, len, type);
+    if (rc >= 0 && it->type == IMAGE_TLV_ANY && !it->prot && type) {
+        if (rc == 0 && *type == IMAGE_TLV_ECDSA_SIG)
+            saw_signature = true;
+        if (rc == 1 && it->tlv_off == it->tlv_end && !saw_signature)
+            validation_error = "missing ECDSA-P256 signature";
+    }
+    return rc;
+}
+
 int __real_bootutil_find_key(uint8_t *, uint8_t);
 int __wrap_bootutil_find_key(uint8_t *hash, uint8_t length)
 {

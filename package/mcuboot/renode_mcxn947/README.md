@@ -12,6 +12,8 @@ export TRUSTED_PUBLIC_KEY="$dev/public.pem"
 (cd ../fly-project/mcx-signed && ./build.sh build Release)
 ```
 
+**已有工程注意**　生成器会把 Renode 工具包复制到工程内。仅切换 `FLY_ROOT` 不会更新这些文件，可能只显示 BOOT 或 APP 一路日志。请用新版 SDK 新建工程，或在保留本地修改的前提下，同步新工程的 `tool/packs/tool/renode/` 到原工程。
+
 首次编译用于取得 SDK 打过补丁的 SEGGER RTT 7.88m 源码。若使用已有签名 APP，请从可信渠道独立确认 ECDSA P-256 公钥（PEM，首行为 `-----BEGIN PUBLIC KEY-----`），并将路径赋给 `TRUSTED_PUBLIC_KEY`。直接采用待验证归档内的公钥无法建立信任。
 
 ## 构建 BOOT
@@ -67,12 +69,12 @@ BOOT 的标准 SEGGER RTT 控制块固定在 0x20050000，读取上行通道 0�
 [BOOT] Jumping to APP at 0x00010400
 ```
 
-失败时出现 `[BOOT] Rejected:` 和原因，随后是 `[BOOT] Halted`。镜像头错误、读失败、摘要不符、未受信任的签名密钥、签名错误和无效向量分别报告。若缺少有效的签名记录等原因无法唯一判定，显示 `image validation failed`。只有验签成功才显示版本，向量检查失败时仍会拒绝交接。
+失败时出现 `[BOOT] Rejected:` 和原因，随后是 `[BOOT] Halted`。镜像头错误、读失败、摘要不符、未受信任的签名密钥、签名错误和无效向量分别报告。只有 MCUboot 完整遍历全部 TLV 后仍未找到 ECDSA 签名记录，才显示 `missing ECDSA-P256 signature`。已有签名但校验未通过时显示 `ECDSA-P256 signature verification failed`。TLV 结构损坏等无法确定具体原因的情况显示 `image validation failed`。只有验签成功才显示版本，向量检查失败时仍会拒绝交接。
 
 可从 SDK 根目录运行 `python3 tool/test/check_mcuboot_rtt.py --mcuboot ../mcuboot-2.5.0` 做独立回归。它还需要 Renode、imgtool 2.5.0 和 FLY 工程构建环境。测试使用临时开发密钥和独立应用，读取两个控制块验证交接或拒绝。
 
 ## 模型边界
 
-- 使用固定版本的单主槽 EC256 配置。MCUboot 的错误钩子提供头部错误信息。因上游没有逐项报告比较结果，本例用 GNU ld 的 `--wrap` 观察摘要比较、公钥查找和验签的真实返回值，并原样返回。最终判定仍由 `boot_go` 完成。更换配置、版本或启用 LTO 需重新验证观察点。
+- 使用固定版本的单主槽 EC256 配置。MCUboot 的错误钩子提供头部错误信息。因上游没有逐项报告比较结果，本例用 GNU ld 的 `--wrap` 观察 TLV 遍历、摘要比较、公钥查找和验签的真实返回值，并原样返回。最终判定仍由 `boot_go` 完成。更换配置、版本或启用 LTO 需重新验证观察点。
 - 从 0x2005FFF0 起的四个 32 位字分别记录阶段、成功读取次数、写尝试和擦除尝试。1 为启动，2 为验证中，3 为准备交接，0xE1 为头部预检失败，0xE2 为上游校验失败，0xE3 为向量无效，0xEE 和 0xEF 为断言与异常。
 - 仅支持模型冷启动。BOOT 不启用定时器或中断，后端拒绝写擦。未覆盖实板、升级、回滚、掉电恢复或硬件信任根。Renode 1.17.0 在 APP 启动后可能报告 NonsecureAccessControl 权限警告，本例未验证 TrustZone。
