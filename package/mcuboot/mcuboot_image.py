@@ -1,0 +1,157 @@
+"""Build and verify unpadded, unencrypted ECDSA-P256 images with MCUboot imgtool."""
+
+import argparse
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import struct
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+
+# Unprotected TLVs emitted by imgtool 2.5.0 in the supported profile:
+# area header, SHA256, KEYHASH, ECDSASIG header and variable DER signature.
+_SIGNED_TLVS = struct.Struct("<HH HH32s HH32s HH")
+_P256_SPKI = bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d03010703420004")
+
+
+def _imgtool(*args):
+    exe = os.environ.get("FLY_MCUBOOT_IMGTOOL") or "imgtool"
+    # Do not echo the key location, the environment or tool diagnostics that
+    # may include private inputs. A passphrase prompt cannot run in a build.
+    try:
+        result = subprocess.run([exe, *args], stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        raise ValueError("Install imgtool==2.5.0 or set FLY_MCUBOOT_IMGTOOL to its executable") from None
+    if result.returncode:
+        hint = {
+            "keyinfo": "set FLY_MCUBOOT_SIGNING_KEY to an unencrypted private PEM",
+            "getpub": "check FLY_MCUBOOT_SIGNING_KEY (unencrypted ECDSA-P256 PEM required)",
+            "sign": "check the private key and slot capacity including swap status space",
+            "verify": "image signature or public key is invalid",
+        }.get(args[0], "install imgtool==2.5.0")
+        raise ValueError(f"MCUboot imgtool {args[0]} failed: {hint}")
+    return result.stdout
+
+
+def _settings(version, header_size, slot_size, align):
+    if not isinstance(version, str) or len(version) > 24 or not re.fullmatch(
+            r"[0-9]+\.[0-9]+\.[0-9]+\+[0-9]+", version):
+        raise ValueError("MCUboot version must be MAJOR.MINOR.REVISION+BUILD")
+    numbers = tuple(map(int, re.split(r"[.+]", version)))
+    if "{}.{}.{}+{}".format(*numbers) != version:
+        raise ValueError("MCUboot version fields cannot contain leading zeros")
+    if any(n > limit for n, limit in zip(numbers, (255, 255, 65535, 4294967295))):
+        raise ValueError("MCUboot version out of range")
+    if type(align) is not int or align not in (1, 2, 4, 8, 16, 32):
+        raise ValueError("Invalid MCUboot write alignment")
+    if type(header_size) is not int or not 32 <= header_size <= 65535 or header_size % max(4, align):
+        raise ValueError("Invalid MCUboot header size or alignment")
+    if type(slot_size) is not int or not header_size < slot_size <= 0xffffffff or slot_size % align:
+        raise ValueError("Invalid MCUboot slot size or alignment")
+    return numbers
+
+
+def _key_hash(pem):
+    if not isinstance(pem, str) or len(pem) > 256 or not re.fullmatch(
+            r"-----BEGIN PUBLIC KEY-----\n[A-Za-z0-9+/=\n]+\n-----END PUBLIC KEY-----\n?", pem):
+        raise ValueError("Expected an MCUboot public key in PEM format")
+    der = base64.b64decode("".join(pem.splitlines()[1:-1]), validate=True)
+    # SubjectPublicKeyInfo: id-ecPublicKey, prime256v1, uncompressed EC point.
+    if len(der) != len(_P256_SPKI) + 64 or not der.startswith(_P256_SPKI):
+        raise ValueError("Expected an ECDSA-P256 public key")
+    return hashlib.sha256(der).digest()
+
+
+def verify_image(binary, metadata):
+    """Validate the complete signed file and return just the ELF-derived payload."""
+    if type(metadata) is not dict or set(metadata) != {"version", "header_size", "slot_size", "align", "public_key"}:
+        raise ValueError("Invalid MCUboot metadata")
+    header, slot, align = metadata["header_size"], metadata["slot_size"], metadata["align"]
+    version = _settings(metadata["version"], header, slot, align)
+    key_hash = _key_hash(metadata["public_key"])
+    if len(binary) < 32 or len(binary) > slot:
+        raise ValueError("MCUboot image truncated or exceeds slot capacity")
+    magic, load, offset, protected, size, flags, *actual = struct.unpack_from("<IIHHIIBBHI", binary)
+    if (magic != 0x96F3B83D or load or protected or flags or not size or offset != header
+            or tuple(actual) != version):
+        raise ValueError("MCUboot header or version does not match metadata")
+
+    # imgtool verify checks the signature but can return before reaching the
+    # end of the TLV block. Bind the key hash and reject any extra records.
+    end = header + size
+    tlvs = binary[end:]
+    if len(tlvs) < _SIGNED_TLVS.size:
+        raise ValueError("Truncated MCUboot TLVs")
+    tag, total, hash_type, hash_len, digest, key_type, key_len, fingerprint, sig_type, sig_len = (
+        _SIGNED_TLVS.unpack_from(tlvs))
+    signature = tlvs[_SIGNED_TLVS.size:]
+    if (tag, total) != (0x6907, len(tlvs)) or len(signature) != sig_len:
+        raise ValueError("Invalid MCUboot TLV length or trailing bytes")
+    if ((hash_type, hash_len) != (0x10, 32) or digest != hashlib.sha256(binary[:end]).digest()
+            or (key_type, key_len) != (0x01, 32) or fingerprint != key_hash
+            or sig_type != 0x22 or sig_len < 8 or signature[0] != 0x30 or signature[1] != sig_len - 2):
+        raise ValueError("Invalid MCUboot digest, signing key hash or signature TLV")
+    with TemporaryDirectory(prefix="fly-mcuboot-verify-") as folder:
+        image = Path(folder) / "image.bin"
+        public = Path(folder) / "public.pem"
+        image.write_bytes(binary)
+        public.write_bytes(metadata["public_key"].encode("ascii"))
+        _imgtool("verify", "-k", public, image)
+    return binary[header:end]
+
+
+def sign(args):
+    _settings(args.version, args.header_size, args.slot_size, args.align)
+    key = os.environ.get("FLY_MCUBOOT_SIGNING_KEY")
+    if not key or not Path(key).is_absolute() or not Path(key).is_file():
+        raise ValueError("Set FLY_MCUBOOT_SIGNING_KEY to an absolute path to a private ECDSA-P256 PEM")
+    if _imgtool("version").strip() != b"2.5.0":
+        raise ValueError("MCUboot requires imgtool==2.5.0")
+    _imgtool("keyinfo", "-k", key, "--require", "private")
+    public = _imgtool("getpub", "-k", key, "-e", "pem").decode("ascii").replace("\r\n", "\n")
+    _key_hash(public)
+    metadata = dict(version=args.version, header_size=args.header_size, slot_size=args.slot_size,
+                    align=args.align, public_key=public)
+    description = (json.dumps(metadata, indent=2) + "\n").encode("ascii")
+    raw = args.input.read_bytes()
+    if not raw or len(raw) + args.header_size >= args.slot_size:
+        raise ValueError("Empty MCUboot input or insufficient slot capacity")
+    # ECDSA signatures can vary. Share the same exact signed bytes across
+    # independently invoked release targets if all inputs still match.
+    if args.output.is_file() and args.metadata.is_file() and args.metadata.read_bytes() == description:
+        if verify_image(args.output.read_bytes(), metadata) == raw:
+            return
+    with TemporaryDirectory(dir=args.output.parent) as folder:
+        image = Path(folder) / "signed.bin"
+        record = Path(folder) / "metadata.json"
+        _imgtool("sign", "-k", key, "--version", args.version, "--header-size", str(args.header_size),
+                 "--pad-header", "--slot-size", str(args.slot_size), "--align", str(args.align),
+                 args.input, image)
+        if verify_image(image.read_bytes(), metadata) != raw:
+            raise ValueError("MCUboot signed payload differs from the input BIN")
+        record.write_bytes(description)
+        image.replace(args.output)
+        record.replace(args.metadata)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("input", "output", "metadata"):
+        parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--version", required=True)
+    for name in ("header-size", "slot-size", "align"):
+        parser.add_argument("--" + name, type=lambda value: int(value, 0), required=True)
+    try:
+        sign(parser.parse_args())
+    except (OSError, ValueError) as error:
+        sys.exit(f"MCUboot: {error}")
+
+
+if __name__ == "__main__":
+    main()
