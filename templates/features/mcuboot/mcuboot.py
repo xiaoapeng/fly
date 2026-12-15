@@ -149,12 +149,24 @@ def command(probe, code, data=b"", offset=0, total=0):
     if code == RESET:
         return wait_for_app(probe, sequence)
     deadline = time.monotonic() + 30
+    last_error = None
     while time.monotonic() < deadline:
-        header = probe.read()
-        if header[0] == MAGIC and header[2] == sequence:
-            check_result(header)
-            return header
-        time.sleep(0.005)
+        try:
+            header = probe.read()
+            last_error = None
+        except MailboxReadError as error:
+            if code != STATUS:
+                raise
+            # The device may have acknowledged STATUS before SWD dropped.
+            # Keep polling the original sequence without posting another request.
+            last_error = error
+        else:
+            if header[0] == MAGIC and header[2] == sequence:
+                check_result(header)
+                return header
+        time.sleep(0.1 if last_error else 0.005)
+    if last_error:
+        raise last_error
     raise RuntimeError(f"Timeout waiting for command {code}. Check BOOT RTT and query status.")
 
 
