@@ -59,6 +59,18 @@ python3 tool/test/check_mcuboot_project.py --imgtool "$tools/imgtool/bin/imgtool
 
 这个冒烟测试覆盖生成、编译、签名和离线包完整性。试启动、确认、回退和实际断电恢复由实板验收记录。另有下文的 Renode 只读启动和 RTT 检查。
 
+## MCUboot 双槽升级与中断恢复仿真
+
+在上节工具基础上准备 Renode 1.17.0，从 SDK 根目录执行。Renode 已在 PATH 时可省略 `--renode`。
+
+```sh
+python3 tool/test/check_mcuboot_swap.py --imgtool "$tools/imgtool/bin/imgtool" --renode /path/to/renode
+```
+
+脚本在临时目录生成 FRDM-MCXN947 Core 0 裸机 nanosig 工程和一次性开发密钥，签出三个版本。它通过 SRAM 邮箱传输固件，检查同钥签名但布局错误、签名损坏的镜像不能进入试启动，再验证下载中断后仍运行 V1、安装中断后试启动 V2、确认后重启保留 V2，以及未确认的 V3 在回退中断后仍恢复 V2。各阶段读回主槽签名镜像，并多次核对业务数据、Core 1 和次槽之后区域的 SHA-256。命令输出包含各阶段状态和注入地址，进程退出后临时目录自动清理。
+
+测试工程在链接时将 K4 的扇区擦除和短语编程替换为 Renode 映射内存操作，保留 MCUboot 交换算法和板端更新逻辑。中断在指定写擦命令完成后触发系统复位。该检查不连接探针，无法验证芯片 ROM、真实 Flash 控制器、写擦过程中掉电或物理断电恢复。请勿将仿真固件写入实板。
+
 ## MCUboot 单槽启动与双分区 RTT
 
 在 macOS 或 Linux 上准备完整的 Arm GNU Toolchain、CMake、Make 或 Ninja 和 Renode 1.17.0。从 SDK 根目录执行以下命令。已有对应版本的干净 MCUboot 工作树时，可直接使用它的路径。
