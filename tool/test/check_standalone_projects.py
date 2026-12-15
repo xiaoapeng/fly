@@ -526,7 +526,7 @@ fly_add_firmware_image(bundle
     DEPENDS fly_app test_bootloader
 )
 ''', encoding="utf-8")
-    command = entrypoint(project, "build", "make_img", "bundle", "--no-export")
+    command = entrypoint(project, "build", "make-img", "bundle", "--no-export")
     run(command, project)
     package, manifest = current_package(project, build_type, "bundle")
     app, boot_part = manifest["partitions"]
@@ -648,7 +648,7 @@ def check_frdm_project(sdk, workspace, template, build_type):
     task_commands = {task["label"]: task["args"] for task in tasks}
     base_tasks = {
         "FLY: Setup": ["setup"], "FLY: Configure": ["vscode"], "FLY: Build": ["build"],
-        "FLY: Make image": ["make_img"],
+        "FLY: Make image": ["make-img"],
     }
     providers = [tool.split("/")[1] for tool in tools]
     if (any(task_commands.get(name) != args for name, args in base_tasks.items())
@@ -705,8 +705,8 @@ def check_frdm_project(sdk, workspace, template, build_type):
         if all(message + ending not in binary for ending in (b"\0", b"\n\0")):
             raise RuntimeError(f"{project.name} did not link the expected log {expected_log!r}")
     # This matrix verifies the common package and works with an LFS-pointer checkout.
-    make_img = entrypoint(project, "build", "make_img", "--no-export")
-    run(make_img, project)
+    package_command = entrypoint(project, "build", "make-img", "--no-export")
+    run(package_command, project)
 
     for directory in ("build/", "image/"):
         run(["git", "check-ignore", "--", directory], project)
@@ -714,13 +714,13 @@ def check_frdm_project(sdk, workspace, template, build_type):
     check_image(project, name, "0.1.0", revision, build_type)
     if template == "baremetal":
         revision = commit(project, "Change application revision", allow_empty=True)
-        run(make_img, project)
+        run(package_command, project)
         check_image(project, name, "0.1.0", revision, build_type)
         cmake = project / "CMakeLists.txt"
         cmake.write_text(cmake.read_text(encoding="utf-8").replace(
             'set(FLY_FIRMWARE_VERSION "0.1.0")', 'set(FLY_FIRMWARE_VERSION "0.2.7")',
         ), encoding="utf-8")
-        run(make_img, project)
+        run(package_command, project)
         check_image(project, name, "0.2.7", revision, build_type)
 
         check_bundle_image(project, build_type)
@@ -1069,7 +1069,7 @@ def check_h750_build(project, build_type, cache):
     attributes = run([readelf, "-A", str(cmake_dir / "fly_app")], project)
     if "Tag_FP_arch: FPv5/FP-D16" not in attributes or "Tag_ABI_VFP_args: VFP registers" not in attributes:
         raise RuntimeError(f"H750 ELF does not declare FPv5-D16 with the hard-float calling convention:\n{attributes}")
-    run(entrypoint(project, "build", "make_img"), project)
+    run(entrypoint(project, "build", "make-img"), project)
     package, manifest = current_package(project, build_type)
     app, = manifest["partitions"]
     with ZipFile(published_zip(package, manifest)) as archive:
@@ -1154,7 +1154,7 @@ def check_nanosig_rollback(sdk, project, build_type, options, original_artifact_
         cmake.write(f'\ntarget_sources("${{FLY_PACK_TARGET}}" PRIVATE {fixture.name})\n')
 
     run(entrypoint(project, "build", "build", build_type, "-j", "2"), project)
-    run(entrypoint(project, "build", "make_img"), project)
+    run(entrypoint(project, "build", "make-img"), project)
     _, manifest = current_package(project, build_type)
     if manifest["artifact_id"] == original_artifact_id:
         raise RuntimeError(f"{project.name} reused its firmware package after adding a failing module")
@@ -1184,7 +1184,7 @@ def check_renode_project(sdk, workspace, board, template, build_type, renode, *,
     if startup_only_licensed:
         use_archive_free_startup(project)
     run(entrypoint(project, "build", "build", build_type, "-j", "2"), project)
-    run(entrypoint(project, "build", "make_img"), project)
+    run(entrypoint(project, "build", "make-img"), project)
     package, manifest = current_package(project, build_type)
     app, = manifest["partitions"]
     with ZipFile(published_zip(package, manifest)) as archive:

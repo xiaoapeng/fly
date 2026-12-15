@@ -101,7 +101,7 @@ fly_add_firmware_image(app-release IMAGE_NAME fixture CHIP test
                     subprocess.run(['cmake', '--build', str(build), '--target', target], check=True,
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30)
 
-                args = SimpleNamespace(command='make_img', target='typo', build_type='Debug',
+                args = SimpleNamespace(command='make-img', target='typo', build_type='Debug',
                                        tool=[], list=False, via=None, artifact=None, no_export=False)
                 callbacks = dict(cache=get_cmake_cache_value, configure=configure, build_target=build_target)
                 with patch('build_actions.Dispatcher') as dispatcher, patch('build_actions.enabled', return_value=True), patch(
@@ -111,7 +111,7 @@ fly_add_firmware_image(app-release IMAGE_NAME fixture CHIP test
                     with redirect_stderr(io.StringIO()) as stderr, self.assertRaises(MissingPackageTarget) as failure:
                         execute(paths, args, **callbacks)
                     self.assertEqual(failure.exception.returncode, 1 if generator == 'Ninja' else 2)
-                    self.assertIn('make_img app-release --build-type Debug', stderr.getvalue())
+                    self.assertIn('make-img app-release --build-type Debug', stderr.getvalue())
                     self.assertNotIn('asset-check', stderr.getvalue())
                     self.assertNotIn('custom', stderr.getvalue())
                     self.assertFalse((build / 'asset-check-ran').exists())
@@ -129,7 +129,7 @@ fly_add_firmware_image(app-release IMAGE_NAME fixture CHIP test
                     with redirect_stderr(io.StringIO()) as stderr, self.assertRaises(MissingPackageTarget):
                         execute(paths, args, **callbacks)
                     self.assertIn('No confirmed firmware packages', stderr.getvalue())
-                    self.assertNotIn('make_img ', stderr.getvalue())
+                    self.assertNotIn('make-img ', stderr.getvalue())
                     self.assertFalse((build / 'asset-check-ran').exists())
 
     def configure(self, command):

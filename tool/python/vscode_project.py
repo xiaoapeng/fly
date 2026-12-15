@@ -109,7 +109,7 @@ def _write_tasks(project):
         dict(workspace_task('FLY: Build', ('build',)), group={'kind': 'build', 'isDefault': True}),
     ]
     if composition.board.data['board']['target_kind'] == 'mcu':
-        tasks.append(workspace_task('FLY: Make image', ('make_img',)))
+        tasks.append(workspace_task('FLY: Make image', ('make-img',)))
     for name, provider in composition.actions:
         if name == 'debug':
             continue

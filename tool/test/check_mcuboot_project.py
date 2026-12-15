@@ -41,7 +41,7 @@ def run(command, *, cwd, env, expected_failure=False):
 
 
 def build(project, env, *arguments, expected_failure=False):
-    return run(["./build.sh", "make_img", *arguments, "--build-type", BUILD_TYPE],
+    return run(["./build.sh", "make-img", *arguments, "--build-type", BUILD_TYPE],
                cwd=project, env=env, expected_failure=expected_failure)
 
 

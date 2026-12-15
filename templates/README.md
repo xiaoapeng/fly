@@ -154,7 +154,7 @@ target_sources("${FLY_PACK_TARGET}" PRIVATE
 ```sh
 ./fly.sh new f460-demo --board hc32f460petb --template freertos-nanosig --pack tool/jlink --pack tool/renode
 cd ../fly-project/f460-demo
-./build.sh make_img
+./build.sh make-img
 ./build.sh flash-run --via renode --duration-ms 4200
 ```
 

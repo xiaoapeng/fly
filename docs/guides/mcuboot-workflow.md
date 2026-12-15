@@ -26,13 +26,13 @@ cd ..\fly-project\signed-demo
 
 ## 首次构建与烧录
 
-默认签名版本为 `1.0.0+0`，格式为 `MAJOR.MINOR.REVISION+BUILD`。在应用目录运行 `./build.sh make_img`，生成包含 BOOT 和 APP 的通用包及 J-Link 离线 ZIP。也可以在配置后分别构建 `fly_boot` 和 `fly_app`，例如 `cmake --build build/cmake --target fly_boot`。
+默认签名版本为 `1.0.0+0`，格式为 `MAJOR.MINOR.REVISION+BUILD`。在应用目录运行 `./build.sh make-img`，生成包含 BOOT 和 APP 的通用包及 J-Link 离线 ZIP。也可以在配置后分别构建 `fly_boot` 和 `fly_app`，例如 `cmake --build build/cmake --target fly_boot`。
 
 **迁移前先核对数据布局并备份。** 本示例占用 BOOT 和主槽 `[0x0, 0x40000)`，升级时还会使用次槽 `[0x100000, 0x132000)`。如果普通工程在这些区域保存了配置、校准值或其他持久化数据，先迁移数据再烧录。工具不能自动区分旧程序与业务数据。
 
 从普通工程切换到 MCUboot 时，使用完整的 `default` 包。工程烧录和新导出的 J-Link 离线包都会检查当前程序和两槽状态。仅当目标明确运行普通 FLY 程序、次槽无待安装标志且主槽最后一个 8 KiB 扇区有残留时，工具会在写入新镜像前将 `[0x3e000, 0x40000)` 这一个扇区恢复为全 `FF`，并读回全部 8192 字节核对。为避免跳过空白数据，此操作需要 J-Link 支持 [SetDisableSkipBlankDataOnProg](https://kb.segger.com/J-Link_Command_Strings#SetDisableSkipBlankDataOnProg)。如果命令失败或校验未通过，请检查 J-Link 版本和板卡状态后再试。这一步不会整片擦除，空白扇区无需处理。
 
-如需切回普通应用，先确认当前版本或完成回退，待状态恢复为 `confirmed`，再在普通工程中运行 `./build.sh make_img` 和 `./build.sh flash-run`。切回后以地址 0 的有效启动向量识别普通程序，无须手动清除旧 APP 头或重刷整片。再次启用 MCUboot 时仍使用完整包。
+如需切回普通应用，先确认当前版本或完成回退，待状态恢复为 `confirmed`，再在普通工程中运行 `./build.sh make-img` 和 `./build.sh flash-run`。切回后以地址 0 的有效启动向量识别普通程序，无须手动清除旧 APP 头或重刷整片。再次启用 MCUboot 时仍使用完整包。
 
 重刷已识别的普通 FLY 应用时，普通 APP 包仍可在这些地址保存业务数据。迁入 MCUboot 前应按新布局迁移数据。如果次槽尾部已有内容，J-Link 会提示核对布局和备份数据后再继续。自定义启动向量超出当前工具的识别范围时，工具会拒绝状态无法确认的写入。
 
@@ -54,7 +54,7 @@ cd ..\fly-project\signed-demo
 | 用途 | 使用的产物 |
 | --- | --- |
 | 首次安装 | `default` 发布包含 BOOT、签名 APP 及其调试符号。MCXN947 模板把镜像布局标识纳入了 APP 签名校验。 |
-| 开发调试 | 在装有匹配 BOOT 且 APP 已确认、无升级事务的板上，运行 `./build.sh make_img app-only` 和 `./build.sh flash-run app-only`，仅替换主槽 APP。调试时使用该 APP 对应的 ELF。 |
+| 开发调试 | 在装有匹配 BOOT 且 APP 已确认、无升级事务的板上，运行 `./build.sh make-img app-only` 和 `./build.sh flash-run app-only`，仅替换主槽 APP。调试时使用该 APP 对应的 ELF。 |
 | 产品升级 | 从指定发布归档取出 `APP.signed.bin`，原样交给下载服务或更新接口。设备只消费标准 MCUboot 镜像。 |
 
 `default` 与 `app-only` 共用一个签名目标。要发布同一版本的多份产物，保留同一次构建及缓存，并对照两个清单中 APP 的 `bin.sha256`。重复签名可能改变文件摘要，请直接复用已发布归档的签名字节。直接烧录主槽会跳过试启动流程。烧录器在待试启动、试运行或状态未知时会拒绝继续写入，先完成确认或回退。
@@ -62,12 +62,12 @@ cd ..\fly-project\signed-demo
 新发布可以在同一终端指定版本。构建目录会缓存该值。若有多个终端或构建目录，请显式核对每次发布的版本。
 
 ```sh
-FLY_MCUBOOT_VERSION=2.0.0+0 ./build.sh make_img
+FLY_MCUBOOT_VERSION=2.0.0+0 ./build.sh make-img
 ```
 
 ```bat
 set "FLY_MCUBOOT_VERSION=2.0.0+0"
-build.bat make_img
+build.bat make-img
 ```
 
 ## 试启动、确认和回退
@@ -78,12 +78,12 @@ build.bat make_img
 
 ```sh
 python3 mcuboot.py status
-FLY_MCUBOOT_VERSION=2.0.0+0 ./build.sh make_img
+FLY_MCUBOOT_VERSION=2.0.0+0 ./build.sh make-img
 python3 mcuboot.py upgrade
 python3 mcuboot.py confirm
 python3 mcuboot.py reset
 python3 mcuboot.py status
-FLY_MCUBOOT_VERSION=3.0.0+0 ./build.sh make_img
+FLY_MCUBOOT_VERSION=3.0.0+0 ./build.sh make-img
 python3 mcuboot.py upgrade
 python3 mcuboot.py reset
 python3 mcuboot.py status
@@ -118,7 +118,7 @@ CI 核对生成、编译、签名和归档产物。试启动及回退用实板�
 在带 J-Link 的兼容工程里，选择已发布第 3 版归档的 `manifest.json`，例如从原通用 ZIP 完整解压后取得清单。用下面的命令重新导出，保留该包的工件身份、签名字节和对应调试符号。
 
 ```sh
-./build.sh make_img --via jlink --artifact /path/to/manifest.json
+./build.sh make-img --via jlink --artifact /path/to/manifest.json
 ```
 
 导出端仍需 imgtool 2.5.0 校验签名，所需验证公钥随归档保存。接收方拿到已包含升级状态检查的新离线 ZIP 后，可直接使用包内引导。第 1、2 版归档应使用当时兼容的 SDK 和工程复用，或由原工程重新构建、第 3 版重新归档。 [固件格式迁移](sdk-setup-upgrade.md#更新固件包声明)

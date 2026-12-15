@@ -62,7 +62,7 @@ class ProjectReadmeTests(unittest.TestCase):
 
     def test_firmware_without_tools_is_only_built_and_packaged(self):
         readme = self.generate()
-        for expected in ("./build.sh make_img", "build.bat make_img", "final BIN", "No run tool", "app/main.c"):
+        for expected in ("./build.sh make-img", "build.bat make-img", "final BIN", "No run tool", "app/main.c"):
             self.assertIn(expected, readme)
         for excluded in ("flash-run", "Renode", "J-Link", "debug --", "SEGGER RTT"):
             self.assertNotIn(excluded, readme)
@@ -91,7 +91,7 @@ class ProjectReadmeTests(unittest.TestCase):
         for expected in (
             "Write firmware to the connected board", "boot ok", "flash-run --via jlink",
             "log --via jlink", "live RTT", "debug --via jlink --profile attach",
-            "flash-and-attach", "offline ZIP", "make_img --via jlink",
+            "flash-and-attach", "offline ZIP", "make-img --via jlink",
         ):
             self.assertIn(expected, readme)
         for excluded in ("simulation", "--duration-ms", "replay", "heartbeat.c"):
@@ -102,9 +102,9 @@ class ProjectReadmeTests(unittest.TestCase):
             with self.subTest(tools=tools, defaults=defaults):
                 readme = self.generate(tools=tools, defaults=defaults)
                 self.assertIn("publishes the common firmware package.", readme)
-                self.assertIn("`make_img` also exports the offline package via `jlink`.", readme)
-                self.assertIn("`make_img --no-export`", readme)
-                self.assertNotIn("- `make_img` —", readme)
+                self.assertIn("`make-img` also exports the offline package via `jlink`.", readme)
+                self.assertIn("`make-img --no-export`", readme)
+                self.assertNotIn("- `make-img` —", readme)
 
     def test_shared_log_description_and_action_defaults_are_independent(self):
         for defaults in ({}, {"log": "renode"}, {"flash-run": "jlink"}):
@@ -136,7 +136,7 @@ class ProjectReadmeTests(unittest.TestCase):
                 else:
                     self.assertIn("./build.sh build && ./build/cmake/fly_app", readme)
                     self.assertNotIn("build.bat", readme)
-                for excluded in ("make_img", "flash-run", "CRC", "arm-none-eabi"):
+                for excluded in ("make-img", "flash-run", "CRC", "arm-none-eabi"):
                     self.assertNotIn(excluded, readme)
 
     def extension_pack(self, **fields):

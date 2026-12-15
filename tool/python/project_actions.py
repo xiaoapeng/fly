@@ -199,7 +199,7 @@ def choose_profile(action, *, input_kind=None, profile_id=None, mode=None, serve
 
 
 def action_command(name):
-    return 'make_img' if name == 'export' else name
+    return 'make-img' if name == 'export' else name
 
 
 class Dispatcher:

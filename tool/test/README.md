@@ -46,11 +46,11 @@ python3 tool/test/check_standalone_projects.py
 
 ## 固件包验收
 
-改打包或布局时，在新生成的应用中运行 `./build.sh make_img <包名>`。有 `default` 包时可省略包名。按本次输出定位 `manifest.json`，逐项检查第 3 版清单的 `partitions`。
+改打包或布局时，在新生成的应用中运行 `./build.sh make-img <包名>`。有 `default` 包时可省略包名。按本次输出定位 `manifest.json`，逐项检查第 3 版清单的 `partitions`。
 
 1. **地址与容量**　将 `address`、`capacity` 与[分区声明](../../docs/guides/application-workflow.md#配置固件分区)及链接布局核对。分区互不重叠，`bin.size` 不超过容量。MCUboot 签名 APP 的 ELF 加载地址等于槽起始地址加镜像头长度。
 2. **归档字节**　按 `bin.path` 读取文件，实测长度和 SHA-256 应分别等于 `bin.size` 和 `bin.sha256`。普通分区逐字节对比构建生成的 BIN 或外部原件，签名 APP 对比签名工具的输出。
-3. **发布文件**　核对 ZIP 中的 BIN 和配套符号与归档一致。用 `./build.sh make_img --artifact <清单路径>` 复验该归档。涉及 MCUboot 时，继续检查[签名与无私钥导出](#mcuboot-生成构建和发布包)。
+3. **发布文件**　核对 ZIP 中的 BIN 和配套符号与归档一致。用 `./build.sh make-img --artifact <清单路径>` 复验该归档。涉及 MCUboot 时，继续检查[签名与无私钥导出](#mcuboot-生成构建和发布包)。
 
 <a name="quick-start"></a>
 

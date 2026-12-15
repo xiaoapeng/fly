@@ -46,7 +46,7 @@ fly.bat keygen --output "%USERPROFILE%\fly-dev-keys"
 
 ### 在当前终端选择签名密钥
 
-`keygen` 不会修改配置，`make_img` 也不会自动生成或更换密钥。按输出提示将 `FLY_MCUBOOT_SIGNING_KEY` 设为私钥的绝对路径。已有密钥请换成原文件路径。
+`keygen` 不会修改配置，`make-img` 也不会自动生成或更换密钥。按输出提示将 `FLY_MCUBOOT_SIGNING_KEY` 设为私钥的绝对路径。已有密钥请换成原文件路径。
 
 ```sh
 export FLY_MCUBOOT_SIGNING_KEY="$HOME/fly-dev-keys/private.pem"
@@ -76,11 +76,11 @@ fly_add_firmware_image(app-release IMAGE_NAME "${FLY_FIRMWARE_NAME}" CHIP "${FLY
     FIRMWARE_TARGETS "APP:0x10000:signed_app")
 ```
 
-在已启用 J-Link 的工程中执行 `./build.sh make_img --via jlink` 导出双分区包，再执行 `./build.sh make_img app-release --no-export` 生成单分区包。Windows 用 `build.bat`。两个包引用同一个签名目标。输入、版本、布局和公钥未变且本地缓存验签通过时，复用原签名字节。清理构建目录再签名可能改变文件摘要，因此 **OTA 应直接取指定归档中的 `APP.signed.bin`**。
+在已启用 J-Link 的工程中执行 `./build.sh make-img --via jlink` 导出双分区包，再执行 `./build.sh make-img app-release --no-export` 生成单分区包。Windows 用 `build.bat`。两个包引用同一个签名目标。输入、版本、布局和公钥未变且本地缓存验签通过时，复用原签名字节。清理构建目录再签名可能改变文件摘要，因此 **OTA 应直接取指定归档中的 `APP.signed.bin`**。
 
 ## 复用与排错
 
-- 再次导出时执行 `./build.sh make_img --via jlink --artifact <manifest.json>`。导出端用 imgtool 和归档内的公钥验签，无须私钥。离线包使用者无须安装 imgtool。归档公钥用于一致性检查，设备仍需使用自己信任的公钥。
+- 再次导出时执行 `./build.sh make-img --via jlink --artifact <manifest.json>`。导出端用 imgtool 和归档内的公钥验签，无须私钥。离线包使用者无须安装 imgtool。归档公钥用于一致性检查，设备仍需使用自己信任的公钥。
 - 报告版本错误时，请使用 `MAJOR.MINOR.REVISION+BUILD`，四段上限依次为 255、255、65535 和 4294967295。容量不足时请核对两槽布局和状态区。不要删去签名或截断镜像。
 - 验签失败时先查明文件或公钥是否被替换。确认构建缓存损坏后，可删除构建目录中对应的 `signed_app.signed.bin` 再打包。已交付的归档请从可信备份恢复。
 

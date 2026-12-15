@@ -40,7 +40,7 @@ class QuickStartTest(unittest.TestCase):
             "broken command": readme.replace("./fly.sh new quick-demo", "./fly.sh make quick-demo", 1),
             "missing pack": readme.replace(" --pack tool/renode && cd ../", " && cd ../", 1),
             "second packaging omitted": readme.replace(
-                "<!-- quick-start:rerun -->\nLinux / macOS\n\n```sh\n./build.sh make_img && ",
+                "<!-- quick-start:rerun -->\nLinux / macOS\n\n```sh\n./build.sh make-img && ",
                 "<!-- quick-start:rerun -->\nLinux / macOS\n\n```sh\n", 1),
             "wrong edit path": readme.replace("`app/biz/heartbeat.c`", "`app/main.c`", 1),
             "extra Bash fence": readme.replace("<!-- /quick-start:create -->",

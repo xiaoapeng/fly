@@ -170,7 +170,7 @@ Commander 可在未连接目标板时检查程序能否启动。Windows Commande
 
 ### 打包失败
 
-查看 make_img 的第一处错误。修复后重新执行首页第二步的整条命令。只执行 flash-run 可能使用原来的包。
+查看 make-img 的第一处错误。修复后重新执行首页第二步的整条命令。只执行 flash-run 可能使用原来的包。
 
 - **pip 报找不到 kconfiglib 或无匹配发行包**。保留第一次警告和最后一条错误。若上方有 TLS、证书、代理或连接重试，检查当前解释器的包源、代理和 CA 证书，先恢复访问。若已确认包源可达且无法匹配，核对源是否含该包以及 Python 版本。可用 `python3 -m pip config list`（Windows 用 `python -m pip config list`）确认 pip 配置，再用同一解释器看版本。修复后在同一工程重试，保留已有 SDK 和构建文件。分享日志前遮盖凭据。
 - **提示模型 .repl 或工具包文件缺失**。在应用根目录核对提示的相对路径。先保存现有修改，用同版应用仓库或匹配 SDK 新生成的例子恢复文件。复查 `./build.sh flash-run --list` 或 `build.bat flash-run --list`，再重试失败的配置、打包或运行步骤。模型随工程提供，重装 Renode 不会补回模型文件。
@@ -201,7 +201,7 @@ Commander 可在未连接目标板时检查程序能否启动。Windows Commande
   build.bat saveconfig saved-config && dir /a:-d saved-config && build.bat distclean && build.bat loadconfig saved-config
   ~~~
 
-  核对恢复的配置，再执行 make_img 并确认新的 CMAKE_C_COMPILER 路径。
+  核对恢复的配置，再执行 make-img 并确认新的 CMAKE_C_COMPILER 路径。
 
 <a name="simulation"></a>
 
@@ -221,4 +221,4 @@ Commander 可在未连接目标板时检查程序能否启动。Windows Commande
 
 ### 修改后仍输出每秒一次心跳
 
-- **改完后心跳仍为 1 秒**。核对当前应用目录，确认已将 `app/biz/heartbeat.c` 中的 `heartbeat_period_us` 改为 `500000u` 并保存。只运行 `flash-run` 会继续使用上次成功的包。在同一应用中重复首页第二步的**整条命令**，确认 `make_img` 成功，再检查新一轮相邻心跳是否相隔约 0.5 秒。 [返回快速开始](../../README.md#快速开始)
+- **改完后心跳仍为 1 秒**。核对当前应用目录，确认已将 `app/biz/heartbeat.c` 中的 `heartbeat_period_us` 改为 `500000u` 并保存。只运行 `flash-run` 会继续使用上次成功的包。在同一应用中重复首页第二步的**整条命令**，确认 `make-img` 成功，再检查新一轮相邻心跳是否相隔约 0.5 秒。 [返回快速开始](../../README.md#快速开始)

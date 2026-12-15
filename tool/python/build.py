@@ -542,9 +542,9 @@ def main():
 
     def report_failure(error):
         if (isinstance(error, MissingPackageTarget)
-                or display_command == 'make_img' and getattr(error, 'code', None) == 'AMBIGUOUS_PROVIDER'):
+                or display_command == 'make-img' and getattr(error, 'code', None) == 'AMBIGUOUS_PROVIDER'):
             return
-        if ((display_command == 'build' or display_command == 'make_img' and not args.list)
+        if ((display_command == 'build' or display_command == 'make-img' and not args.list)
                 and enabled()):
             try:
                 describe_failure(display_command, display_args, started, error)
@@ -566,13 +566,13 @@ def main():
         if args.command == 'rttlog':
             print('rttlog is deprecated. Use ./build.sh log instead.', file=sys.stderr)
         if (args.command in ('capabilities', 'flash-run', 'log', 'debug', 'rttlog')
-                or args.command == 'make_img' and (args.list or args.artifact is not None)):
+                or args.command == 'make-img' and (args.list or args.artifact is not None)):
             run_project_action(paths, args, started=started)
             return 0
 
         if args.command == 'prepare':
             check_managed_sdk(paths)
-        if (continuation is None and enabled() and display_command in ('build', 'make_img')):
+        if (continuation is None and enabled() and display_command in ('build', 'make-img')):
             try:
                 composition = load_project(paths.project)
             except (OSError, ValueError):
@@ -583,11 +583,11 @@ def main():
                               or get_cmake_cache_value(paths.cmake, 'CMAKE_BUILD_TYPE') or 'Release')
                 header(composition, paths.project, build_type)
         interpreter = prepare_python(paths.sdk, output=sys.stderr if args.command == 'prepare' else None,
-                                     guided=display_command in ('build', 'make_img') and enabled(),
+                                     guided=display_command in ('build', 'make-img') and enabled(),
                                      project_name=paths.project.name)
         if interpreter is not None:
             child_env = dict(os.environ)
-            if display_command in ('build', 'make_img') and enabled():
+            if display_command in ('build', 'make-img') and enabled():
                 child_env[BOOTSTRAP_SECONDS] = str(monotonic() - started)
             return subprocess.call([str(interpreter), '-B', str(Path(__file__).resolve()), *sys.argv[1:]],
                                    cwd=launch_dir, env=child_env)
@@ -626,7 +626,7 @@ def run_command(paths, args, tool_paths, *, started=None):
         refresh_config(paths)
         print(Path(sys.executable).as_posix())
         return
-    if args.command == 'make_img':
+    if args.command == 'make-img':
         run_project_action(paths, args, started=started)
         return
     with build_tree_lock(paths.project):

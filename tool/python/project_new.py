@@ -401,7 +401,7 @@ def write_json(path, content):
 
 def creation_guidance(destination, composition):
     windows = os.name == "nt"
-    command = "build" if composition.board.data["board"]["target_kind"] == "host" else "make_img"
+    command = "build" if composition.board.data["board"]["target_kind"] == "host" else "make-img"
     label = "build the native program" if command == "build" else "package your firmware"
     launcher = "build.bat" if windows else "./build.sh"
     cd = ("cd", "/d") if windows else ("cd", "--")

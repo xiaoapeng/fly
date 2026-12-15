@@ -53,10 +53,10 @@ def introduction(composition, tools, host):
             commands = " or ".join(f"`{action_args(action, provider)}`" for provider in providers)
             default = composition.defaults.get(action) or (providers[0] if len(providers) == 1 else None)
             if default:
-                status = f"`make_img` also exports the offline package via `{default}`."
+                status = f"`make-img` also exports the offline package via `{default}`."
             else:
                 status = f"Choose an export tool with {commands}."
-            statuses.append(f"- {status} Use `make_img --no-export` for the common package only.")
+            statuses.append(f"- {status} Use `make-img --no-export` for the common package only.")
             continue
         if action in composition.defaults:
             status = f"explicit default `{composition.defaults[action]}`"
@@ -107,10 +107,10 @@ def quick_start(composition, host_system, shells, lock):
     if not runs:
         result.extend(("Compile without packaging.", *blocks(shells, "$build build")))
     exports = [provider for name, provider in composition.actions if name == "export"]
-    package = "make_img --no-export" if len(exports) > 1 and "export" not in composition.defaults else "make_img"
-    result.append("`make_img` compiles when needed and publishes the common firmware package.")
-    if exports and package == "make_img":
-        result.append("It also creates the provider's offline package. Use `make_img --no-export` to skip that export.")
+    package = "make-img --no-export" if len(exports) > 1 and "export" not in composition.defaults else "make-img"
+    result.append("`make-img` compiles when needed and publishes the common firmware package.")
+    if exports and package == "make-img":
+        result.append("It also creates the provider's offline package. Use `make-img --no-export` to skip that export.")
     if len(runs) != 1 or not runs[0].get("run_hint", {}).get("duration_ms"):
         result.extend(blocks(shells, f"$build {package}"))
     result.append("A successful package contains the final BIN, ELF, debug file and `manifest.json` "
@@ -251,7 +251,7 @@ def maintenance(composition, shells, host):
             "Use `FIRMWARE_LIST` with `NAME:VERSION:ADDRESS:CAPACITY:BIN` for prebuilt BINs. Relative BIN paths "
             "use the CMake build directory of the package declaration. Add `EXTERNAL_SYMBOLS` to include an external "
             "partition's ELF and optional debug file. Existing declarations using `SYMBOLS` and `DEPENDS` still work.",
-            "Use `make_img --artifact` with the path "
+            "Use `make-img --artifact` with the path "
             "to an archive's `manifest.json` to validate it. Each target and build type has "
             "its own `CURRENT.json` pointer. Package archives persist after `distclean`.",
         ))

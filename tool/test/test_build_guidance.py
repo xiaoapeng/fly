@@ -57,7 +57,7 @@ class GuidanceTests(unittest.TestCase):
             self.assertEqual(app_path(project, archive), f'.{os.sep}-history{os.sep}manifest.json')
         with patch('user_guidance._application', project), patch('user_guidance._outer_directory', project.parent):
             self.assertEqual(app_path(project, archive), str(archive))
-            self.assertIn(str(project), build_command('make_img'))
+            self.assertIn(str(project), build_command('make-img'))
 
     def test_builtin_packager_cannot_silently_use_previous_current(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -126,7 +126,7 @@ class GuidanceTests(unittest.TestCase):
                         'build_actions.run_hints'), patch('build_actions.request_package_targets', return_value=False), patch(
                         'firmware_payload.find_payload_zip', return_value=common_zip) as fallback, patch.dict(
                         os.environ, {'FLY_GUIDANCE': guidance}):
-                    args = SimpleNamespace(command='make_img', target=None, build_type=None, tool=[],
+                    args = SimpleNamespace(command='make-img', target=None, build_type=None, tool=[],
                                            list=False, artifact=manifest if no_rebuild else None, via=via,
                                            no_export=via is None and legacy_receipt)
                     action = {'provider': 'jlink', 'inputs': ['artifact']}
@@ -322,7 +322,7 @@ class ExportDispatchTests(unittest.TestCase):
 
     def dispatch(self, providers, *, default=None, via=None, no_export=False, historical=False,
                  tools=None, result=None, failure=None, include_renode=False):
-        args = SimpleNamespace(command='make_img', target='bundle', build_type='Debug', tool=[],
+        args = SimpleNamespace(command='make-img', target='bundle', build_type='Debug', tool=[],
                                list=False, artifact=self.manifest if historical else None, via=via,
                                no_export=no_export)
         actions = {('export', name): {'provider': name, 'inputs': ['artifact']} for name in providers}
@@ -391,7 +391,7 @@ class ExportDispatchTests(unittest.TestCase):
         run = self.dispatch(('other', 'probe'))
         self.assertEqual((run.status.code, run.status.exit_code), ('AMBIGUOUS_PROVIDER', 2))
         for command in ('--via other', '--via probe', '--no-export'):
-            self.assertIn(f'make_img bundle --build-type Debug {command}', str(run.status))
+            self.assertIn(f'make-img bundle --build-type Debug {command}', str(run.status))
         self.assertFalse(run.configured or run.built or run.invocations or run.stdout)
 
     def test_prerequisite_failure_precedes_configuration_and_keeps_exit_status(self):
@@ -420,10 +420,18 @@ class ExportDispatchTests(unittest.TestCase):
                 self.assertIn('The common package was published', run.stderr)
                 self.assertEqual(run.stdout, '')
 
+    def test_package_command_requires_hyphen(self):
+        parser = argparse.ArgumentParser()
+        add_commands(parser.add_subparsers(dest='command'))
+        self.assertEqual(parser.parse_args(['make-img']).command, 'make-img')
+        with patch('sys.stderr', io.StringIO()), self.assertRaises(SystemExit) as error:
+            parser.parse_args(['make_img'])
+        self.assertEqual(error.exception.code, 2)
+
     def test_no_export_and_via_are_mutually_exclusive(self):
         parser = argparse.ArgumentParser()
         add_commands(parser.add_subparsers())
         with patch('sys.stderr', io.StringIO()) as stderr, self.assertRaises(SystemExit) as error:
-            parser.parse_args(['make_img', '--no-export', '--via', 'probe'])
+            parser.parse_args(['make-img', '--no-export', '--via', 'probe'])
         self.assertEqual(error.exception.code, 2)
         self.assertIn('not allowed with argument', stderr.getvalue())

@@ -183,7 +183,7 @@ def read_image(path):
         manifest = root / current["manifest_path"]
         record = json.loads(manifest.read_bytes())
         if current["artifact_id"] != record["artifact_id"]:
-            raise ValueError("Changed archive. Run make_img again.")
+            raise ValueError("Changed archive. Run make-img again.")
         app, = [p for p in record["partitions"] if p["name"] == "APP" and "mcuboot" in p]
         path = manifest.parent / app["bin"]["path"]
         digest = app["bin"]["sha256"]
@@ -235,14 +235,14 @@ def main():
         actions.add_parser(name)
     for name in ("download", "upgrade"):
         actions.add_parser(name).add_argument("image", nargs="?", type=Path,
-                                             help="APP.signed.bin (defaults to the latest default make_img)")
+                                             help="APP.signed.bin (defaults to the latest default make-img)")
     args = parser.parse_args()
     try:
         image = read_image(args.image) if hasattr(args, "image") else None
         with connect(args.serial) as probe:
             run(probe, args.action, image)
     except (OSError, RuntimeError, ValueError, AttributeError, KeyError, TypeError) as error:
-        parser.exit(1, f"MCUboot: {error}\nCheck make_img output, J-Link installation (JLINK_LIBRARY) and target.\n")
+        parser.exit(1, f"MCUboot: {error}\nCheck make-img output, J-Link installation (JLINK_LIBRARY) and target.\n")
 
 
 if __name__ == "__main__":

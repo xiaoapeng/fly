@@ -97,16 +97,16 @@ fly.bat new quick-demo --board frdm-mcxn947-core0 --template baremetal-nanosig -
 Linux / macOS
 
 ```sh
-./build.sh make_img && ./build.sh flash-run --via renode --duration-ms 6000
+./build.sh make-img && ./build.sh flash-run --via renode --duration-ms 6000
 ```
 
 Windows 命令提示符
 
 ```bat
-build.bat make_img && build.bat flash-run --via renode --duration-ms 6000
+build.bat make-img && build.bat flash-run --via renode --duration-ms 6000
 ```
 
-`make_img` 会自动编译和打包。打包成功后，`--via renode` 明确选择仿真。Renode 运行 6 秒**虚拟时间**并退出，实际等待时间取决于电脑性能。找到类似下面的几行。CRC 的十六进制数会随固件变化，看到 `(OK)` 即表示校验通过。
+`make-img` 会自动编译和打包。打包成功后，`--via renode` 明确选择仿真。Renode 运行 6 秒**虚拟时间**并退出，实际等待时间取决于电脑性能。找到类似下面的几行。CRC 的十六进制数会随固件变化，看到 `(OK)` 即表示校验通过。
 
 ```text
 CRC32 0x04330DBF (OK)
@@ -178,7 +178,7 @@ CRC32 0x373526BB (OK)
 | pip 提示找不到 `kconfiglib` | 先查上方是否有下载重试、代理或 TLS 错误。有则检查当前 Python 使用的包源、代理和证书配置，恢复访问。无此证据时继续检查 Python 版本和包源。 | 在原应用重试第二步，保留 SDK 和工程。 |
 | GCC 能显示版本，但缺目标标准头文件或无法链接目标库 | 核对完整工具链及实际搜索路径，检查 SDK 的 `.PATH.env.json` 是否优先选中旧版本。区分头文件缺失和 Newlib Nano 链接失败。 | 补齐后重试第二步。已有旧缓存时按下一行操作。 |
 | 更换编译器后仍指向旧路径 | 对照 `build/cmake/CMakeCache.txt` 的 `CMAKE_C_COMPILER` 与预期路径。纠正工具顺序。`distclean` 删除整个 `build/` 及其中的配置，保留 `image/`。有自定义配置时，先用 `./build.sh saveconfig saved-config` 保存至工程根目录的空闲文件名，确认保存成功才清理。 | 清理后用 `./build.sh loadconfig saved-config` 恢复自定义配置并核对。默认示例可直接重新打包。确认编译器路径已更新。 |
-| 修改后 CRC 通过，心跳仍为 1 秒 | 核对当前目录、保存的文件和数值，确认 `make_img` 本次成功。打包失败时先排除错误，勿拿旧日志判断结果。 | 在同一应用重复第二步，对比新一轮时间戳。 |
+| 修改后 CRC 通过，心跳仍为 1 秒 | 核对当前目录、保存的文件和数值，确认 `make-img` 本次成功。打包失败时先排除错误，勿拿旧日志判断结果。 | 在同一应用重复第二步，对比新一轮时间戳。 |
 
 ### 验收标准
 
@@ -211,7 +211,7 @@ FAIL  Second boot · expected 0.500 ± 0.020 s · observed 1.000 s
 | 编号 | 验收场景 | 通过条件 |
 | --- | --- | --- |
 | C1 | 只改坏首页创建命令，另做漏选工具、跳过第二次打包的对照 | 只改首页也能检出差异。不得预跑 `build`、替用户补参数或用已有测试工程掩盖问题。任一遗漏都不能判为通过。 |
-| C2 | 每轮打包后，核实本次实际运行的固件 | 本次 `make_img` 返回的产物 ID 与清单、运行记录一致。原始 BIN 摘要与清单相符。最终 BIN 的加载地址、长度及 SHA-256 与分区清单和 Renode 实际内存读回相符。仅转录清单摘要不算读回证据。终端与 RTT 均有该轮 CRC 和 `(OK)`。 |
+| C2 | 每轮打包后，核实本次实际运行的固件 | 本次 `make-img` 返回的产物 ID 与清单、运行记录一致。原始 BIN 摘要与清单相符。最终 BIN 的加载地址、长度及 SHA-256 与分区清单和 Renode 实际内存读回相符。仅转录清单摘要不算读回证据。终端与 RTT 均有该轮 CRC 和 `(OK)`。 |
 | C3 | 同一工程只改周期常量并增量打包 | 第二轮原始 BIN 摘要变化。打包时间变化导致最终文件不同不能单独证明修改生效。每轮成功退出，实跑 6000 毫秒虚拟时间，终端与 RTT 中完整心跳序列一致、至少 3 条，符合下表。 |
 | C4 | 加载旧包、缺 CRC、前 3 条正常后停顿、仿真未结束、缺少运行环境 | 环境就绪时，旧包即使退出码为 0 也判行为失败。缺 CRC、停顿或仿真运行超时同样失败。已证实的环境不可用标为环境未验证。第二轮失败时保留第一轮证据。 |
 | C5 | 从 PR 结果判断能否采信 | 显示通过、行为失败或环境未验证。提供提交、平台与工具版本、阶段、期望与实际，能定位各轮包、读回证据及日志。环境故障修复后可对原提交重跑。未运行或缺失结果不得视为通过。原有[回归范围](../../tool/test/README.md)保留。 |
@@ -327,14 +327,14 @@ Simulation prerequisites missing · exit 1
 
 ## P1-02　构建进度与结果摘要
 
-**用户任务**　在耗时的首次构建中知道当前正在处理哪个依赖，构建结束能找到本次产物，失败后能从正确步骤重试。覆盖直接执行构建脚本、`build` 和 `make_img`。交互终端保留现有编译日志和告警。
+**用户任务**　在耗时的首次构建中知道当前正在处理哪个依赖，构建结束能找到本次产物，失败后能从正确步骤重试。覆盖直接执行构建脚本、`build` 和 `make-img`。交互终端保留现有编译日志和告警。
 
 ### 首次打包样稿
 
 以下省略中间的原始日志和末行 JSON。实际阶段随命令变化，不能为了显示固定五步而虚构下载或重复链接。
 
 ```text
-$ ./build.sh make_img
+$ ./build.sh make-img
 FLY · quick-demo · FRDM-MCXN947 Core 0 · Release
 
 Environment    Preparing Python dependencies
@@ -356,7 +356,7 @@ Elapsed        18.6 s
 ### 用户能看到的信息
 
 - **进度**　耗时动作开始前就显示对象名称，结束后更新为命中缓存、完成或失败。多个依赖并行时，每项保留名称。下载无可靠总量时只显示状态。原生 Ninja / Make 编译进度继续使用。
-- **范围**　`build` 说明编译结果和可执行文件。`make_img` 区分新打包、复用、仅校验 `--artifact` 指定的包与从包导出。列出实际目标、构建类型、产物 ID 和清单或导出文件的可访问路径。未执行的阶段不标为成功。宿主程序只报告本机产物。耗时用本次实际经过时间。
+- **范围**　`build` 说明编译结果和可执行文件。`make-img` 区分新打包、复用、仅校验 `--artifact` 指定的包与从包导出。列出实际目标、构建类型、产物 ID 和清单或导出文件的可访问路径。未执行的阶段不标为成功。宿主程序只报告本机产物。耗时用本次实际经过时间。
 - **资源**　Flash 和 RAM 使用本次链接报告中的区域名、已用量与容量。多区域分别列出，无法可靠归类时保留原区域名。打包后的 APP 长度及容量来自该分区清单，含填充与尾部，和链接占用分开。内存信息只说明静态分配。无本次数据时省略或标明未获取，不能显示旧值或推断为零。
 - **失败**　保留原始错误。只在有证据时区分包源连接失败、工具链缺失、编译错误、链接错误和打包失败。若本次打包失败且存在旧包，明确说明本次未更新，不显示运行旧包的建议。若打包成功但导出失败，两项结果分开报告。自动安装失败后成功回退可用解释器时只警告，显示实际解释器并继续。
 
@@ -364,14 +364,14 @@ Elapsed        18.6 s
 Environment failed · installing kconfiglib
 The package index could not be reached (TLS connection failed).
 Check the configured index, proxy and certificates.
-No new package was created. Retry with ./build.sh make_img
+No new package was created. Retry with ./build.sh make-img
 ```
 
 ### 验收标准
 
 | 编号 | 测试场景 | 通过条件 |
 | --- | --- | --- |
-| B1 | 空缓存执行 `make_img`，人为延迟一个下载 | 下载结束前即可看到项目名和进行中状态。实际结束后显示结果，编译与链接原始输出可见。 |
+| B1 | 空缓存执行 `make-img`，人为延迟一个下载 | 下载结束前即可看到项目名和进行中状态。实际结束后显示结果，编译与链接原始输出可见。 |
 | B2 | 相同输入再次打包、修改源码增量打包、只校验历史包 | 复用、新打包、校验三者可区分。未下载不显示下载，未重新链接时不显示上次的内存报告。校验已有包不宣称新发布。 |
 | B3 | 分别执行 `build Debug`、默认打包、非默认目标、多分区和已有归档导出 | 文件路径可打开，目标和构建类型与实际执行一致。构建不宣称打包，导出不宣称重新编译。逐分区和逐内存区域数值可回查。 |
 | B4 | 构建宿主工程、构建未提供内存报告的目标 | 宿主仅显示本机结果。无可靠数据时不生成 Flash/RAM 百分比或假数据。 |
@@ -408,7 +408,7 @@ Cloned this project? Use ./build.sh setup if the locked SDK is accessible.
 If unavailable, ask the maintainer for the matching SDK or a valid lock.
 Just created it locally? Start here.
 
-./build.sh make_img && ./build.sh flash-run --via renode --duration-ms 6000
+./build.sh make-img && ./build.sh flash-run --via renode --duration-ms 6000
 
 With RTT enabled, look for CRC32 (OK) and a heartbeat every second.
 Use ./build.sh log --via renode for the current package's active or latest log.
@@ -450,7 +450,7 @@ Change 1000000u to 500000u, save, then repeat the full command above.
 Created ../fly-project/quick-demo
 FRDM-MCXN947 Core 0 · Bare metal + nanosig · Renode
 Next · package your firmware
-  cd ../fly-project/quick-demo && ./build.sh make_img
+  cd ../fly-project/quick-demo && ./build.sh make-img
 ```
 
 **打包成功**　把“运行当前包”和“运行这次打出的包”区分开。以下指向这次打出的包，即使稍后又打了新包也不会选错。示例路径来自一次实际生成的工程。
@@ -467,7 +467,7 @@ Next · run this package in Renode for 6 seconds of virtual time
 Simulation finished · 6000 ms virtual time
 Open the RTT log from this run
   image/logs/renode/default/Release/2b25d0a8d481c7a212bc7159e56e972367a4fd8265a77744c7ac40906291c8b4/bf952a49-85b2-4843-a3e6-274de6cb48f2/rtt.log
-After editing app/biz/heartbeat.c, run make_img again and use the new package.
+After editing app/biz/heartbeat.c, run make-img again and use the new package.
 ```
 
 **同一工程缺少仿真程序**　打包本身成功，用户看到的建议改为恢复运行条件。现有产物不受影响。
@@ -483,9 +483,9 @@ Install Renode, then check again
 
 | 刚完成的动作 | 用户所处情形 | 给用户的下一步 |
 | --- | --- | --- |
-| `new` | 实际写入目录、目标类型、已选工具 | 嵌入式默认应用给 `cd` 和 `make_img`，宿主给 `cd` 和 `build`。自定义输出目录按真实路径生成。 |
-| `build` | 成功构建的类型和目标 | 可打包的嵌入式应用提示 `make_img`。宿主提示运行刚生成的可执行文件。其他无打包目标的嵌入式工程仅显示实际产物。 |
-| `make_img` | 已生成或复用的通用包及运行条件 | 无运行提供者则显示包位置和未选运行工具的说明。唯一且就绪时，Renode 明确限时仿真，J-Link 明确写入实板。均标明 `--via`，指向本次包。 |
+| `new` | 实际写入目录、目标类型、已选工具 | 嵌入式默认应用给 `cd` 和 `make-img`，宿主给 `cd` 和 `build`。自定义输出目录按真实路径生成。 |
+| `build` | 成功构建的类型和目标 | 可打包的嵌入式应用提示 `make-img`。宿主提示运行刚生成的可执行文件。其他无打包目标的嵌入式工程仅显示实际产物。 |
+| `make-img` | 已生成或复用的通用包及运行条件 | 无运行提供者则显示包位置和未选运行工具的说明。唯一且就绪时，Renode 明确限时仿真，J-Link 明确写入实板。均标明 `--via`，指向本次包。 |
 | 多个运行提供者 | `flash-run` 的默认项与当前就绪状态 | 默认项可用时优先展示并标明工具。无默认项时明确列出选项，各带 `--via`。缺失项说明原因，不给无效命令。默认项不可用时不得自动切换。 |
 | 指定目标、类型或归档 | 目标、构建类型和实际清单 | 标明完整目标和构建类型。“运行这份包”使用该份 `--artifact`，不随下次发布改变。仅校验或从既有归档导出时，不暗示已更新当前包。先打包再导出时，分别报告通用包发布与专用导出结果，见 B7。 |
 | `flash-run` | 实际运行者、日志状态和本次结果 | 依据实际运行的固件和本次记录提供提示。Renode 有本次记录时给确切文件，实板只在支持时给实时日志入口。该固件无日志能力时不承诺输出。心跳练习需要相应源码和可见输出。 |
@@ -517,7 +517,7 @@ Write firmware to the connected board using J-Link
 | 编号 | 操作 | 通过条件 |
 | --- | --- | --- |
 | N1 | 命令行及菜单创建，覆盖自定义、空格和 Windows 跨盘符路径 | 在原终端逐条复制即可进入正确工程并构建。用户取消、同名失败、路径校验失败时不提示进入新目录。 |
-| N2 | 对组合表中的工程执行构建和打包 | 逐项匹配表中建议。未选工具的嵌入式工程停在包位置，宿主提示运行本机程序且不显示 `make_img`。不会执行任何提示中的操作。 |
+| N2 | 对组合表中的工程执行构建和打包 | 逐项匹配表中建议。未选工具的嵌入式工程停在包位置，宿主提示运行本机程序且不显示 `make-img`。不会执行任何提示中的操作。 |
 | N3 | 双工具分别设置运行默认值、日志默认值，再临时指定另一个工具 | 按每个动作单独解析。运行后的日志建议匹配实际运行者。仿真参数不会出现在 J-Link 命令上。 |
 | N4 | 打包 A 并保存建议，发布 B 后再用 A 的建议。另测非默认目标、Debug 包和含空格的历史归档 | 仍然运行 A。归档清单、实际目标、类型与产物 ID 符合预期。若 A 已被移除，说明无法找到，不得默默运行 B。 |
 | N5 | 工具缺失、无记录、仿真取消、编译失败、工具状态不明，或新包关闭 RTT 但旧包有记录 | 不推荐已知不可执行的操作，不更改原有命令结果。新包没有日志时不承诺回放，显式选择有记录的旧包仍可读日志。不能用当前工程配置否定旧包的记录。 |
@@ -532,14 +532,14 @@ Write firmware to the connected board using J-Link
 
 | 编号与场景 | 工程 README 应说清楚 | 终端应给出的操作或结果 | 不应出现 |
 | --- | --- | --- | --- |
-| M1　`baremetal`，不选工具 | 如何构建、打包及找到产物 | 创建后提示 `make_img`，打包后说明产物位置和未选运行工具 | 仿真、实板、调试指令或必有 RTT 的承诺 |
+| M1　`baremetal`，不选工具 | 如何构建、打包及找到产物 | 创建后提示 `make-img`，打包后说明产物位置和未选运行工具 | 仿真、实板、调试指令或必有 RTT 的承诺 |
 | M2　`baremetal-nanosig`，仅 Renode | 限时仿真、回放、心跳练习 | 显式指定 Renode 和本次包，成功后给本轮 RTT 路径 | J-Link、实板写入、专用 ZIP |
 | M3　同 M2，电脑上缺 Renode | 同 M2，说明安装条件 | 诊断区分可构建与不可仿真。打包成功后引导补齐工具并复查 | 要求重建工程、把打包误报为失败 |
 | M4　`baremetal`，仅 J-Link | 写入实板、实时 RTT 及默认输出 `boot ok` | 标明设备影响并显式给出 `flash-run --via jlink` | 仿真时长、历史回放、心跳文件 |
 | M5　同 M2，另选 J-Link，无默认值 | 两条互相独立的运行路径，公共日志条件只解释一次 | 分别标注两个 `--via`。仿真后回放与实板后实时读取各指向对应工具 | 没有注明工具的 `flash-run`、擅自优先写实板 |
 | M6　同 M5，仅默认 `log=renode` | 仅日志标为默认 Renode | 运行仍显式选择。用户选择实板后给 `log --via jlink` | 推断运行也默认 Renode |
 | M7　`freertos-nanosig`，仅 Renode | FreeRTOS 应用任务入口、心跳源码和日志条件 | 可运行仿真并定位到实际业务文件 | 裸机主循环说明 |
-| M8　三个宿主目标分别配 `baremetal` | 原生编译，入口 `board/app_main.c`，正常输出 `boot ok` | 先 `build`，然后运行 `build/cmake/fly_app`，Windows 使用 `fly_app.exe` | 交叉工具链、`make_img`、烧录、固件 CRC |
+| M8　三个宿主目标分别配 `baremetal` | 原生编译，入口 `board/app_main.c`，正常输出 `boot ok` | 先 `build`，然后运行 `build/cmake/fly_app`，Windows 使用 `fly_app.exe` | 交叉工具链、`make-img`、烧录、固件 CRC |
 | M9　仅有运行能力的扩展工具 | 名称、已有动作帮助和查询入口 | 只在运行条件已核实时给出运行建议，无法核实时说明未验证 | 推断该工具拥有调试、回放或导出能力 |
 
 <a name="acceptance"></a>

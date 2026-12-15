@@ -43,7 +43,7 @@ def add_commands(subparsers):
     capabilities.add_argument('--endpoint', type=parse_endpoint, metavar='HOST:PORT',
                               help='Check an external debug profile with this endpoint')
     for name, help_text in (
-        ('make_img', 'Build firmware and export it with the selected provider.'),
+        ('make-img', 'Build firmware and export it with the selected provider.'),
         ('flash-run', 'Load and start a published firmware archive.'),
         ('log', 'Read logs from a provider.'),
         ('debug', 'Debug a build or a firmware archive.'),
@@ -51,10 +51,10 @@ def add_commands(subparsers):
     ):
         command = subparsers.add_parser(name, help=help_text, description=help_text)
         target_help = ('Firmware package name (builds NAME_make_img, default: default)'
-                       if name == 'make_img' else 'Named image target (default: default)')
+                       if name == 'make-img' else 'Named image target (default: default)')
         command.add_argument('target', nargs='?', help=target_help)
         provider = command
-        if name == 'make_img':
+        if name == 'make-img':
             provider = command.add_mutually_exclusive_group()
             provider.add_argument('--no-export', action='store_true',
                                   help='Publish only the common firmware archive')
@@ -82,8 +82,8 @@ def _load_current(paths, target, build_type):
     try:
         return find_artifact(paths.project, target, build_type)
     except (OSError, ValueError) as error:
-        raise ActionError(getattr(error, 'code', 'ARTIFACT_INVALID'),
-                          f'{error} — run ./build.sh make_img {target} --build-type {build_type}') from error
+        retry = build_command('make-img', target, '--build-type', build_type)
+        raise ActionError(getattr(error, 'code', 'ARTIFACT_INVALID'), f'{error} — run {retry}') from error
 
 
 def _sdk_packages(paths, cache):
@@ -130,7 +130,7 @@ def _select_export(dispatcher, args):
     except ActionError as error:
         if error.code != 'AMBIGUOUS_PROVIDER':
             raise
-        command = ['make_img']
+        command = ['make-img']
         if args.target:
             command.append(args.target)
         if args.build_type:
@@ -200,7 +200,7 @@ def execute(paths, args, *, cache, configure, build_target, started=None):
     build_type = string(args.build_type or cache(paths.cmake, 'CMAKE_BUILD_TYPE') or 'Release',
                         'build type', pattern=KEY_PATTERN)
     dispatcher = Dispatcher(paths.project, paths.sdk, build_dir=paths.cmake, build_type=build_type, tools=args.tool)
-    name = 'export' if command == 'make_img' else command
+    name = 'export' if command == 'make-img' else command
     if command == 'capabilities':
         address = args.endpoint
         catalogue = dispatcher.capabilities(target, gdb_hint=cache(paths.cmake, 'CMAKE_GDB'), address=address)
@@ -231,16 +231,16 @@ def execute(paths, args, *, cache, configure, build_target, started=None):
         _execute_binding(paths, dispatcher, args.ide_binding)
         return
 
-    action = _select_export(dispatcher, args) if command == 'make_img' else dispatcher.select(name, args.via)
+    action = _select_export(dispatcher, args) if command == 'make-img' else dispatcher.select(name, args.via)
     profile = None
     artifact_path = args.artifact
-    pack_guided = command == 'make_img' and enabled()
+    pack_guided = command == 'make-img' and enabled()
     if started is None:
         started = monotonic()
     output = None
     package_zip = None
     disposition = 'Existing package verified'
-    if command == 'make_img' and artifact_path is None:
+    if command == 'make-img' and artifact_path is None:
         if action:
             try:
                 dispatcher.require_tools(action, target, 'artifact')
@@ -300,10 +300,10 @@ def execute(paths, args, *, cache, configure, build_target, started=None):
         artifact_path = Path(artifact_path or _load_current(paths, target, build_type)).resolve()
         artifact = dispatcher.artifact(
             artifact_path,
-            target=target if command == 'make_img' and args.artifact is None else args.target,
-            build_type=build_type if command == 'make_img' and args.artifact is None else args.build_type,
+            target=target if command == 'make-img' and args.artifact is None else args.target,
+            build_type=build_type if command == 'make-img' and args.artifact is None else args.build_type,
         )
-        if command == 'make_img' and args.artifact is None and artifact['artifact_id'] != artifact_path.parent.name:
+        if command == 'make-img' and args.artifact is None and artifact['artifact_id'] != artifact_path.parent.name:
             raise ActionError('ARTIFACT_MISMATCH', 'Packaged output does not match its intended artifact ID')
         target, build_type = artifact['target'], artifact['build_type']
         input_data.update(manifest_path=str(artifact_path), artifact_id=artifact['artifact_id'])
@@ -323,7 +323,7 @@ def execute(paths, args, *, cache, configure, build_target, started=None):
     try:
         dispatcher.require_tools(action, target, kind, profile)
     except (OSError, ValueError, KeyboardInterrupt):
-        if command == 'make_img':
+        if command == 'make-img':
             _report_export_failure(paths, artifact_path, disposition)
         raise
     options = {}
@@ -350,7 +350,7 @@ def execute(paths, args, *, cache, configure, build_target, started=None):
         try:
             request = dispatcher.request(action, 'execute', target=target, input_data=input_data,
                                          options=options, build_type=build_type)
-            if command == 'make_img':
+            if command == 'make-img':
                 # Preserve the default command's machine output while retaining
                 # the explicit provider's existing output when --via was requested.
                 data = dispatcher.invoke(action, request, capture=not args.via)
@@ -360,7 +360,7 @@ def execute(paths, args, *, cache, configure, build_target, started=None):
             else:
                 data = dispatcher.invoke(action, request)
         except (OSError, ValueError, KeyboardInterrupt):
-            if command == 'make_img':
+            if command == 'make-img':
                 _report_export_failure(paths, artifact_path, disposition)
             raise
     if pack_guided:
@@ -371,7 +371,7 @@ def execute(paths, args, *, cache, configure, build_target, started=None):
     elif name == 'flash-run':
         run_summary(dispatcher, action, target, data, artifact_path=artifact_path, artifact=artifact)
     if name != 'log':
-        print(json.dumps(artifact_result if command == 'make_img' and not args.via else data))
+        print(json.dumps(artifact_result if command == 'make-img' and not args.via else data))
 
 
 def _execute_binding(paths, dispatcher, binding_id):
