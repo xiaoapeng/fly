@@ -82,6 +82,10 @@ static int command(uint32_t address, uint32_t *phrase)
 {
     uint32_t primask = __get_PRIMASK();
     __disable_irq();
+    /* The FMU command engine needs FRO_12MHz even with the CPU on the PLL.
+     * Same operation as CLOCK_SetupClockCtrl(), also available before APP init. */
+    SYSCON->CLOCK_CTRL |= SYSCON_CLOCK_CTRL_FRO12MHZ_ENA_MASK;
+    __DSB();
     uint32_t nvm = SYSCON->NVM_CTRL;
     SYSCON->NVM_CTRL = nvm | SYSCON_NVM_CTRL_DIS_FLASH_CACHE_MASK;
     __DSB();
