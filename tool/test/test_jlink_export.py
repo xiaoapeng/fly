@@ -249,7 +249,11 @@ exit 0
         subprocess.run([compiler, "-std=c11", "-x", "c", "-", "-o", commander],
                        input=FIXTURE, text=True, check=True)
         extracted = self._unpack()
-        commands = "qc\n// MCUboot 0 -\nr\nh\nloadfile \"APP.signed.bin\" 0x10000\nr\ng\nqc\n"
+        binary = (extracted / "APP.signed.bin")
+        binary.write_bytes(b"test")
+        commands = ("qc\n// MCUboot 0 -\n"
+                    "// SHA256 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 APP.signed.bin\n"
+                    "r\nh\nloadfile \"APP.signed.bin\" 0x10000\nr\ng\nqc\n")
         (extracted / "download.jlink").write_text(commands)
         (extracted / "jlink-settings.tsv").write_text(provider._settings_table(self.settings, commands))
         env = dict(os.environ, TMPDIR=str(self.project) + "/", JLINK_EXE=str(commander))
@@ -269,6 +273,12 @@ exit 0
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn("MCUboot update active", result.stderr)
                     self.assertNotIn("J-Link>loadfile", result.stdout)
+        binary.write_bytes(b"changed")
+        result = subprocess.run(["sh", extracted / "burn.sh"], cwd=self.project, env=env,
+                                capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("APP.signed.bin", result.stderr)
+        self.assertNotIn("SaveBin", result.stdout)
 
     def test_mcx_project_protects_confirmation_and_boot_binding(self):
         digest = sha256(b"BOOT").hexdigest()

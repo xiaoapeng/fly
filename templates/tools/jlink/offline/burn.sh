@@ -121,9 +121,16 @@ check_mcuboot() {
 first=1
 if [ "$(sed -n '1p' "$work/source")" = qc ]; then
     guard=$(sed -n '2s|^// MCUboot ||p' "$work/source")
+    first=3
+    while IFS=' ' read -r prefix tag expected file; do
+        [ "$prefix $tag" = '// SHA256' ] || continue
+        case "$file" in ''|*[!A-Za-z0-9_.-]*) fail 'Invalid MCUboot package filename.' ;; esac
+        actual=$(file_sha "$file") && [ "$actual" = "$expected" ] ||
+            fail "Missing or changed $file. Extract a fresh copy of this package."
+        first=$((first + 1))
+    done < "$work/source"
     check_mcuboot "${guard%% *}" "${guard#* }"
     set -- -SelectEmuBySN "$serial"
-    first=3
 fi
 script="$work/download.jlink"
 receipt="$work/completed.log"
