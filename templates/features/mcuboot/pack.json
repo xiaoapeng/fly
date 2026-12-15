@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "support/mcuboot",
+  "kind": "support",
+  "selectable": true,
+  "label": "MCUboot (BOOT + signed APP, J-Link)",
+  "compatibility": {
+    "boards": ["board/frdm-mcxn947-core0"],
+    "apps": ["app/baremetal-nanosig", "app/freertos-nanosig"]
+  },
+  "dependencies": ["support/rtt"],
+  "conflicts": ["tool/renode"],
+  "requires": ["app/nanosig"],
+  "config_requires": ["CONFIG_PACKAGE_SEGGER_RTT"],
+  "cmake": "mcuboot/project.cmake",
+  "files": [
+    {"source": "mcuboot.py", "destination": "mcuboot.py"},
+    {"source": "project.cmake", "destination": "mcuboot/project.cmake"},
+    {"source": "update.c", "destination": "app/biz/update.c"},
+    {"source": "README.md", "destination": "mcuboot/README.md"}
+  ]
+}

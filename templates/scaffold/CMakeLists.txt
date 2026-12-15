@@ -60,11 +60,15 @@ if(NOT FLY_BOARD_HOST)
         VERBATIM
     )
     fly_add_target_memory_report("${FLY_PACK_TARGET}")
-    fly_add_firmware_image(default
-        IMAGE_NAME "${FLY_FIRMWARE_NAME}" CHIP "${FLY_BOARD_CHIP}"
-        FIRMWARE_TARGETS
-            "APP:${FLY_FIRMWARE_VERSION}:${FLY_FLASH_ADDRESS}:${FLY_FLASH_SIZE}:${FLY_PACK_TARGET}"
-    )
+    if(COMMAND app_configure_firmware)
+        app_configure_firmware()
+    else()
+        fly_add_firmware_image(default
+            IMAGE_NAME "${FLY_FIRMWARE_NAME}" CHIP "${FLY_BOARD_CHIP}"
+            FIRMWARE_TARGETS
+                "APP:${FLY_FIRMWARE_VERSION}:${FLY_FLASH_ADDRESS}:${FLY_FLASH_SIZE}:${FLY_PACK_TARGET}"
+        )
+    endif()
 endif()
 
 foreach(entry IN LISTS FLY_PACK_TOOLS_CMAKE)

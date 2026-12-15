@@ -299,7 +299,7 @@ def read_pack(path):
     category = {
         "board": (("board",), ()),
         "app": (("app",), ()),
-        "support": ((), ("config_defaults", "log_sink", "settings")),
+        "support": ((), ("config_defaults", "log_sink", "settings", "selectable")),
         "tool": ((), ("models", "settings", "discovery")),
     }
     kind = data.get("kind") if isinstance(data, dict) else None
@@ -359,6 +359,8 @@ def read_pack(path):
         validate_board(data["board"], path)
     if kind == "app":
         validate_app(data["app"], path)
+    if "selectable" in data:
+        require(type(data["selectable"]) is bool, path, "selectable must be a boolean")
     if "config_defaults" in data:
         config_defaults(data["config_defaults"], path)
     offers_sink = "firmware/log-sink" in data.get("provides", [])
@@ -457,7 +459,8 @@ def compose(get_pack, selection, defaults):
     require(all(len(items) == 1 and items[0].id in selection for items in by_kind.values()), "fly.project.json",
             "Select exactly one board and one app explicitly")
     board, app = by_kind["board"][0], by_kind["app"][0]
-    require(all(selected[pack_id].kind != "support" for pack_id in selection), "fly.project.json",
+    require(all(selected[pack_id].kind != "support" or selected[pack_id].data.get("selectable")
+                for pack_id in selection), "fly.project.json",
             "Support packs are selected by dependency")
     available = {capability for pack in packs for capability in pack.data.get("provides", [])}
     actions = {}
