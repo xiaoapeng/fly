@@ -32,6 +32,8 @@ if(CONFIG_PACKAGE_TEST_ADD)
 endif()
 ```
 
+[组件辅助函数](../../cmake/package.cmake)把注册的库链接到固件目标。需要向调用者传递编译定义或头文件目录时，在组件自己的目标上使用 `target_compile_definitions(... PUBLIC ...)` 或 `target_include_directories(... PUBLIC ...)`。工程骨架通过 `fly_add_package_compile_options()` 下发告警选项。仅个别组件需要例外时，在该目标设置 `FLY_EXCLUDED_PACKAGE_COMPILE_OPTIONS`，见 [FreeRTOS 示例](../../package/scheduler/freertos/CMakeLists.txt)。
+
 在 `inc/add.h` 声明接口。
 
 ```c
@@ -88,6 +90,12 @@ cd ../fly-project/test-add-demo
 ./build.sh build Debug
 ```
 
-装有 Renode 时，运行 `./build.sh make_img` 和 `./build.sh flash-run --via renode`，在启动日志中查看 `add ok`。从 `defconfig` 移除 `CONFIG_PACKAGE_TEST_ADD=y` 后，在同一应用目录重新加载并构建一次，确认关闭组件后仍能编译和链接。
+检查 `build/config/autoconf.h` 已定义 `CONFIG_PACKAGE_TEST_ADD`。装有 Renode 时，在应用目录运行以下命令，确认 RTT 同时输出 `add ok` 和 `boot ok`。
 
-分享应用时，把 `fly.lock` 指向远端可以取得、且包含该组件的 SDK 提交，再从干净克隆验证安装和构建。 [SDK 安装和升级](../guides/sdk-setup-upgrade.md) · [Kconfig 规则](../reference/kconfig-rules.md)
+```sh
+./build.sh make_img && ./build.sh flash-run --via renode --duration-ms 2000
+```
+
+从 `defconfig` 移除 `CONFIG_PACKAGE_TEST_ADD=y`，保留同一个 `build/`，重新执行 `./build.sh loadconfig defconfig` 和 `./build.sh build Debug`。确认配置头中该宏已取消定义，编译和链接仍通过。再次打包并仿真时，应只看到原有的 `boot ok`。
+
+完成后按[分享应用](../guides/sdk-setup-upgrade.md#分享应用)验证其他人能取得含此组件的 SDK 提交。

@@ -8,8 +8,9 @@ The board's SRAM linker script derives from the same CMSIS source and includes
 its license in the generated project.
 
 The boot ROM on real hardware reads a Nuvoton header from SPI flash and loads the
-program into executable SRAM. The Renode startup smoke test goes directly to
-the linked application at `0x10090000` and checks its boot log and CRC.
+program into executable SRAM. The Renode startup smoke test loads the BIN
+directly into SRAM at `0x10090000`, verifies its SHA-256 against the firmware
+manifest, then starts the application and checks the RTT boot log.
 
 - [CMSIS Cortex-M4 startup and linker template](https://github.com/ARM-software/CMSIS_5/tree/2b7495b8535bdcb306dac29b9ded4cfb679d7e5c/Device/ARM/ARMCM4/Source/GCC)
 - [CMSIS license](https://github.com/ARM-software/CMSIS_5/blob/2b7495b8535bdcb306dac29b9ded4cfb679d7e5c/LICENSE.txt)

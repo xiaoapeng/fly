@@ -132,7 +132,7 @@ where arm-none-eabi-gcc && arm-none-eabi-gcc --version && arm-none-eabi-gcc -mcp
 
 ## J-Link 实板
 
-在[板卡清单](../../templates/README.md#板卡与宿主平台)核对目标支持 J-Link。准备兼容探针和 USB 线，按板卡手册检查调试接口、连线和供电。Commander 负责写入与复位，RTT 工具跟踪实板日志，GDB Server 用于调试。只做编译时无须安装这些程序。
+在 SDK 根目录运行 `./fly.sh packs --board <板卡ID> --template <模板ID>`（Windows 用 `fly.bat packs` 和相同参数），确认目标组合列出 `tool/jlink`。准备兼容探针和 USB 线，按板卡手册检查调试接口、连线和供电。Commander 负责写入与复位，RTT 工具跟踪实板日志，GDB Server 用于调试。只做编译时无须安装这些程序。
 
 先装本机的 [SEGGER J-Link Software and Documentation Pack](https://www.segger.com/downloads/jlink/)，再按平台核对。
 
@@ -152,7 +152,7 @@ Commander 可在未连接目标板时检查程序能否启动。Windows Commande
 
 ## 首次下载的依赖
 
-带全参数的 new 和 setup 可以先用 Git 和 Python 标准库启动。FLY_PYTHON 指定启动脚本使用的初始解释器。首次配置、构建或打开菜单时，FLY 会在所选 SDK 的 .venv 准备 kconfiglib 和 requests，并在首次构建时把芯片和组件依赖缓存到 SDK 的 dl/。选用同一 SDK 的应用可以复用缓存。设置 FLY_AUTO_SETUP_PY=0 会关闭自动安装，需要已有可用 SDK 环境或装齐依赖的启动解释器。
+带齐参数创建普通应用和运行 `setup` 时，先准备 Git 和 Python 标准库即可。首次配置、构建或打开菜单会在 SDK 的 `.venv` 准备 Python 依赖，首次构建还会把芯片和组件源码缓存到 SDK 的 `dl/`。使用同一 SDK 的应用共用这些目录。[选择 Python 或关闭自动安装](application-workflow.md#准备环境) · [MCUboot 签名工具](mcuboot-workflow.md#创建工程并准备开发密钥)
 
 在 SDK 目录运行 `./fly.sh new`（Windows 用 `fly.bat new`）或在应用运行 `./build.sh menuconfig`（Windows 用 `build.bat menuconfig`）可打开菜单。Windows 须在实际使用的 Python 环境装 windows-curses，例如已有 SDK 环境时在 SDK 根目录执行 `.venv\Scripts\python.exe -m pip install windows-curses`。菜单出现后可退出。全参数创建无需 curses。
 
