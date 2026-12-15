@@ -21,7 +21,7 @@ def check_package(project, build):
         manifest_path, chip="ch582", target="ch582", build_type="Release",
     )
     app, = manifest["partitions"]
-    if (manifest["schema_version"] != 2 or manifest["firmware_name"] != "ch582-smoke" or app["name"] != "APP"
+    if (manifest["schema_version"] != 3 or manifest["firmware_name"] != "ch582-smoke" or app["name"] != "APP"
             or app["version"] != "v1.0.0" or int(app["address"], 16) != 0
             or app["capacity"] != 448 * 1024 or app["origin"] != "built"):
         raise RuntimeError("CH582 package has incorrect firmware identity or flash layout")
@@ -36,7 +36,7 @@ def check_package(project, build):
     listing = (build / "ch582-smoke.list").read_bytes()
     if elf[24:28] != bytes(4) or b"<FLASH_EEPROM_CMD>:" not in listing:
         raise RuntimeError("CH582 executable is missing the vendor startup or ISP routine")
-    if (app["raw"]["size"] != len(raw) or binary[:len(raw)] != raw
+    if (app["bin"]["size"] != len(raw) or binary != raw
             or (package / app["symbols"]["elf"]["path"]).read_bytes() != elf):
         raise RuntimeError("CH582 package differs from the built BIN or ELF")
 
@@ -53,7 +53,7 @@ def check_package(project, build):
         for filename in filenames:
             if archive.read(filename) != (package / filename).read_bytes():
                 raise RuntimeError(f"CH582 ZIP differs from the published {filename}")
-    print(f"CH582 firmware package and CRC {app['trailer']['crc32']}: PASS", flush=True)
+    print(f"CH582 firmware package and SHA-256 {app['bin']['sha256']}: PASS", flush=True)
 
 
 def main():

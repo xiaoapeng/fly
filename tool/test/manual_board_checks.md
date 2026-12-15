@@ -25,7 +25,7 @@ manifest='/实际工件目录/manifest.json'
 ./build.sh log --via jlink --build-type Debug
 ```
 
-烧录成功后再开启 RTT。若未抓到启动输出，保持日志读取并按测试板的目标复位键。**通过条件**　烧录退出码为 `0`，输出的工件 ID、`APP` 地址及 SHA-256 与清单一致。RTT 通道 0 输出 `Firmware board-smoke v0.1.0`、`Partition APP at 0x00000000`、`CRC32 0x… (OK)` 和 `boot ok`。CRC 数值与清单 `partitions[0].trailer.crc32` 一致。保存烧录输出和 RTT 启动截图，然后结束日志读取。 [启动信号](../../docs/guides/application-workflow.md#检查启动日志)
+烧录成功后再开启 RTT。若未抓到启动输出，保持日志读取并按测试板的目标复位键。**通过条件**　烧录退出码为 `0`，输出的工件 ID、`APP` 地址及 SHA-256 与清单一致。归档中的 APP.bin 与构建生成的 fly_app.bin 逐字节一致，RTT 通道 0 输出 `boot ok`。保存烧录输出和 RTT 启动截图，然后结束日志读取。 [启动信号](../../docs/guides/application-workflow.md#检查启动日志)
 
 ## 3. 损坏的固件在烧录前被拒绝
 

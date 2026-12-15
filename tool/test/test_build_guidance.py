@@ -182,8 +182,8 @@ class GuidanceTests(unittest.TestCase):
 
         def partition(name, address, symbols):
             return {'name': name, 'version': 'v1.2.3', 'address': address,
-                    'bin': {'size': 16, 'path': f'{name}.bin'}, 'capacity': 32,
-                    'trailer': {'crc32': '0x01234567'}, 'symbols': symbols}
+                    'bin': {'size': 16, 'path': f'{name}.bin', 'sha256': 'b' * 64}, 'capacity': 32,
+                    'symbols': symbols}
 
         separate_debug = {'elf': {'path': 'symbols/APP/APP.elf'},
                           'debug_file': {'path': 'symbols/APP/fly_app.debug'}}
@@ -203,6 +203,7 @@ class GuidanceTests(unittest.TestCase):
                 summary = stderr.getvalue().splitlines()
                 self.assertIn(f'{disposition} · Example · release / Release', summary[1])
                 self.assertIn('APP v1.2.3 at 0x0', summary[2])
+                self.assertIn('SHA-256 ' + 'b' * 64, summary[2])
                 self.assertEqual(summary[3:6], [
                     f'    BIN · {root / "APP.bin"}',
                     f'    ELF · {root / "symbols/APP/APP.elf"}',

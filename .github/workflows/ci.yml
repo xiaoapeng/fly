@@ -242,7 +242,7 @@ jobs:
               print(f"\nCommit requested: `{result['expected_sha']}`", file=summary)
               print(f"\nCommit tested: `{result.get('tested_sha', 'unverified')}`", file=summary)
               for index, run in enumerate(result["runs"], 1):
-                  print(f"\n- Round {index} · CRC `{run['crc32']}` verified · {run['virtual_ms']} ms virtual · "
+                  print(f"\n- Round {index} · BIN SHA-256 `{run['sha256']}` verified · {run['virtual_ms']} ms virtual · "
                         f"{run['simulator_wall_seconds']:.2f} s wall · heartbeats {run['heartbeat_ms']} ms",
                         file=summary)
               print("\nSee the **quick-start-evidence** artifact for versions, raw command output, package "

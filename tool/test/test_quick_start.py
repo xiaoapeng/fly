@@ -20,7 +20,6 @@ from check_quick_start import (
 
 
 README = Path(__file__).resolve().parents[2] / "README.md"
-CRC = "CRC32 0x0123ABCD (OK)\n"
 
 
 def heartbeat(*timestamps):
@@ -78,32 +77,32 @@ class QuickStartTest(unittest.TestCase):
 
     def test_accepts_complete_heartbeat_sequences(self):
         for period, times in [(1000, range(1000, 6000, 1000)), (500, range(500, 6000, 500))]:
-            boot = CRC + heartbeat(*(stamp / 1000 for stamp in times))
-            self.assertEqual(heartbeat_times(boot, boot, period, "0x0123abcd"), list(times))
+            boot = heartbeat(*(stamp / 1000 for stamp in times))
+            self.assertEqual(heartbeat_times(boot, boot, period), list(times))
 
     def test_rejects_partial_or_inconsistent_boot(self):
-        valid = CRC + heartbeat(.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5)
+        valid = heartbeat(.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5)
         examples = {
-            "missing CRC": (valid.replace(CRC, ""), valid),
-            "stops after three heartbeats": (CRC + heartbeat(.5, 1, 1.5),) * 2,
-            "starts late": (CRC + heartbeat(1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5),) * 2,
+            "stale trailer warning": ("Firmware info unavailable\n" + valid, valid),
+            "stops after three heartbeats": (heartbeat(.5, 1, 1.5),) * 2,
+            "starts late": (heartbeat(1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5),) * 2,
             "gap before the end": (valid.replace(heartbeat(3), ""),) * 2,
             "first heartbeat slightly early": (valid.replace(heartbeat(.5), heartbeat(.479600)),) * 2,
             "fractionally excessive interval": (valid.replace(heartbeat(1), heartbeat(1.020400)),) * 2,
             "sequence differs below rounding precision": (valid, valid.replace(heartbeat(1), heartbeat(1.000001))),
             "terminal and RTT differ": (valid + heartbeat(6), valid),
-            "old heartbeat interval": (CRC + heartbeat(1, 2, 3, 4, 5),) * 2,
+            "old heartbeat interval": (heartbeat(1, 2, 3, 4, 5),) * 2,
         }
         for scenario, (terminal, rtt) in examples.items():
             with self.subTest(scenario=scenario), self.assertRaises(SmokeFailure):
-                heartbeat_times(terminal, rtt, 500, "0x0123abcd")
+                heartbeat_times(terminal, rtt, 500)
 
     def test_accepts_exact_heartbeat_boundaries(self):
         for start in (.480, .520):
             with self.subTest(start=start):
                 timestamps = [start + n * .5 for n in range(11)]
-                log = CRC + heartbeat(*timestamps)
-                self.assertEqual(heartbeat_times(log, log, 500, "0x0123abcd")[-1], round(timestamps[-1] * 1000))
+                log = heartbeat(*timestamps)
+                self.assertEqual(heartbeat_times(log, log, 500)[-1], round(timestamps[-1] * 1000))
 
     def test_wall_time_comes_from_the_renode_process_and_enforces_48_seconds(self):
         with TemporaryDirectory() as temporary:
@@ -113,9 +112,9 @@ class QuickStartTest(unittest.TestCase):
             sha = "a" * 64
             partition = {"name": "APP", "address": "0x0", "sha256": sha}
             manifest = {"artifact_id": "current-id", "partitions": [
-                {"name": "APP", "address": "0x0", "bin": {"sha256": sha}, "trailer": {"crc32": "0x0123abcd"}}]}
+                {"name": "APP", "address": "0x0", "bin": {"sha256": sha}}]}
             observed = {"address": "0x0", "final": {"size": 16, "sha256": sha}}
-            boot = CRC + heartbeat(*(stamp / 1000 for stamp in range(500, 6000, 500)))
+            boot = heartbeat(*(stamp / 1000 for stamp in range(500, 6000, 500)))
             result = {"record_path": str(record_path), "artifact_id": "current-id", "virtual_ms": 6000,
                       "partitions": [partition]}
             record = {"manifest_path": str(manifest_path), "artifact_id": "current-id", "status": "ok",

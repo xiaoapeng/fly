@@ -4,6 +4,7 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stderr
+from hashlib import sha256
 from io import StringIO
 import json
 import os
@@ -11,14 +12,12 @@ from pathlib import Path
 import platform
 import re
 import shutil
-import struct
 import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
 from unittest.mock import patch
 from zipfile import ZipFile
-from zlib import crc32
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 
@@ -35,8 +34,6 @@ FRDM_SMOKES = ("baremetal", *FRDM_NANOSIG_SMOKES)
 NANOSIG = "CONFIG_PACKAGE_NANOSIG"
 BAREMETAL = "CONFIG_PACKAGE_SCHEDULER_NONE"
 FREERTOS = "CONFIG_PACKAGE_SCHEDULER_FREERTOS"
-FACTORY_DATA_ENABLED = "CONFIG_FACTORY_DATA_SUPPORTED=y"
-FACTORY_DATA_DISABLED = "# CONFIG_FACTORY_DATA_SUPPORTED is not set"
 
 
 def entrypoint(directory, name, *args):
@@ -221,10 +218,8 @@ def generate(sdk, project, name, board, template, *pack_options):
 def check_frdm_layout(project, template):
     app = project / "app"
     include = app / "include"
-    for relative_path in ("mid/firmware_info.c", "include/mid/firmware_info.h"):
-        if not (app / relative_path).is_file():
-            raise RuntimeError(f"{project.name} is missing app/{relative_path}")
     for relative_path in (
+        "mid/firmware_info.c", "include/mid/firmware_info.h",
         "app.c", "app_runtime.c", "app_demo.c", "firmware_info.c", "runtime.c",
         "include/app.h", "include/app_runtime.h", "include/app_demo.h", "include/firmware_info.h",
         "include/runtime.h", "include/biz/heartbeat.h",
@@ -478,16 +473,9 @@ def check_partition(package, archive, part, raw):
     binary = (package / part["bin"]["path"]).read_bytes()
     if not binary or archive.read(part["bin"]["path"]) != binary:
         raise RuntimeError(f"The archive does not contain the published {part['name']} bytes")
-    trailer = part["trailer"]
-    header = struct.Struct("<IIIIII12s32s64s")
-    offset = trailer["offset"]
-    checksum_end = offset + trailer["size"]
-    crc_offset = offset + 16
-    checksum_input = binary[:crc_offset] + b"\xff" * 4 + binary[crc_offset + 4:checksum_end]
-    stored_crc = header.unpack_from(binary, offset)[4]
-    if (binary[:len(raw)] != raw or stored_crc != int(trailer["crc32"], 16)
-            or crc32(checksum_input) != stored_crc or len(binary) > part["capacity"]):
-        raise RuntimeError(f"{part['name']} no longer matches the raw output, CRC, or capacity")
+    if (binary != raw or len(binary) > part["capacity"] or part["bin"]["size"] != len(binary)
+            or part["bin"]["sha256"] != sha256(binary).hexdigest()):
+        raise RuntimeError(f"{part['name']} no longer matches the build output, digest, or capacity")
 
 
 def published_zip(package, manifest):
@@ -516,7 +504,7 @@ def check_image(project, name, version, revision, build_type):
 
 
 def check_bundle_image(project, build_type):
-    boot = b"BOOT image built by CMake"
+    boot = bytes(range(176))
     (project / "boot fixture.bin").write_bytes(boot)
     cmake = project / "CMakeLists.txt"
     cmake.write_text(cmake.read_text(encoding="utf-8") + '''
@@ -626,12 +614,11 @@ def check_build_outputs(sdk, project, *, host=False, target="fly_app"):
     return cache
 
 
-def check_firmware_info_messages(project, *, enabled):
+def check_no_firmware_trailer(project):
     binary = (project / "build/cmake/fly_app.bin").read_bytes()
-    for marker in (b"CRC32 0x", b"Firmware info unavailable"):
-        if (marker in binary) != enabled:
-            expectation = "include" if enabled else "omit"
-            raise RuntimeError(f"{project.name} must {expectation} the firmware log message {marker!r}")
+    config = (project / "build/config/.config").read_text(encoding="utf-8")
+    if "CONFIG_FACTORY_DATA_SUPPORTED" in config or b"Firmware info unavailable" in binary or b"CRC32 0x" in binary:
+        raise RuntimeError(f"{project.name} still includes private trailer support")
 
 
 def check_frdm_project(sdk, workspace, template, build_type):
@@ -711,7 +698,7 @@ def check_frdm_project(sdk, workspace, template, build_type):
     check_build_outputs(sdk, project)
     if template == "baremetal-nanosig":
         check_native_config_rejection(project, build_type)
-    check_firmware_info_messages(project, enabled=True)
+    check_no_firmware_trailer(project)
     for expected_log in template_manifest(sdk, template)["app"]["expected_log"]:
         binary = (project / "build/cmake/fly_app.bin").read_bytes()
         message = expected_log.encode("utf-8")
@@ -736,13 +723,6 @@ def check_frdm_project(sdk, workspace, template, build_type):
         run(make_img, project)
         check_image(project, name, "0.2.7", revision, build_type)
 
-        config = (project / "build/config/.config").read_text(encoding="utf-8")
-        opt_out = project / "build/no-factory-data.config"
-        opt_out.write_text(config.replace(FACTORY_DATA_ENABLED, FACTORY_DATA_DISABLED), encoding="utf-8")
-        run(entrypoint(project, "build", "loadconfig", str(opt_out)), project)
-        run(entrypoint(project, "build", "build", build_type, "-j", "2"), project)
-        check_firmware_info_messages(project, enabled=False)
-        print("baremetal: factory-data opt-out PASS", flush=True)
         check_bundle_image(project, build_type)
         check_image_after_distclean(project, build_type)
     print(f"{template}: build and common firmware package PASS", flush=True)
@@ -751,8 +731,7 @@ def check_frdm_project(sdk, workspace, template, build_type):
 def check_generated_config(sdk, workspace, board, template):
     name = f"{board['id']}-{template}"
     project = workspace / name
-    firmware = board["target_kind"] == "mcu"
-    generate(sdk, project, project_name_from_path(project, firmware=firmware), board["id"], template)
+    generate(sdk, project, project_name_from_path(project), board["id"], template)
     selected = json.loads((project / "fly.project.json").read_text(encoding="utf-8"))
     if selected["packs"] != [f"board/{board['id']}", f"app/{template}"]:
         raise RuntimeError(f"{name} got tool packs without selecting them")
@@ -1135,8 +1114,7 @@ target_sources("${FLY_PACK_TARGET}" PRIVATE
 def check_board_build(sdk, workspace, board, template, build_type, *, startup_only_licensed=False):
     name = f"{board['id']}-{template}"
     project = workspace / name
-    firmware = board["target_kind"] == "mcu"
-    generate(sdk, project, project_name_from_path(project, firmware=firmware), board["id"], template)
+    generate(sdk, project, project_name_from_path(project), board["id"], template)
     host = board["target_kind"] == "host"
     if host:
         for directory, launcher in ((sdk, "fly"), (project, "build")):
@@ -1199,9 +1177,8 @@ def check_nanosig_rollback(sdk, project, build_type, options, original_artifact_
 
 
 def check_renode_project(sdk, workspace, board, template, build_type, renode, *, startup_only_licensed=False):
-    # Exercise the factory trailer's entire 32-byte name field on one boot case.
-    name = (f"{board}-name-boundary" if board == FRDM_BOARD and template == "baremetal"
-            else project_name_from_path(Path(board), firmware=True))
+    name = (f"{board}-extended-name-boundary" if board == FRDM_BOARD and template == "baremetal"
+            else project_name_from_path(Path(board)))
     project = workspace / f"{board}-{template}"
     generate(sdk, project, name, board, template, "--pack", "tool/renode")
     if startup_only_licensed:
@@ -1224,11 +1201,9 @@ def check_renode_project(sdk, workspace, board, template, build_type, renode, *,
     record = json.loads(record_path.read_text(encoding="utf-8"))
     rtt = record_path.with_name(record["rtt_log"]).read_text(encoding="utf-8")
     expected_app = {"name": app["name"], "address": app["address"], "sha256": app["bin"]["sha256"]}
-    boot_markers = [f"Firmware {name} v0.1.0", f"CRC32 0x{int(app['trailer']['crc32'], 16):08X} (OK)",
-                    *expected_log]
     if (record["status"] != "ok" or record["virtual_ms"] != duration
             or record["partitions"] != [expected_app]
-            or not all(marker in rtt and marker in output for marker in boot_markers)):
+            or not all(marker in rtt and marker in output for marker in expected_log)):
         raise RuntimeError(f"{project.name} did not report a verified boot in Renode:\n{output}")
     if needs_heartbeat:
         times = [float(timestamp) for timestamp in
@@ -1236,7 +1211,7 @@ def check_renode_project(sdk, workspace, board, template, build_type, renode, *,
         if not 3 <= len(times) <= 4 or any(abs(next_time - time - 1.0) > 0.02
                                           for time, next_time in zip(times, times[1:])):
             raise RuntimeError(f"{project.name} did not emit consecutive one-second heartbeats in {duration} ms:\n{rtt}")
-    print(f"{project.name}: Renode boot and {boot_markers[1]} PASS", flush=True)
+    print(f"{project.name}: Renode boot and {app['bin']['sha256']} PASS", flush=True)
     if board == FRDM_BOARD and template in FRDM_NANOSIG_SMOKES:
         check_nanosig_rollback(sdk, project, build_type, options, manifest["artifact_id"])
 

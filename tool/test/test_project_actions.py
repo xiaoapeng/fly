@@ -79,32 +79,42 @@ class ActionContracts(unittest.TestCase):
         })
 
     def test_archive_consumers_only_match_the_receiving_chip(self):
-        legacy = self.root / 'legacy'
-        with ZipFile(Path(__file__).with_name('fixtures') / 'firmware-schema-v1.zip') as archive:
-            archive.extractall(legacy)
         raw = self.root / 'raw.bin'
         raw.write_bytes(b'FIRMWARE')
         current = create_payload(self.root, target='default', build_type='Release', chip='fixture',
                                  firmware_name='current', firmware_parts=[f'APP:1.0.0:0x90000000:160:{raw}'])
-        memories = self.dispatch.composition.board.data['board']['memories']
-        for path in (legacy / 'manifest.json', Path(current['manifest_path'])):
-            with self.subTest(path=path):
-                original = read_json(path)
-                self.assertEqual(self.dispatch.artifact(path), original)
-                source = dict(self.input, manifest_path=str(path), artifact_id=original['artifact_id'])
+        path = Path(current['manifest_path'])
+        original = read_json(path)
+        self.assertEqual(self.dispatch.artifact(path), original)
+        source = dict(self.input, manifest_path=str(path), artifact_id=original['artifact_id'])
+        request = self.dispatch.request(self.flash_run, 'execute', input_data=source)
+        self.assertEqual(validate_artifact(request), (path, original))
+        bind_artifact(self.root, self.dispatch.sdk, path)
+        self.assertEqual(read_json(self.root / '.vscode/fly-artifact.json'), {
+            'manifest_path': str(path), 'artifact_id': original['artifact_id'],
+        })
+        with patch.dict(self.dispatch.board, chip='different-chip'):
+            with self.assertRaisesRegex(ActionError, 'Artifact chip'):
+                self.dispatch.artifact(path)
+        different = dict(request, board=dict(request['board'], chip='different-chip'))
+        with self.assertRaisesRegex(ArtifactError, 'Artifact chip'):
+            validate_artifact(different)
+        self.assertEqual(read_json(path), original)
+
+    def test_old_archives_cannot_be_run_or_bound_to_debugger(self):
+        for version in (1, 2):
+            with self.subTest(version=version):
+                folder = self.root / f'v{version}'
+                with ZipFile(Path(__file__).with_name('fixtures') / f'firmware-schema-v{version}.zip') as archive:
+                    archive.extractall(folder)
+                path = folder / 'manifest.json'
+                source = dict(self.input, manifest_path=str(path), artifact_id=read_json(path)['artifact_id'])
                 request = self.dispatch.request(self.flash_run, 'execute', input_data=source)
-                self.assertEqual(validate_artifact(request, memories=memories), (path, original))
-                bind_artifact(self.root, self.dispatch.sdk, path)
-                self.assertEqual(read_json(self.root / '.vscode/fly-artifact.json'), {
-                    'manifest_path': str(path), 'artifact_id': original['artifact_id'],
-                })
-                with patch.dict(self.dispatch.board, chip='different-chip'):
-                    with self.assertRaisesRegex(ActionError, 'Artifact chip'):
-                        self.dispatch.artifact(path)
-                different = dict(request, board=dict(request['board'], chip='different-chip'))
-                with self.assertRaisesRegex(ArtifactError, 'Artifact chip'):
-                    validate_artifact(different, memories=memories)
-                self.assertEqual(read_json(path), original)
+                with self.assertRaisesRegex(ArtifactError, '(?i)rebuild'):
+                    validate_artifact(request)
+                with self.assertRaisesRegex(ActionError, '(?i)rebuild'):
+                    bind_artifact(self.root, self.dispatch.sdk, path)
+                self.assertFalse((self.root / '.vscode/fly-artifact.json').exists())
 
     def test_tool_check_distinguishes_owned_and_external_without_build(self):
         debug = self.dispatch.select('debug', 'dummy')
