@@ -53,7 +53,7 @@ fail() {
 # Check a private copy before inserting a per-run receipt after the final Go.
 base=${TMPDIR:-/tmp}
 work=$(mktemp -d "${base%/}/fly-jlink.XXXXXXXX") || fail 'Check writable temporary storage.'
-trap 'rm -f "$work/source" "$work/download.jlink" "$work/completed.log" "$work/check.jlink" "$work/mailbox" "$work/primary" "$work/secondary" "$work/boot"; rmdir "$work"' EXIT
+trap 'rm -f "$work/source" "$work/download.jlink" "$work/completed.log" "$work/check.jlink" "$work/preflight.log" "$work/mailbox" "$work/primary" "$work/secondary" "$work/boot"; rmdir "$work"' EXIT
 trap 'printf "J-Link programming interrupted. Check the target before retrying.\n" >&2; exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
@@ -89,15 +89,21 @@ check_mcuboot() {
         printf 'qc\n'
     } > "$work/check.jlink" || fail 'Cannot prepare MCUboot preflight.'
     "$commander" -ExitOnError 1 -NoGui 1 -AutoConnect 1 -Device "$device" -If "$interface" \
-        -Speed "$speed" -JTAGConf "$scan_chain" -CommandFile "$work/check.jlink" ||
-        fail 'Could not check MCUboot state.'
+        -Speed "$speed" -JTAGConf "$scan_chain" -CommandFile "$work/check.jlink" > "$work/preflight.log"
+    code=$?
+    cat "$work/preflight.log"
+    [ "$code" = 0 ] || fail 'Could not check MCUboot state.'
+    serial=$(awk '/^S\/N:[[:space:]]*[1-9][0-9]*[[:space:]]*$/ { print $2 }' "$work/preflight.log")
+    case "$serial" in ''|*[!0-9]*) fail 'Cannot identify one J-Link probe. No firmware programmed.' ;; esac
     mailbox=$(read_hex mailbox 36) && primary=$(read_hex primary 48) && secondary=$(read_hex secondary 16) ||
         fail 'Could not read MCUboot state. No firmware programmed.'
     busy='MCUboot update active or state unknown. Check mcuboot.py status, confirm the trial or reset to revert.'
     [ "$secondary" = ffffffffffffffffffffffffffffffff ] || fail "$busy"
     running=no
     case "$mailbox" in
-        464c5931*00000000) running=yes ;;
+        464c5931*00000000)
+            [ "$(printf '%s' "$mailbox" | cut -c9-16)" = "$(printf '%s' "$mailbox" | cut -c17-24)" ] || fail "$busy"
+            running=yes ;;
         464c5931*) fail "$busy" ;;
     esac
     if ! printf '%s\n' "$primary" | grep -Eq '^f{96}$'; then
@@ -116,17 +122,18 @@ first=1
 if [ "$(sed -n '1p' "$work/source")" = qc ]; then
     guard=$(sed -n '2s|^// MCUboot ||p' "$work/source")
     check_mcuboot "${guard%% *}" "${guard#* }"
+    set -- -SelectEmuBySN "$serial"
     first=3
 fi
 script="$work/download.jlink"
 receipt="$work/completed.log"
 {
-    sed -n "${first},\$ { \$!p; }" "$work/source"  && printf 'Log "%s"\nqc\n' "$receipt"
+    sed -n "${first},\$ { \$!p; }" "$work/source" && printf 'Log "%s"\nqc\n' "$receipt"
 } > "$script" || fail 'Cannot prepare commands. Check temporary storage.'
 
 printf 'Programming %s using %s at %s kHz.\n' "$device" "$interface" "$speed"
 "$commander" -ExitOnError 1 -NoGui 1 -AutoConnect 1 -Device "$device" -If "$interface" \
-    -Speed "$speed" -JTAGConf "$scan_chain" -CommandFile "$script"
+    -Speed "$speed" -JTAGConf "$scan_chain" "$@" -CommandFile "$script"
 status=$?
 if [ "$status" -eq 0 ] && { [ ! -f "$receipt" ] || [ ! -s "$receipt" ]; }; then
     fail 'Programming and verification not confirmed. Check for interruption, probe connection, target power and writable temporary storage before retrying.'

@@ -71,6 +71,7 @@ int main(int argc, char **argv)
         fclose(log);
     } else {
         puts("Commander fixture output");
+        puts("S/N: 1234");
         const char *mode = getenv("FLY_TEST_STOP");
         FILE *script = fopen(argv[argc - 1], "r");
         if (!script) return 93;
@@ -91,6 +92,7 @@ int main(int argc, char **argv)
                     memset(data, 0, sizeof data);
                     memcpy(data, "FLY1", 4);
                     if (mode && !strcmp(mode, "trial")) data[32] = 4;
+                    if (mode && !strcmp(mode, "busy")) data[4] = 1;
                 }
                 if (addr == 0x131ff0 && mode && !strcmp(mode, "pending")) data[0] = 0x10;
                 if (addr == 0x3ffd0 && mode && !strcmp(mode, "swap")) data[32] = 0x10;
@@ -203,13 +205,14 @@ class OfflineWindowsLauncherTests(unittest.TestCase):
         commands = "qc\n// MCUboot 0 -\nr\nh\nloadfile \"APP.signed.bin\" 0x10000\nr\ng\nqc\n"
         (self.root / "download.jlink").write_bytes(commands.encode("ascii"))
         (self.root / "jlink-settings.tsv").write_bytes(provider._settings_table(settings, commands).encode("ascii"))
-        for mode in ("trial", "pending", "swap", "ok"):
+        for mode in ("trial", "pending", "swap", "busy", "ok"):
             with self.subTest(mode=mode):
                 result = self.invoke("burn", "--nowait", stop=mode)
                 self.assertIn("SaveBin", result.stdout)
                 if mode == "ok":
                     self.assertEqual(result.returncode, 0, (result.stderr, result.stdout))
                     self.assertIn('J-Link>loadfile', result.stdout)
+                    self.assertEqual(self.arguments()[:2], ["-SelectEmuBySN", "1234"])
                 else:
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn("MCUboot update active", result.stderr)

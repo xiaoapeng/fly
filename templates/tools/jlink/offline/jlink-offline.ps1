@@ -44,14 +44,20 @@ function Confirm-McxState([int]$Size, $Expected) {
     }
     $reads += 'qc'
     [IO.File]::WriteAllLines($scriptPath, $reads, [Text.UTF8Encoding]::new($false))
-    & $commander @nativeArgs
+    $report = @(& $commander @nativeArgs)
+    $report | ForEach-Object { [Console]::WriteLine($_) }
     if ($LASTEXITCODE -ne 0) { throw 'Could not check MCUboot state.' }
+    $serials = @(foreach ($line in $report) {
+        if ($line -match '^S/N:\s*([1-9][0-9]*)\s*$') { $Matches[1] }
+    })
+    if ($serials.Count -ne 1) { throw 'Cannot identify one J-Link probe. No firmware programmed.' }
     $mailbox = Read-McxState mailbox 36
     $primary = Read-McxState primary 48
     $secondary = Read-McxState secondary 16
     $running = $mailbox.StartsWith('464C5931')
     $confirmed = $running -and $primary -match '^01.{30}01.{30}10002de15d29410b8d77679c110f1f8a$'
-    if ($secondary -ne ('F' * 32) -or ($running -and -not $mailbox.EndsWith('00000000')) -or
+    if ($secondary -ne ('F' * 32) -or ($running -and
+        (-not $mailbox.EndsWith('00000000') -or $mailbox.Substring(8, 8) -ne $mailbox.Substring(16, 8))) -or
         ($primary -ne ('F' * 96) -and -not $confirmed)) {
         throw 'MCUboot update active or state unknown. Check mcuboot.py status, confirm the trial or reset to revert.'
     }
@@ -62,6 +68,7 @@ function Confirm-McxState([int]$Size, $Expected) {
             throw 'APP-only requires a running confirmed APP and matching BOOT. Use the full package first.'
         }
     }
+    return $serials[0]
 }
 
 function Get-RttAddress($Partition, $Scan) {
@@ -187,7 +194,8 @@ try {
             $stage = 'checking MCUboot update state'
             if ($commands -notmatch '^qc\n// MCUboot ([0-9]+) (-|[0-9a-f]{64})\n') { throw 'Invalid MCUboot guard.' }
             $commands = $commands.Substring($Matches[0].Length)
-            Confirm-McxState $Matches[1] $Matches[2]
+            $serial = Confirm-McxState $Matches[1] $Matches[2]
+            $nativeArgs = @('-SelectEmuBySN', $serial) + $nativeArgs
         }
         [IO.File]::WriteAllText($scriptPath, $commands, [Text.UTF8Encoding]::new($false))
         $stage = 'programming and verifying firmware'
