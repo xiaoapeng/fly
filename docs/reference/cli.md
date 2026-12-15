@@ -9,6 +9,7 @@
 | `doctor` | 离线检查 SDK 的本地构建前置条件。交叉工具链、Renode 和 J-Link 单独报告。 |
 | `new` | 在终端打开生成菜单，选择新工程路径、板卡、APP 模板和工具包。 |
 | `new <name> --board BOARD --template TEMPLATE` | 用指定组合生成独立应用，默认写入 SDK 同级的 `fly-project/<name>/`。可用 `--output PATH` 指定目标目录。 |
+| `keygen --output <新目录>` | 使用官方 imgtool 2.5.0 创建一对 MCUboot ECDSA-P256 开发密钥。不会替换任何已有路径。 |
 | `packs [--board BOARD] [--template TEMPLATE]` | 列出包、能力、依赖和工具动作。传入板卡或模板可筛选兼容组合。 |
 
 命令行生成时，使用可重复的 `--pack ID` 加入工具包，或用 `--no-tools` 明确只选板卡和 APP。用 `--default ACTION=PROVIDER` 为动作选择默认提供者，每个动作可设置一次。
@@ -20,6 +21,12 @@
 ./fly.sh new sensor-lab --board frdm-mcxn947-core0 --template baremetal-nanosig \
   --pack tool/jlink --pack tool/renode --default log=renode
 ```
+
+### 生成 MCUboot 密钥
+
+在 SDK 目录运行 `./fly.sh keygen --output "$HOME/fly-dev-keys"`，Windows 命令提示符运行 `fly.bat keygen --output "%USERPROFILE%\fly-dev-keys"`。父目录须已存在，目标目录须在 SDK、FLY 应用和 Git 工作树之外。若 imgtool 2.5.0 未在 PATH 中，用 `FLY_MCUBOOT_IMGTOOL` 指定其路径。
+
+**请立即离线备份未加密的 `private.pem`，不要提交或分享。** 设置 `FLY_MCUBOOT_SIGNING_KEY` 后才会使用对应私钥。将可分享的 `public.pem` 交给 BOOT 的 `--public-key`。已有密钥请沿用原文件。生成新密钥无法恢复旧设备的信任。[安装和使用步骤](../../package/mcuboot/README.md#准备开发密钥)
 
 ## 应用命令
 

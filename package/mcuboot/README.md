@@ -6,21 +6,59 @@
 
 ## 准备开发密钥
 
-可在独立的 Python 环境中安装 [MCUboot 官方 imgtool](https://docs.mcuboot.com/imgtool.html)。以下 macOS 和 Linux 命令会生成一次性开发密钥，保存在工程目录之外。后续构建沿用同一份密钥。生产环境请单独配置发布密钥并让 Bootloader 信任对应公钥。
+已有受信任的密钥对时，沿用原密钥即可。找不到私钥时先从受控备份恢复。**新密钥无法恢复原有设备的信任。** 只有在建立新的签名关系时才运行 `keygen`。以下示例供开发使用，发布密钥请按团队的密钥管理流程保管。
+
+### 安装工具
+
+若 [MCUboot 官方 imgtool](https://docs.mcuboot.com/imgtool.html) 2.5.0 已在 PATH 中，可跳过这一步。也可以单独安装并指定可执行文件。以下命令在 FLY SDK 根目录执行。
+
+macOS 和 Linux 使用以下命令。
 
 ```sh
-dev=$(mktemp -d)
-python3 -m venv "$dev/tools"
-"$dev/tools/bin/python" -m pip install imgtool==2.5.0
-export FLY_MCUBOOT_IMGTOOL="$dev/tools/bin/imgtool"
-export FLY_MCUBOOT_SIGNING_KEY="$dev/dev.pem"
-"$FLY_MCUBOOT_IMGTOOL" keygen -t ecdsa-p256 -k "$FLY_MCUBOOT_SIGNING_KEY"
-"$FLY_MCUBOOT_IMGTOOL" getpub -e pem -k "$FLY_MCUBOOT_SIGNING_KEY" -o "$dev/public.pem"
+python3 -m venv "$HOME/fly-imgtool"
+"$HOME/fly-imgtool/bin/python" -m pip install imgtool==2.5.0
+export FLY_MCUBOOT_IMGTOOL="$HOME/fly-imgtool/bin/imgtool"
 ```
 
-要在 Renode 中验证签名和启动日志，请保留当前终端的环境变量，继续阅读 [MCXN947 Core 0 只读启动示例](renode_mcxn947/README.md)。该示例用刚才导出的 `$dev/public.pem` 构建 BOOT，并将 BOOT 和 APP 的符号一起归档。
+Windows 命令提示符使用以下命令。
 
-Windows 使用同名环境变量，将工具路径指向虚拟环境的 `Scripts\imgtool.exe`。若 `imgtool` 已在 PATH 中，可省略 `FLY_MCUBOOT_IMGTOOL`。构建时仅接受绝对路径指向的非加密 ECDSA P-256 PEM 私钥。不要把私钥复制到源代码、构建目录或交付包中。
+```bat
+python -m venv "%USERPROFILE%\fly-imgtool"
+"%USERPROFILE%\fly-imgtool\Scripts\python.exe" -m pip install imgtool==2.5.0
+set "FLY_MCUBOOT_IMGTOOL=%USERPROFILE%\fly-imgtool\Scripts\imgtool.exe"
+```
+
+### 首次生成密钥
+
+选一个已有的安全父目录，输出目录必须尚未创建，并位于 SDK、FLY 应用和 Git 工作树之外。macOS 和 Linux 运行以下命令。
+
+```sh
+./fly.sh keygen --output "$HOME/fly-dev-keys"
+```
+
+Windows 命令提示符运行以下命令。
+
+```bat
+fly.bat keygen --output "%USERPROFILE%\fly-dev-keys"
+```
+
+**立即将未加密的 `private.pem` 安全地离线备份，限制访问。不要将私钥提交到 Git、复制到工程、放进交付包或发给他人。** 丢失全部副本后，无法再为仅信任该密钥的设备签发新固件。泄露后他人可能冒签固件，应按设备策略更换信任密钥。`public.pem` 可以交给 BOOT 维护者，使用前请通过可信渠道确认来源。
+
+### 在当前终端选择签名密钥
+
+`keygen` 不会修改配置，`make_img` 也不会自动生成或更换密钥。按输出提示将 `FLY_MCUBOOT_SIGNING_KEY` 设为私钥的绝对路径。已有密钥请换成原文件路径。
+
+```sh
+export FLY_MCUBOOT_SIGNING_KEY="$HOME/fly-dev-keys/private.pem"
+```
+
+```bat
+set "FLY_MCUBOOT_SIGNING_KEY=%USERPROFILE%\fly-dev-keys\private.pem"
+```
+
+若使用 PowerShell，请用 `$env:FLY_MCUBOOT_SIGNING_KEY = "$HOME\fly-dev-keys\private.pem"` 选择已有私钥。首次生成时使用 `.\fly.bat keygen --output "$HOME\fly-dev-keys"`。若工具未在 PATH 中，请先设置 `$env:FLY_MCUBOOT_IMGTOOL = "$HOME\fly-imgtool\Scripts\imgtool.exe"`。
+
+要观察 Renode 启动日志，请保留当前终端，继续阅读 [MCXN947 Core 0 只读启动示例](renode_mcxn947/README.md)。该示例将 `public.pem` 传给 BOOT 构建命令的 `--public-key`，并将 BOOT 和 APP 的符号一起归档。
 
 ## 声明签名目标
 

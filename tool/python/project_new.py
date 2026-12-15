@@ -1,4 +1,4 @@
-"""Generate an independent FLY application by composing local template packs."""
+"""Create FLY applications and manage SDK tools."""
 
 from __future__ import annotations
 
@@ -501,6 +501,12 @@ def run(sdk_dir, registry, args):
 def main():
     configure_cli_output()
     sdk_dir = Path(__file__).resolve().parents[2]
+    if sys.argv[1:2] == ["keygen"]:
+        # Key generation is independent of project templates and Python setup.
+        sys.path.insert(0, str(sdk_dir / "package/mcuboot"))
+        from keygen import main as keygen_main
+
+        return keygen_main(sys.argv[2:])
     try:
         registry = discover(sdk_dir / "templates")
         if not {"board", "app"} <= {pack.kind for pack in registry.values()}:
@@ -512,7 +518,9 @@ def main():
         prog="fly", description=__doc__,
         epilog="Use the SDK launcher with doctor to check local build prerequisites offline.",
     )
-    add_parser(parser.add_subparsers(dest="command", required=True), registry)
+    commands = parser.add_subparsers(dest="command", required=True)
+    add_parser(commands, registry)
+    commands.add_parser("keygen", help="Create a new MCUboot ECDSA-P256 key pair in a new directory.")
     args = parser.parse_args()
     if args.command == "packs":
         return list_packs(registry, args, sdk_dir / "templates/scaffold")
