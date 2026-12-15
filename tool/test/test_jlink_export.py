@@ -158,8 +158,10 @@ exit 0
         return subprocess.run(["sh", extracted / "burn.sh"], cwd=self.project, env=env,
                               capture_output=True, text=True, timeout=10)
 
-    def _assert_commands(self, base):
+    def _assert_commands(self):
         lines = (self.project / "commands").read_text().splitlines()
+        base = Path(lines[-2].split('"')[1]).parent
+        self.assertFalse(base.exists())
         expected = [f'loadfile "{base / part["bin"]["path"]}" {part["address"]}'
                     for part in self.manifest["partitions"]]
         self.assertEqual(lines[:-2], ["r", "h", *expected, "r", "g"])
@@ -213,7 +215,7 @@ exit 0
                         result = provider.flash_run(*args)
                         self.assertEqual(result["artifact_id"], self.manifest["artifact_id"])
                         self.assertEqual({p["name"] for p in result["partitions"]}, {"APP", "BOOT"})
-                    self._assert_commands(self.manifest_path.parent)
+                    self._assert_commands()
 
     @unittest.skipIf(os.name == "nt", "POSIX Commander launcher")
     def test_posix_burn_from_unicode_path_preserves_commander_result(self):
@@ -227,7 +229,7 @@ exit 0
             self.assertEqual(args[1:-1], ["-ExitOnError", "1", "-NoGui", "1", "-AutoConnect", "1",
                                           "-Device", "MCXN947", "-If", "SWD", "-Speed", "4000", "-JTAGConf",
                                           "-1,-1", "-CommandFile"])
-            self._assert_commands(Path())
+            self._assert_commands()
             self.assertIn("Commander diagnostic", completed.stderr)
             self.assertIn("verification completed" if code == 0 else "failed (exit 23)",
                           completed.stdout if code == 0 else completed.stderr)
@@ -237,11 +239,11 @@ exit 0
         self.assertIn("install SEGGER J-Link Commander", missing.stderr)
 
     @unittest.skipIf(os.name == "nt", "POSIX Commander launcher")
-    def test_mcx_guard_posix_with_trailing_tmp_separator(self):
+    def test_offline_boot_check_posix_with_trailing_tmp_separator(self):
         if __package__:
-            from .test_jlink_offline_windows import FIXTURE, check_native_reflash
+            from .test_jlink_offline_windows import FIXTURE, check_offline_burn
         else:
-            from test_jlink_offline_windows import FIXTURE, check_native_reflash
+            from test_jlink_offline_windows import FIXTURE, check_offline_burn
         compiler = shutil.which("gcc")
         if not compiler:
             self.skipTest("gcc required for Commander stand-in")
@@ -249,228 +251,77 @@ exit 0
         subprocess.run([compiler, "-std=c11", "-x", "c", "-", "-o", commander],
                        input=FIXTURE, text=True, check=True)
         extracted = self._unpack()
-        binary = (extracted / "APP.signed.bin")
-        binary.write_bytes(b"test")
-        commands = ("qc\n// MCUboot 0 -\n"
-                    "// SHA256 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 APP.signed.bin\n"
-                    "r\nh\nloadfile \"APP.signed.bin\" 0x10000\nr\ng\nqc\n")
-        (extracted / "download.jlink").write_text(commands)
-        (extracted / "jlink-settings.tsv").write_text(provider._settings_table(self.settings, commands))
         env = dict(os.environ, TMPDIR=str(self.project) + "/", JLINK_EXE=str(commander))
-        missing = subprocess.run(["sh", extracted / "burn.sh"], cwd=self.project, env=env,
-                                 capture_output=True, text=True, timeout=10)
-        self.assertNotEqual(missing.returncode, 0)
-        self.assertIn("Missing target preflight", missing.stderr)
-        self.assertNotIn("J-Link>", missing.stdout)
-        scripts = provider._launchers(self.request, provider._programming_adapter("MCXN947"))
-        (extracted / "burn.sh").write_text(scripts["burn.sh"], encoding="utf-8")
-        for mode in ("trial", "pending", "swap", "busy", "race", "installing", "plain", "factory", "ok", "replace"):
-            with self.subTest(mode=mode):
-                env["FLY_TEST_STOP"] = mode
-                result = subprocess.run(["sh", extracted / "burn.sh"], cwd=self.project, env=env,
-                                        capture_output=True, text=True, timeout=10)
-                self.assertIn("SaveBin", result.stdout)
-                self.assertNotIn("//fly-jlink", result.stdout)
-                if mode == "race":
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertEqual(result.stdout.count("J-Link>VerifyBin"), 6)
-                    self.assertNotRegex(result.stdout, r"J-Link>(r\s|h\s|loadfile)")
-                elif mode in ("ok", "plain", "factory", "replace"):
-                    self.assertEqual(result.stdout.count("J-Link>VerifyBin"), 6)
-                    if mode == "replace":
-                        self.assertEqual(binary.read_bytes(), b"swap")
-                        path = result.stdout.split('J-Link>loadfile "')[1].split('"')[0]
-                        self.assertFalse(Path(path).exists(), "Private image copy should have been removed")
-                    self.assertEqual(result.returncode, 0, (result.stderr, result.stdout))
-                    self.assertIn('J-Link>loadfile', result.stdout)
-                    args = (extracted / "fixture-args.txt").read_text()
-                    self.assertIn("-SelectEmuBySN\n1234\n", args)
-                else:
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertIn("MCUboot update active", result.stderr)
-                    self.assertNotIn("J-Link>loadfile", result.stdout)
-        binary.write_bytes(b"test")
-        for state, kind, reset in (("plain", "offset-v1", True), ("small", "offset-v1", False),
-                                   ("ok", "offset-v1", False), ("stale", "-", False),
-                                   ("native-data", "native", False), ("native-data", "offset-v1", False),
-                                   ("native-trial", "native", False), ("installing", "native", False),
-                                   ("ok", "legacy", False), ("plain", "legacy", False),
-                                   ("factory", "legacy", False)):
-            with self.subTest(state=state, kind=kind):
-                package = commands.replace("MCUboot 0 -", f"MCUboot 0 {kind}")
-                (extracted / "download.jlink").write_bytes(package.encode("ascii"))
-                table = provider._settings_table(self.settings, package)
-                (extracted / "jlink-settings.tsv").write_bytes(table.encode("ascii"))
-                env["FLY_TEST_STOP"] = state
-                outcome = subprocess.run(["sh", extracted / "burn.sh"], cwd=self.project, env=env,
-                                         capture_output=True, text=True, timeout=10)
-                if kind == "legacy":
-                    self.assertNotEqual(outcome.returncode, 0)
-                    self.assertIn("Legacy signed APP", outcome.stderr)
-                    self.assertNotIn("J-Link>SaveBin", outcome.stdout)
-                    self.assertNotIn("J-Link>loadfile", outcome.stdout)
-                elif state == "native-data" and kind == "offset-v1":
-                    self.assertNotEqual(outcome.returncode, 0)
-                    self.assertIn("secondary slot has existing data", outcome.stderr)
-                    self.assertNotIn("J-Link>loadfile", outcome.stdout)
-                elif state in ("native-trial", "installing"):
-                    self.assertNotEqual(outcome.returncode, 0)
-                    self.assertIn("MCUboot update active", outcome.stderr)
-                    self.assertNotRegex(outcome.stdout, r"J-Link>(r\s|h\s|loadfile)")
-                else:
-                    self.assertEqual(outcome.returncode, 0, outcome.stderr)
-                    self.assertNotIn("j-link>erase", outcome.stdout.lower())
-                    self.assertEqual(outcome.stdout.count('exec SetDisableSkipBlankDataOnProg = 1'), int(reset))
-                    self.assertEqual(outcome.stdout.count('exec SetDisableSkipBlankDataOnProg = 0'), int(reset))
-                    self.assertEqual(outcome.stdout.count('.primary-reset.bin" 0x3e000'), int(reset))
-                    self.assertEqual(outcome.stdout.count('.primary-reset.bin", 0x3e000'), int(reset))
-        binary.write_bytes(b"changed")
-        result = subprocess.run(["sh", extracted / "burn.sh"], cwd=self.project, env=env,
-                                capture_output=True, text=True, timeout=10)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("APP.signed.bin", result.stderr)
-        self.assertNotIn("SaveBin", result.stdout)
-
-        check_native_reflash(self, extracted, lambda state: subprocess.run(
-            ["sh", extracted / "burn.sh"], cwd=self.project, env=dict(env, FLY_TEST_STOP=state),
+        check_offline_burn(self, extracted, lambda mode: subprocess.run(
+            ["sh", extracted / "burn.sh"], cwd=self.project, env=dict(env, FLY_TEST_STOP=mode),
             capture_output=True, text=True, timeout=10))
 
-    def test_mcx_project_protects_confirmation_and_boot_binding(self):
-        adapter = provider._programming_adapter("MCXN947", "board/frdm-mcxn947-core0")
+    def test_signed_package_boot_binding(self):
         digest = sha256(b"BOOT").hexdigest()
         app = dict(name="APP", address="0x10000", bin=dict(size=4000),
                    mcuboot=dict(boot_size=4, boot_sha256=digest, layout="fly:frdm-mcxn947-core0:offset-v1"))
         manifest = dict(chip="MCXN947", partitions=[app])
-        for parts, expected in (([{"name": "APP", "address": "0x0"}], "0 native"),
-                                ([{"name": "APP", "address": "0x4000"}, {"name": "BOOT", "address": "0x0"}], "0 -")):
-            self.assertEqual(provider._programming_guard(adapter, dict(chip="MCXN947", partitions=parts)), expected)
-        self.assertEqual(provider._programming_guard(adapter, manifest), f"4 {digest}")
-        with self.assertRaisesRegex(ProviderError, "No J-Link programming adapter"):
-            provider._programming_guard(None, manifest)
-        app["mcuboot"]["layout"] = "fly:another-board:offset-v1"
-        with self.assertRaisesRegex(ProviderError, "Incompatible MCXN947 MCUboot layout"):
-            provider._programming_guard(adapter, manifest)
-        app["mcuboot"]["layout"] = "fly:frdm-mcxn947-core0:offset-v1"
+        self.assertEqual(provider._boot_requirement(manifest), (0, 4, digest))
+        with self.assertRaisesRegex(ProviderError, "Incompatible MCUboot layout"):
+            provider._boot_requirement(dict(manifest, chip="other"))
         boot = dict(name="BOOT", address="0x0", bin=dict(size=4, sha256=digest))
         manifest["partitions"].append(boot)
-        self.assertEqual(provider._programming_guard(adapter, manifest), "0 offset-v1")
-        legacy = dict(chip="MCXN947", partitions=[dict(name="APP", mcuboot={"version": "v1.0.0"})])
-        self.assertEqual(provider._programming_guard(adapter, legacy), "0 legacy")
-        manifest["partitions"].append(dict(name="EXTRA", address="0x100000"))
+        self.assertIsNone(provider._boot_requirement(manifest))
+        app["mcuboot"]["layout"] = "another-board"
+        self.assertIsNone(provider._boot_requirement(manifest))
         with self.assertRaisesRegex(ProviderError, "permits only APP"):
-            provider._programming_guard(adapter, manifest)
-        manifest["partitions"].pop()
+            provider._boot_requirement(dict(manifest, partitions=[app, boot, dict(name="DATA")]))
         boot["bin"]["size"] += 1
         with self.assertRaisesRegex(ProviderError, "different BOOT"):
-            provider._programming_guard(adapter, manifest)
+            provider._boot_requirement(manifest)
 
-        def check(mode, guard):
-            def save(args, stdout):
-                stdout.write(b"S/N: 1234\n")
-                folder = Path(args[-1]).parent
-                mailbox = bytearray(36)
-                mailbox[:4] = b"FLY1"
-                mailbox[32] = 4 if mode in ("trial", "native-trial") else 0
-                mailbox[4] = 1 if mode == "busy" else 0
-                plain = mode in ("plain", "stale", "partial", "small", "native-data", "native-trial")
-                swapping = mode == "installing"
-                sp = 0x2004e000 if plain else 0x20048000 if mode == "unknown" else 0x2005ffe0
-                has_mailbox = (not plain or mode in ("stale", "native-trial")) and not swapping
-                (folder / "vectors").write_bytes(struct.pack("<II", sp, 0x47d))
-                (folder / "header").write_bytes(bytes.fromhex("3db8f396") if has_mailbox else bytes(4))
-                (folder / "phase").write_bytes(struct.pack("<I", 2 if swapping else 3))
-                (folder / "mailbox").write_bytes(mailbox if has_mailbox else bytes(36))
-                primary = bytearray(b"\xff" * 8192)
-                if mode == "plain":
-                    primary[:] = b"\xab" * 8192
-                if mode == "partial":
-                    primary[10] = 0x67  # Only the start of the status sector is dirty.
-                if mode in ("swap", "confirmed", "stale", "native-data"):
-                    primary[-16:] = bytes.fromhex("10002de15d29410b8d77679c110f1f8a")
-                    if mode not in ("swap", "native-data"):
-                        primary[-48] = primary[-32] = 1
-                (folder / "primary").write_bytes(primary)
-                (folder / "secondary").write_bytes((b"\x00" if mode in ("pending", "native-data") else b"\xff") * 16)
-                (folder / "boot").write_bytes(b"BOOT")
-                return 0
-            with patch.object(provider, "run_child", side_effect=save):
-                serial, checks = provider._programming_preflight(adapter, Path("JLinkExe"), self.settings, self.project, guard)
-                self.assertEqual(serial, "1234")
-                expected = ["0x2005fff0", "0x10000", "0x0", "0x131ff0", "0x3e000", "0x20054000"]
-                if guard.startswith("4 "):
-                    expected.insert(0, "0x0")
-                lines = checks.splitlines()
-                self.assertEqual([line.split(", ")[1] for line in lines[:len(expected)]], expected)
-                self.assertTrue(all(line.startswith("VerifyBin ") for line in lines[:len(expected)]))
-                init = lines[len(expected):]
-                if guard == "0 offset-v1" and mode in ("plain", "partial", "stale"):
-                    sector = self.project / ".primary-reset.bin"
-                    self.assertEqual(init, ["exec SetDisableSkipBlankDataOnProg = 1", "r", "h",
-                                            f'loadfile "{sector}" 0x3e000', f'VerifyBin "{sector}", 0x3e000',
-                                            "exec SetDisableSkipBlankDataOnProg = 0"])
-                    self.assertEqual(sector.read_bytes(), b"\xff" * 8192)
-                    sector.unlink()
-                else:
-                    self.assertEqual(init, [])
-        for mode in ("pending", "trial", "swap", "busy", "installing", "native-trial", "unknown"):
-            with self.assertRaisesRegex(ProviderError, "update active"):
-                check(mode, "0 native")
-        check("native-data", "0 native")
-        with self.assertRaisesRegex(ProviderError, "secondary slot has existing data"):
-            check("native-data", "0 offset-v1")
-        check("confirmed", f"4 {digest}")
-        check("idle", "0 -")
-        check("plain", "0 -")
-        check("small", "0 offset-v1")
-        check("partial", "0 offset-v1")
-        for initial in ("plain", "stale"):
-            check(initial, "0 offset-v1")
-            check("idle", "0 offset-v1")
-            check("confirmed", "0 -")
-            check("stale", "0 -")
-        # This archive can still be exported, but no probe or target state
-        # can prove its compatibility to this SDK.
-        with patch.object(provider, "run_child") as child:
-            with self.assertRaisesRegex(ProviderError, "Legacy signed APP"):
-                provider._programming_preflight(adapter, Path("JLinkExe"), self.settings, self.project, "0 legacy")
-            child.assert_not_called()
-        with self.assertRaisesRegex(ProviderError, "matching BOOT"):
-            check("confirmed", "4 " + "0" * 64)
+    def test_unverifiable_app_only_is_exportable_without_programming_commands(self):
+        for meta in ({"version": "1.0.0"}, dict(layout="unknown", boot_size=4, boot_sha256=sha256(b"BOOT").hexdigest())):
+            with self.subTest(meta=meta), patch.object(provider, "run_child") as child:
+                app = dict(name="APP", address="0x10000", mcuboot=meta,
+                           bin=dict(path="APP.signed.bin", size=4, sha256=sha256(b"test").hexdigest()))
+                manifest = dict(chip="MCXN947", partitions=[app])
+                commands = provider._offline_commands([app], provider._boot_requirement(manifest))
+                self.assertTrue(commands.startswith("qc\n// BOOT unavailable\n"))
+                self.assertNotIn("loadfile", commands)
+                with self.assertRaisesRegex(ProviderError, "Cannot verify APP-only BOOT binding"):
+                    provider.flash_run(self.request, self.manifest_path, manifest, self.settings)
+                child.assert_not_called()
 
-    def test_mcx_changed_snapshot_stops_before_project_reset(self):
-        calls = []
+    def test_app_only_reads_boot_once_then_programs_verified_copy(self):
+        app = next(part.copy() for part in self.manifest["partitions"] if part["name"] == "APP")
+        app.update(address="0x10000", mcuboot=dict(boot_size=4, boot_sha256=sha256(b"BOOT").hexdigest(),
+                                                 layout="fly:frdm-mcxn947-core0:offset-v1"))
+        manifest = dict(self.manifest, chip="MCXN947", partitions=[app])
 
         def commander(args, stdout=None):
             script = Path(args[-1])
             lines = script.read_text().splitlines()
-            calls.append(lines)
-            self.assertEqual(args[args.index("-ExitOnError") + 1], "1")
             if stdout is not None:
                 stdout.write(b"S/N: 1234\n")
+                boot = script.parent / "installed-boot"
+                self.assertEqual(lines, [f'SaveBin "{boot}", 0x0, 0x4', "qc"])
+                boot.write_bytes(installed)
                 (self.manifest_path.parent / "APP.bin").write_bytes(b"replaced")
-                (script.parent / "vectors").write_bytes(b"\xff" * 8)
-                (script.parent / "phase").write_bytes(bytes(4))
-                (script.parent / "header").write_bytes(b"\xff" * 4)
-                (script.parent / "mailbox").write_bytes(bytes(36))
-                (script.parent / "primary").write_bytes(b"\xff" * 8192)
-                (script.parent / "secondary").write_bytes(b"\xff" * 16)
                 return 0
             self.assertEqual(args[args.index("-SelectEmuBySN") + 1], "1234")
-            self.assertTrue(all(line.startswith("VerifyBin ") for line in lines[:6]))
-            self.assertTrue(lines[5].endswith('mailbox", 0x20054000'))
-            self.assertEqual(lines[6:8], ["r", "h"])
-            image = Path(lines[8].split('"')[1])
-            self.assertEqual(image.parent, script.parent)
+            image = script.parent / "APP.bin"
+            self.assertEqual(lines[:-2], ["r", "h", f'loadfile "{image}" 0x10000', "r", "g"])
             self.assertEqual(image.read_bytes(), b"integration fixture")
-            return 99  # Mailbox changed after the read-only connection.
+            (script.parent / "completed.log").write_text("ok")
+            return 0
 
-        manifest = dict(self.manifest, chip="MCXN947")
-        with patch.object(provider, "tool", return_value=Path(sys.executable)), patch.object(
-                provider, "run_child", side_effect=commander), redirect_stdout(io.StringIO()):
-            with self.assertRaises(ProviderError) as error:
-                provider.flash_run(self.request, self.manifest_path, manifest, self.settings)
-        self.assertEqual(error.exception.exit_code, 99)
-        self.assertEqual(len(calls), 2)
+        for installed in (b"bad", b"oops", b"BOOT"):
+            with self.subTest(installed=installed), patch.object(provider, "tool", return_value=Path(sys.executable)), \
+                    patch.object(provider, "run_child", side_effect=commander) as child, redirect_stdout(io.StringIO()):
+                (self.manifest_path.parent / "APP.bin").write_bytes(b"integration fixture")
+                if installed == b"BOOT":
+                    provider.flash_run(self.request, self.manifest_path, manifest, self.settings)
+                    self.assertEqual(child.call_count, 2)
+                else:
+                    with self.assertRaisesRegex(ProviderError, "matching BOOT"):
+                        provider.flash_run(self.request, self.manifest_path, manifest, self.settings)
+                    self.assertEqual(child.call_count, 1)
 
     def test_mcx_reflashes_native_app_with_data_in_the_secondary_slot(self):
         native = struct.pack("<II", 0x2004e000, 0x47d)
@@ -495,20 +346,15 @@ exit 0
             return bytes(length)
 
         def commander(args, stdout=None):
-            if stdout is not None:
-                stdout.write(b"S/N: 1234\n")
+            self.assertIsNone(stdout)
+            self.assertNotRegex(Path(args[-1]).read_text(), "SaveBin|VerifyBin|erase")
             for line in Path(args[-1]).read_text().splitlines():
                 if '"' not in line:
                     continue
                 command, filename, suffix = line.split('"')
                 file = Path(filename)
                 fields = [int(field, 16) for field in suffix.lstrip(", ").split(",") if field.strip()]
-                if command == "SaveBin ":
-                    file.write_bytes(readback(*fields))
-                elif command == "VerifyBin ":
-                    data = file.read_bytes()
-                    self.assertEqual(data, readback(fields[0], len(data)))
-                elif command == "loadfile ":
+                if command == "loadfile ":
                     address = fields[0]
                     data = file.read_bytes()
                     flash[address:address + len(data)] = data

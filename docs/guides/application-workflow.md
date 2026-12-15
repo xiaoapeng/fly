@@ -117,7 +117,7 @@ quick-demo_firmware_Release_default_APP-v1.2.3_BOOT-v1.0.0_499fe71408e1.zip
 
 烧录请使用 `burn.bat` 或 `burn.sh`。启动器先核对 `download.jlink` 的 SHA-256，防止命令缺失。请保留原文件和换行格式。若提示校验失败，请重新解压完整的新离线 ZIP。旧工程升级时先[同步 J-Link 提供者](sdk-setup-upgrade.md#同步-j-link-离线导出)再导出。
 
-离线启动器与工程内的 `flash-run --via jlink` 均使用 Commander 的 [LoadFile 编程与校验](https://kb.segger.com/J-Link_Commander#LoadFile)，出错即停。执行完所有分区、复位和启动命令后，Commander 会在本次临时目录创建日志。仅当日志非空且工具返回 0 时，FLY 才报告成功。直接运行原始 `download.jlink` 不包含这项完成检查。
+离线启动器与工程内的 `flash-run --via jlink` 均使用 Commander 的 [LoadFile 编程与校验](https://kb.segger.com/J-Link_Commander#LoadFile)，出错即停。执行完所有分区、复位和启动命令后，Commander 会在本次临时目录创建日志。仅当日志非空且工具返回 0 时，FLY 才报告成功。新导出的 `download.jlink` 由离线启动器读取，再生成本次烧录命令。
 
 若看到 `verification not confirmed` 或烧录中断，设备可能已部分写入。即使 Commander 显示 `Script processing completed.`，也请先核对设备和固件，检查探针连接、目标供电与临时目录写入权限，再重新执行完整烧录。要确认业务程序已运行，请查看 RTT 启动日志。
 
