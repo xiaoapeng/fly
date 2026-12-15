@@ -37,6 +37,9 @@ def _mcx_guard(manifest):
                   or len(parts) != len(manifest["partitions"])):
         raise ProviderError("ARTIFACT_INVALID", "MCXN947 MCUboot permits only APP or BOOT + APP")
     if not bound:
+        if any("mcuboot" in p for p in parts.values()) and not (
+                "BOOT" in parts and int(parts["BOOT"]["address"], 16) == 0):
+            return "0 legacy"
         # A raw APP can also overwrite a live swap or rollback.
         return "0 -"
     size, digest = meta["boot_size"], meta["boot_sha256"]
@@ -47,13 +50,13 @@ def _mcx_guard(manifest):
         boot = parts["BOOT"]
         if (int(boot["address"], 16) or boot["bin"]["sha256"] != digest or boot["bin"]["size"] != size):
             raise ProviderError("ARTIFACT_INVALID", "MCUboot APP requires a different BOOT binary")
-        size, digest = 0, "-"
+        return "0 offset-v1"
     return f"{size} {digest}"
 
 
 def _check_mcx_state(commander, settings, folder, guard):
     size, digest = guard.split()
-    reads = {"mailbox": (0x20054000, 36), "primary": (0x3ffd0, 48), "secondary": (0x131ff0, 16),
+    reads = {"mailbox": (0x20054000, 36), "primary": (0x3e000, 8192), "secondary": (0x131ff0, 16),
              "vectors": (0, 8), "header": (0x10000, 4), "phase": (0x2005fff0, 4)}
     if int(size):
         reads["boot"] = (0, int(size))
@@ -88,19 +91,22 @@ def _check_mcx_state(commander, settings, folder, guard):
     erased = vectors == b"\xff" * 8
     running = mailbox[:4] == b"FLY1"
     signed = state["header"] == bytes.fromhex("3db8f396")
-    primary = state["primary"]
+    primary = state["primary"][-48:]
     magic = bytes.fromhex("10002de15d29410b8d77679c110f1f8a")
     blank = primary == b"\xff" * 48
     confirmed = primary[0] == primary[16] == 1 and primary[32:] == magic
-    # Only a positively identified plain APP may use the primary trailer
-    # address as program space. A pending secondary slot always wins.
-    plain = native and not signed and not running and primary[32:] != magic
+    # A short native APP leaves the previous signed header, confirmed trailer
+    # and RAM intact. Its reset vector, not those stale bytes, now owns boot.
+    plain = native and (primary[32:] != magic or confirmed)
     factory = erased and not signed and not running and blank
     idle = (sp == 0x2005ffe0 and signed and state["phase"] == b"\x03\0\0\0" and running
             and mailbox[32:] == bytes(4) and mailbox[4:8] == mailbox[8:12] and (blank or confirmed))
     if state["secondary"] != b"\xff" * 16 or not (plain or factory or idle):
         raise ProviderError("TOOL_FAILED", "MCUboot update active or state unknown. Check mcuboot.py status; "
                             "confirm the trial or reset to revert before programming.")
+    if idle and digest == "legacy":
+        raise ProviderError("ARTIFACT_INVALID", "Legacy signed APP is incompatible with offset-v1 BOOT. "
+                            "Use a signed APP built for this BOOT.")
     if int(size) and (not idle or hashlib.sha256(state["boot"]).hexdigest() != digest):
         raise ProviderError("TOOL_FAILED", "APP-only requires the matching BOOT and a running confirmed APP. "
                             "For initial installation use flash-run default.")
@@ -109,6 +115,14 @@ def _check_mcx_state(commander, settings, folder, guard):
     # the request/ack pair last, immediately before Commander takes control.
     checks = "".join(f'VerifyBin "{tool_path(commander, folder / name)}", {address:#x}\n'
                      for name, (address, _) in reversed(reads.items()))
+    if plain and digest == "offset-v1" and state["primary"] != b"\xff" * 8192:
+        # The last primary sector was program space in the old application.
+        # Never issue an unbounded erase. Verify the exact 8 KiB before installing.
+        sector = folder / ".primary-reset.bin"
+        sector.write_bytes(b"\xff" * 8192)
+        file = tool_path(commander, sector)
+        print("Initializing MCUboot primary state sector [0x3e000, 0x40000).", flush=True)
+        checks += f'r\nh\nloadfile "{file}" 0x3e000\nVerifyBin "{file}", 0x3e000\n'
     return serials[0], checks
 
 

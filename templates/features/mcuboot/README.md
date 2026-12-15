@@ -6,6 +6,19 @@ Keep a secure offline backup of your original private key. The generated develop
 your own private key, set `FLY_MCUBOOT_SIGNING_KEY` to its absolute path again for signing.
 The Bootloader trusts `mcuboot/public.pem`. A new key cannot restore the old trust relationship.
 
+**Back up board data before switching from a plain APP.** This layout reserves
+`[0x0, 0x40000)` for BOOT and the primary slot and `[0x100000, 0x132000)` for updates.
+Move any settings or calibration data out of these regions before installation.
+Use the full `default` package for the switch. If the installed plain FLY application left
+data in the primary status sector, the project and offline launchers clear and verify only
+that 8 KiB sector `[0x3e000, 0x40000)` before loading BOOT and APP. They skip a blank sector.
+
+To go back, confirm the trial or finish rollback first. Once confirmed, run `make_img` and
+`flash-run` from the plain project. Its native reset vector identifies the new application
+even if an old image header remains. Use the full package to switch back to MCUboot.
+An old signed APP without a matching offset-v1 layout and BOOT binding cannot replace
+the APP on this BOOT. Build a matching `app-only` package instead.
+
 From the project directory, run (on Windows use `build.bat` instead of `./build.sh`):
 
 ```sh
@@ -27,8 +40,8 @@ The initial version is `1.0.0+0`. Use `FLY_MCUBOOT_VERSION=2.0.0+0 ./build.sh ma
 to build your next release (Windows CMD: `set FLY_MCUBOOT_VERSION=2.0.0+0` then `build.bat make_img`).
 The version stays selected in this build directory until changed or cleaned.
 
-The `default` package contains BOOT and APP. For a compatible idle board with the same trusted
-key, use `./build.sh make_img app-only` then `./build.sh flash-run app-only` to replace only APP.
+The `default` package contains BOOT and APP. For a confirmed board with the same BOOT
+binary, use `./build.sh make_img app-only` then `./build.sh flash-run app-only` to replace only APP.
 To build the executables separately after configuration use
 `cmake --build build/cmake --target fly_boot` or `cmake --build build/cmake --target fly_app`.
 The OTA payload is the unmodified `APP.signed.bin` from the archive. Keep the corresponding ELF and
