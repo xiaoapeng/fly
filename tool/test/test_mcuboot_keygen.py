@@ -95,13 +95,22 @@ class KeygenTests(KeygenLauncher):
         script = """
 $ErrorActionPreference = 'Stop'
 $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-foreach ($path in $env:TEST_KEYS, "$env:TEST_KEYS\\private.pem", "$env:TEST_KEYS\\public.pem") {
-    $acl = Get-Acl -LiteralPath $path
-    if (($path -eq $env:TEST_KEYS) -and !$acl.AreAccessRulesProtected) { throw 'Directory inherits access' }
-    $allow = $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) |
-        Where-Object { $_.AccessControlType -eq 'Allow' } | ForEach-Object { $_.IdentityReference.Value }
-    if ($me -notin $allow) { throw 'Owner cannot read keys' }
-    if ($allow | Where-Object { $_ -notin $me, 'S-1-5-18', 'S-1-5-32-544' }) { throw 'Broad grant' }
+foreach ($name in '', 'private.pem', 'public.pem') {
+    if ($name -eq '') {
+        $acl = [IO.Directory]::GetAccessControl($env:TEST_KEYS)
+        if (!$acl.AreAccessRulesProtected) { throw 'Directory inherits access' }
+    } else {
+        $acl = [IO.File]::GetAccessControl([IO.Path]::Combine($env:TEST_KEYS, $name))
+    }
+    $ownerAllowed = $false
+    $rules = $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])
+    foreach ($rule in $rules) {
+        if ($rule.AccessControlType -ne 'Allow') { continue }
+        $sid = $rule.IdentityReference.Value
+        if ($sid -notin $me, 'S-1-5-18', 'S-1-5-32-544') { throw "Broad grant on $name" }
+        if ($sid -eq $me) { $ownerAllowed = $true }
+    }
+    if (!$ownerAllowed) { throw "Owner cannot read $name" }
 }
 """
         subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
