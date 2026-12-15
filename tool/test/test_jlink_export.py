@@ -282,6 +282,26 @@ exit 0
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn("MCUboot update active", result.stderr)
                     self.assertNotIn("J-Link>loadfile", result.stdout)
+        binary.write_bytes(b"test")
+        for state, kind, reset in (("plain", "offset-v1", True), ("small", "offset-v1", False),
+                                   ("ok", "offset-v1", False), ("stale", "-", False),
+                                   ("ok", "legacy", False)):
+            with self.subTest(state=state, kind=kind):
+                package = commands.replace("MCUboot 0 -", f"MCUboot 0 {kind}")
+                (extracted / "download.jlink").write_bytes(package.encode("ascii"))
+                table = provider._settings_table(self.settings, package)
+                (extracted / "jlink-settings.tsv").write_bytes(table.encode("ascii"))
+                env["FLY_TEST_STOP"] = state
+                outcome = subprocess.run(["sh", extracted / "burn.sh"], cwd=self.project, env=env,
+                                         capture_output=True, text=True, timeout=10)
+                if kind == "legacy":
+                    self.assertNotEqual(outcome.returncode, 0)
+                    self.assertIn("Legacy signed APP", outcome.stderr)
+                    self.assertNotIn("J-Link>loadfile", outcome.stdout)
+                else:
+                    self.assertEqual(outcome.returncode, 0, outcome.stderr)
+                    self.assertEqual(outcome.stdout.count('.primary-reset.bin" 0x3e000'), int(reset))
+                    self.assertEqual(outcome.stdout.count('.primary-reset.bin", 0x3e000'), int(reset))
         binary.write_bytes(b"changed")
         result = subprocess.run(["sh", extracted / "burn.sh"], cwd=self.project, env=env,
                                 capture_output=True, text=True, timeout=10)
@@ -298,7 +318,9 @@ exit 0
         self.assertEqual(provider._mcx_guard(manifest), f"4 {digest}")
         boot = dict(name="BOOT", address="0x0", bin=dict(size=4, sha256=digest))
         manifest["partitions"].append(boot)
-        self.assertEqual(provider._mcx_guard(manifest), "0 -")
+        self.assertEqual(provider._mcx_guard(manifest), "0 offset-v1")
+        legacy = dict(chip="MCXN947", partitions=[dict(name="APP", mcuboot={"version": "v1.0.0"})])
+        self.assertEqual(provider._mcx_guard(legacy), "0 legacy")
         manifest["partitions"].append(dict(name="EXTRA", address="0x100000"))
         with self.assertRaisesRegex(ProviderError, "permits only APP"):
             provider._mcx_guard(manifest)
@@ -315,17 +337,21 @@ exit 0
                 mailbox[:4] = b"FLY1"
                 mailbox[32] = 4 if mode == "trial" else 0
                 mailbox[4] = 1 if mode == "busy" else 0
-                plain = mode == "plain"
+                plain = mode in ("plain", "stale", "partial", "small")
                 swapping = mode == "installing"
                 (folder / "vectors").write_bytes(struct.pack("<II", 0x2004e000 if plain else 0x2005ffe0, 0x47d))
-                (folder / "header").write_bytes(bytes(4) if plain or swapping else bytes.fromhex("3db8f396"))
+                (folder / "header").write_bytes(bytes(4) if (plain and mode != "stale") or swapping else bytes.fromhex("3db8f396"))
                 (folder / "phase").write_bytes(struct.pack("<I", 2 if swapping else 3))
-                (folder / "mailbox").write_bytes(bytes(36) if plain or swapping else mailbox)
-                primary = bytearray(b"\xab" * 48 if plain else b"\xff" * 48)
-                if mode in ("swap", "confirmed"):
-                    primary[32:] = bytes.fromhex("10002de15d29410b8d77679c110f1f8a")
-                    if mode == "confirmed":
-                        primary[0] = primary[16] = 1
+                (folder / "mailbox").write_bytes(bytes(36) if (plain and mode != "stale") or swapping else mailbox)
+                primary = bytearray(b"\xff" * 8192)
+                if mode == "plain":
+                    primary[:] = b"\xab" * 8192
+                if mode == "partial":
+                    primary[10] = 0x67  # Only the start of the status sector is dirty.
+                if mode in ("swap", "confirmed", "stale"):
+                    primary[-16:] = bytes.fromhex("10002de15d29410b8d77679c110f1f8a")
+                    if mode != "swap":
+                        primary[-48] = primary[-32] = 1
                 (folder / "primary").write_bytes(primary)
                 (folder / "secondary").write_bytes((b"\x00" if mode == "pending" else b"\xff") * 16)
                 (folder / "boot").write_bytes(b"BOOT")
@@ -333,17 +359,36 @@ exit 0
             with patch.object(provider, "run_child", side_effect=save):
                 serial, checks = provider._check_mcx_state(Path("JLinkExe"), self.settings, self.project, guard)
                 self.assertEqual(serial, "1234")
-                expected = ["0x2005fff0", "0x10000", "0x0", "0x131ff0", "0x3ffd0", "0x20054000"]
+                expected = ["0x2005fff0", "0x10000", "0x0", "0x131ff0", "0x3e000", "0x20054000"]
                 if guard.startswith("4 "):
                     expected.insert(0, "0x0")
-                self.assertEqual([line.split(", ")[1] for line in checks.splitlines()], expected)
-                self.assertTrue(all(line.startswith("VerifyBin ") for line in checks.splitlines()))
+                lines = checks.splitlines()
+                self.assertEqual([line.split(", ")[1] for line in lines[:len(expected)]], expected)
+                self.assertTrue(all(line.startswith("VerifyBin ") for line in lines[:len(expected)]))
+                init = lines[len(expected):]
+                if guard == "0 offset-v1" and mode in ("plain", "partial", "stale"):
+                    sector = self.project / ".primary-reset.bin"
+                    self.assertEqual(init, ["r", "h", f'loadfile "{sector}" 0x3e000',
+                                            f'VerifyBin "{sector}", 0x3e000'])
+                    self.assertEqual(sector.read_bytes(), b"\xff" * 8192)
+                    sector.unlink()
+                else:
+                    self.assertEqual(init, [])
         for mode in ("pending", "trial", "swap", "busy", "installing"):
             with self.assertRaisesRegex(ProviderError, "update active"):
                 check(mode, "0 -")
         check("confirmed", f"4 {digest}")
         check("idle", "0 -")
         check("plain", "0 -")
+        check("small", "0 offset-v1")
+        check("partial", "0 offset-v1")
+        for initial in ("plain", "stale"):
+            check(initial, "0 offset-v1")
+            check("idle", "0 offset-v1")
+            check("confirmed", "0 -")
+            check("stale", "0 -")
+        with self.assertRaisesRegex(ProviderError, "Legacy signed APP"):
+            check("idle", "0 legacy")
         with self.assertRaisesRegex(ProviderError, "matching BOOT"):
             check("confirmed", "4 " + "0" * 64)
 
@@ -362,7 +407,7 @@ exit 0
                 (script.parent / "phase").write_bytes(bytes(4))
                 (script.parent / "header").write_bytes(b"\xff" * 4)
                 (script.parent / "mailbox").write_bytes(bytes(36))
-                (script.parent / "primary").write_bytes(b"\xff" * 48)
+                (script.parent / "primary").write_bytes(b"\xff" * 8192)
                 (script.parent / "secondary").write_bytes(b"\xff" * 16)
                 return 0
             self.assertEqual(args[args.index("-SelectEmuBySN") + 1], "1234")

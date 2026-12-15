@@ -46,7 +46,7 @@ function Confirm-McxState([int]$Size, $Expected) {
     if ($Size -gt 65536) { throw 'Invalid MCUboot BOOT size.' }
     [string[]]$reads = @(
         "SaveBin `"$(Join-Path $burnWork mailbox)`", 0x20054000, 0x24"
-        "SaveBin `"$(Join-Path $burnWork primary)`", 0x3ffd0, 0x30"
+        "SaveBin `"$(Join-Path $burnWork primary)`", 0x3e000, 0x2000"
         "SaveBin `"$(Join-Path $burnWork secondary)`", 0x131ff0, 0x10"
         "SaveBin `"$(Join-Path $burnWork vectors)`", 0x0, 0x8"
         "SaveBin `"$(Join-Path $burnWork header)`", 0x10000, 0x4"
@@ -65,7 +65,8 @@ function Confirm-McxState([int]$Size, $Expected) {
     })
     if ($serials.Count -ne 1) { throw 'Cannot identify one J-Link probe. No firmware programmed.' }
     $mailbox = Read-McxState mailbox 36
-    $primary = Read-McxState primary 48
+    $sector = Read-McxState primary 8192
+    $primary = $sector.Substring($sector.Length - 96)
     $secondary = Read-McxState secondary 16
     $vectors = Read-McxState vectors 8
     $signed = (Read-McxState header 4) -eq '3DB8F396'
@@ -75,13 +76,20 @@ function Confirm-McxState([int]$Size, $Expected) {
     $blank = $primary -eq ('F' * 96)
     $confirmed = $primary -match "^01.{30}01.{30}$magic$"
     $plain = $vectors -match '^00[CE]00420.[13579BDF]..0[0-9AB]00$' -and $vectors -notmatch '^.{10}0[0-3]0000$' -and
-        -not $running -and -not $signed -and -not $primary.EndsWith($magic)
+        (-not $primary.EndsWith($magic) -or $confirmed)
     $factory = $vectors -eq ('F' * 16) -and -not $signed -and -not $running -and $blank
     $idle = $vectors.StartsWith('E0FF0520') -and $signed -and $phase -eq '03000000' -and $running -and
         $mailbox.EndsWith('00000000') -and $mailbox.Substring(8, 8) -eq $mailbox.Substring(16, 8) -and
         ($blank -or $confirmed)
     if ($secondary -ne ('F' * 32) -or -not ($plain -or $factory -or $idle)) {
         throw 'MCUboot update active or state unknown. Check mcuboot.py status, confirm the trial or reset to revert.'
+    }
+    if ($idle -and $Expected -eq 'legacy') {
+        throw 'Legacy signed APP is incompatible with offset-v1 BOOT. Use a signed APP built for this BOOT.'
+    }
+    if ($plain -and $Expected -eq 'offset-v1' -and $sector -ne ('F' * 16384)) {
+        [Console]::WriteLine('Initializing MCUboot primary state sector [0x3e000, 0x40000).')
+        [IO.File]::WriteAllBytes((Join-Path $burnWork '.primary-reset.bin'), [byte[]](@(255) * 8192))
     }
     if ($Size -gt 0) {
         $boot = Join-Path $burnWork boot
@@ -209,7 +217,7 @@ try {
             '-JTAGConf', $settings.scan_chain, '-CommandFile', $scriptPath)
         if ($commands.StartsWith("qc`n")) {
             $stage = 'checking MCUboot update state'
-            if ($commands -notmatch '^qc\n// MCUboot ([0-9]+) (-|[0-9a-f]{64})\n') { throw 'Invalid MCUboot guard.' }
+            if ($commands -notmatch '^qc\n// MCUboot ([0-9]+) (-|legacy|offset-v1|[0-9a-f]{64})\n') { throw 'Invalid MCUboot guard.' }
             $bootSize, $bootHash = $Matches[1], $Matches[2]
             $commands = $commands.Substring($Matches[0].Length)
             while ($commands -match '^// SHA256 ([0-9a-f]{64}) ([A-Za-z0-9_.-]+)\n') {
@@ -231,9 +239,13 @@ try {
                 "VerifyBin `"$(Join-Path $burnWork header)`", 0x10000"
                 "VerifyBin `"$(Join-Path $burnWork vectors)`", 0x0"
                 "VerifyBin `"$(Join-Path $burnWork secondary)`", 0x131ff0"
-                "VerifyBin `"$(Join-Path $burnWork primary)`", 0x3ffd0"
+                "VerifyBin `"$(Join-Path $burnWork primary)`", 0x3e000"
                 "VerifyBin `"$(Join-Path $burnWork mailbox)`", 0x20054000"
             )
+            $sectorFile = Join-Path $burnWork '.primary-reset.bin'
+            if ([IO.File]::Exists($sectorFile)) {
+                $checks += @('r', 'h', "loadfile `"$sectorFile`" 0x3e000", "VerifyBin `"$sectorFile`", 0x3e000")
+            }
             $commands = ($checks -join "`n") + "`n" + $commands
         }
         [IO.File]::WriteAllText($scriptPath, $commands, [Text.UTF8Encoding]::new($false))

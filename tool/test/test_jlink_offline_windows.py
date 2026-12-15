@@ -95,6 +95,16 @@ int main(int argc, char **argv)
                 if (!image || fread(bytes, 1, 4, image) != 4 || memcmp(bytes, "test", 4)) return 92;
                 fclose(image);
             }
+            if (!strncmp(line, "loadfile ", 9) && strstr(line, ".primary-reset.bin")) {
+                char *first = strchr(line, '"'), *last = strrchr(line, '"');
+                if (!first || first == last || strncmp(last + 1, " 0x3e000", 8)) return 90;
+                *last = '\0';
+                FILE *sector = fopen(first + 1, "rb");
+                if (!sector) return 89;
+                for (int index = 0; index < 8192; ++index) if (fgetc(sector) != 255) return 88;
+                if (fgetc(sector) != EOF) return 87;
+                fclose(sector);
+            }
             if (!strncmp(line, "SaveBin ", 8)) {
                 if (mode && !strcmp(mode, "replace")) {
                     FILE *changed = fopen("APP.signed.bin", "wb");
@@ -105,29 +115,30 @@ int main(int argc, char **argv)
                 char *first = strchr(line, '"'), *last = strrchr(line, '"');
                 if (!first || first == last) return 96;
                 unsigned int addr, length;
-                if (sscanf(last + 1, ", %x, %x", &addr, &length) != 2 || length > 48) return 97;
+                if (sscanf(last + 1, ", %x, %x", &addr, &length) != 2 || length > 8192) return 97;
                 *last = '\0';
-                unsigned char data[48];
+                unsigned char data[8192];
                 memset(data, 0xff, sizeof data);
-                int plain = mode && !strcmp(mode, "plain");
+                int stale = mode && !strcmp(mode, "stale");
+                int plain = mode && (!strcmp(mode, "plain") || !strcmp(mode, "small") || stale);
                 int factory = mode && !strcmp(mode, "factory");
                 int installing = mode && !strcmp(mode, "installing");
                 if (addr == 0 && length == 8 && !factory) {
                     if (plain) memcpy(data, "\x00\xe0\x04\x20\x7d\x04\0\0", 8);
                     else memcpy(data, "\xe0\xff\x05\x20\x99\0\0\0", 8);
                 }
-                if (addr == 0x10000 && !plain && !factory && !installing)
+                if (addr == 0x10000 && (!plain || stale) && !factory && !installing)
                     memcpy(data, "\x3d\xb8\xf3\x96", 4);
                 if (addr == 0x2005fff0) memcpy(data, installing ? "\x02\0\0\0" : "\x03\0\0\0", 4);
-                if (addr == 0x3ffd0 && plain) memset(data, 0xab, sizeof data);
-                if (addr == 0x20054000 && !plain && !factory && !installing) {
+                if (addr == 0x3e000 && mode && !strcmp(mode, "plain")) data[10] = 0xab;
+                if (addr == 0x20054000 && (!plain || stale) && !factory && !installing) {
                     memset(data, 0, sizeof data);
                     memcpy(data, "FLY1", 4);
                     if (mode && !strcmp(mode, "trial")) data[32] = 4;
                     if (mode && !strcmp(mode, "busy")) data[4] = 1;
                 }
                 if (addr == 0x131ff0 && mode && !strcmp(mode, "pending")) data[0] = 0x10;
-                if (addr == 0x3ffd0 && mode && !strcmp(mode, "swap")) data[32] = 0x10;
+                if (addr == 0x3e000 && mode && !strcmp(mode, "swap")) data[8192 - 16] = 0x10;
                 FILE *state = fopen(first + 1, "wb");
                 if (!state) return 98;
                 fwrite(data, 1, length, state);
@@ -262,6 +273,24 @@ class OfflineWindowsLauncherTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn("MCUboot update active", result.stderr)
                     self.assertNotIn("J-Link>loadfile", result.stdout)
+        binary.write_bytes(b"test")
+        for state, kind, reset in (("plain", "offset-v1", True), ("small", "offset-v1", False),
+                                   ("ok", "offset-v1", False), ("stale", "-", False),
+                                   ("ok", "legacy", False)):
+            with self.subTest(state=state, kind=kind):
+                package = commands.replace("MCUboot 0 -", f"MCUboot 0 {kind}")
+                (self.root / "download.jlink").write_bytes(package.encode("ascii"))
+                table = provider._settings_table(settings, package)
+                (self.root / "jlink-settings.tsv").write_bytes(table.encode("ascii"))
+                outcome = self.invoke("burn", "--nowait", stop=state)
+                if kind == "legacy":
+                    self.assertNotEqual(outcome.returncode, 0)
+                    self.assertIn("Legacy signed APP", outcome.stderr)
+                    self.assertNotIn("J-Link>loadfile", outcome.stdout)
+                else:
+                    self.assertEqual(outcome.returncode, 0, outcome.stderr)
+                    self.assertEqual(outcome.stdout.count('.primary-reset.bin" 0x3e000'), int(reset))
+                    self.assertEqual(outcome.stdout.count('.primary-reset.bin", 0x3e000'), int(reset))
         binary.write_bytes(b"changed")
         result = self.invoke("burn", "--nowait")
         self.assertNotEqual(result.returncode, 0)
