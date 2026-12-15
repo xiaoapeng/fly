@@ -22,13 +22,20 @@ from jlink_support import asset_directory, check_tool, device_settings, material
 from provider_runtime import ProviderError, provider_main, require_tool, run_child, tool_failed, validate_artifact
 
 
-def _command_body(partitions, filenames):
+def _command_body(partitions, filenames, completion=None):
     lines = ["r", "h"]
     for partition, filename in zip(partitions, filenames):
         if any(char in filename for char in '\r\n"'):
             raise ProviderError("INVALID_REQUEST", "J-Link command paths cannot contain quotes or newlines", exit_code=2)
         lines.append(f'loadfile "{filename}" {partition["address"]}')
-    return "\n".join([*lines, "r", "g", "qc", ""])
+    lines.extend(["r", "g"])
+    # Commander can return 0 after an interrupted connection. Only a new log
+    # opened after all LoadFile commands and the restart proves we got here.
+    if completion is not None:
+        if any(char in completion for char in '\r\n"'):
+            raise ProviderError("INVALID_REQUEST", "Invalid J-Link temporary directory", exit_code=2)
+        lines.append(f'Log "{completion}"')
+    return "\n".join([*lines, "qc", ""])
 
 
 def _commander_args(settings):
@@ -52,10 +59,16 @@ def flash_run(request, path, manifest, settings):
         print(f"  {part['name']} {part['address']} sha256={part['sha256']}", flush=True)
     with tempfile.TemporaryDirectory(prefix="fly-jlink-") as work:
         script = Path(work) / "download.jlink"
-        script.write_text(_command_body(partitions, filenames), encoding="utf-8")
+        completion = Path(work) / "completed.log"
+        commands = _command_body(partitions, filenames, tool_path(commander, completion))
+        script.write_text(commands, encoding="utf-8")
         status = run_child([commander, *_commander_args(settings), "-CommandFile", tool_path(commander, script)])
-    if status:
-        raise tool_failed("J-Link Commander", status)
+        if status:
+            raise tool_failed("J-Link Commander", status)
+        if not completion.is_file() or not completion.stat().st_size:
+            raise ProviderError("TOOL_FAILED", "J-Link programming and verification not confirmed. "
+                                "Check for interruption, probe connection, target power and writable "
+                                "temporary storage before retrying.")
     return {
         "artifact_id": manifest["artifact_id"], "partitions": identity,
         "record_path": None, "virtual_ms": None,
@@ -74,12 +87,13 @@ def _launchers(request):
     return scripts
 
 
-def _settings_table(settings):
+def _settings_table(settings, commands):
     fields = ("device", "interface", "speed", "scan_chain")
     for field, value in zip(fields, settings):
         if not isinstance(value, str) or not value or any(char in value for char in "\r\n\t"):
             raise ProviderError("INVALID_REQUEST", f"Invalid J-Link setting {field}", exit_code=2)
-    return "".join(f"{field}\t{value}\n" for field, value in zip(fields, settings))
+    entries = "".join(f"{field}\t{value}\n" for field, value in zip(fields, settings))
+    return entries + "download_sha256\t" + hashlib.sha256(commands.encode("utf-8")).hexdigest() + "\n"
 
 
 def _rtt_addresses(path, part, programmed_ranges):
@@ -206,9 +220,10 @@ def _reusable_digest(path, members):
 def _stage_zip(staged, path, manifest, settings, assets, launchers):
     partitions = manifest["partitions"]
     records = list(_files(partitions))
+    commands = _command_body(partitions, [part["bin"]["path"] for part in partitions])
     scripts = {**launchers,
-               "download.jlink": _command_body(partitions, [part["bin"]["path"] for part in partitions]),
-               "jlink-settings.tsv": _settings_table(settings),
+               "download.jlink": commands,
+               "jlink-settings.tsv": _settings_table(settings, commands),
                "rtt-addresses.tsv": _rtt_table(path, partitions)}
     names = ["manifest.json", *(record["path"] for record in records), *scripts,
              *(name for _, name in assets)]

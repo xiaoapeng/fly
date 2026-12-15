@@ -19,13 +19,14 @@ if [ ! -r jlink-settings.tsv ] || [ ! -r download.jlink ]; then
 fi
 
 tab=$(printf '\t')
-device= interface= speed= scan_chain=
+device= interface= speed= scan_chain= download_sha256=
 while IFS="$tab" read -r key value; do
     case "$key" in
         device) device=$value ;;
         interface) interface=$value ;;
         speed) speed=$value ;;
         scan_chain) scan_chain=$value ;;
+        download_sha256) download_sha256=$value ;;
     esac
 done < jlink-settings.tsv
 if [ -z "$device" ] || [ -z "$interface" ] || [ -z "$speed" ] || [ -z "$scan_chain" ]; then
@@ -44,11 +45,42 @@ if ! command -v "$commander" >/dev/null 2>&1; then
     fi
 fi
 
+fail() {
+    printf 'J-Link burn failed: %s\n' "$1" >&2
+    exit 1
+}
+
+# Check a private copy before inserting a per-run receipt after the final Go.
+# Keep download.jlink directly usable with Commander.
+work=$(mktemp -d "${TMPDIR:-/tmp}/fly-jlink.XXXXXXXX") || fail 'Check writable temporary storage.'
+trap 'rm -f "$work/source" "$work/download.jlink" "$work/completed.log"; rmdir "$work"' EXIT
+trap 'printf "J-Link programming interrupted. Check the target before retrying.\n" >&2; exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+case "$work" in
+    *'"'*|*[[:cntrl:]]*) fail 'Use a temporary directory without quotes or control characters.' ;;
+esac
+cp download.jlink "$work/source" || fail 'Cannot copy download.jlink. Check temporary storage.'
+if command -v sha256sum >/dev/null 2>&1; then
+    digest=$(sha256sum < "$work/source") || fail 'Cannot verify download.jlink.'
+else
+    digest=$(shasum -a 256 < "$work/source") || fail 'Cannot verify download.jlink. Check shasum.'
+fi
+[ -n "$download_sha256" ] && [ "${digest%% *}" = "$download_sha256" ] ||
+    fail 'Missing or changed download.jlink checksum. Extract a complete, newly exported ZIP.'
+script="$work/download.jlink"
+receipt="$work/completed.log"
+{
+    sed '$d' "$work/source" && printf 'Log "%s"\nqc\n' "$receipt"
+} > "$script" || fail 'Cannot prepare commands. Check temporary storage.'
+
 printf 'Programming %s using %s at %s kHz.\n' "$device" "$interface" "$speed"
 "$commander" -ExitOnError 1 -NoGui 1 -AutoConnect 1 -Device "$device" -If "$interface" \
-    -Speed "$speed" -JTAGConf "$scan_chain" -CommandFile download.jlink
+    -Speed "$speed" -JTAGConf "$scan_chain" -CommandFile "$script"
 status=$?
-if [ "$status" -eq 0 ]; then
+if [ "$status" -eq 0 ] && { [ ! -f "$receipt" ] || [ ! -s "$receipt" ]; }; then
+    fail 'Programming and verification not confirmed. Check for interruption, probe connection, target power and writable temporary storage before retrying.'
+elif [ "$status" -eq 0 ]; then
     printf 'J-Link programming and verification completed.\n'
 else
     printf 'J-Link programming or verification failed (exit %s). Check the message above, probe and target power.\n' "$status" >&2

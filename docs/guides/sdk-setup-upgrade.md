@@ -48,7 +48,7 @@ Windows 运行 `build.bat setup` 和 `build.bat build Debug`。`setup` 将锁定
 
 ### 同步 J-Link 离线导出
 
-应用仓保存了生成时的 J-Link 提供者脚本。升级 SDK 会采用新的默认导出规则。离线 ZIP 的启动器和 RTT 配置由应用内的提供者决定。要启用新版离线脚本，请用新版 SDK 临时生成同板卡、同 APP 和同工具组合的工程，将其 `tool/packs/tool/jlink/flash_actions.py` 合并到应用，保留自己的脚本逻辑和 `pack.json` 工具设置。已发布的哈希命名 ZIP 仍可校验和重新导出。只需要通用包的自动化可改用 `make_img --no-export`。 [使用 J-Link 离线包](application-workflow.md#使用-j-link-离线包)
+应用仓保存了生成时的 J-Link 提供者脚本。升级 SDK 会采用新的默认导出规则。离线 ZIP 的启动器和 RTT 配置由应用内的提供者决定。要启用新版离线脚本，请用新版 SDK 临时生成同板卡、同 APP 和同工具组合的工程，将其 `tool/packs/tool/jlink/flash_actions.py` 合并到应用，保留自己的脚本逻辑和 `pack.json` 工具设置。同步后重新执行 `make_img --via jlink` 再分发。已有离线 ZIP 不会自动获得烧录完成检查。旧提供者导出的 ZIP 若缺少 `download_sha256`，新版烧录脚本会拒绝启动。只需要通用包的自动化可改用 `make_img --no-export`。 [使用 J-Link 离线包](application-workflow.md#使用-j-link-离线包)
 
 ### 迁移早期板卡工程
 
