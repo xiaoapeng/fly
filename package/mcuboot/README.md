@@ -2,7 +2,7 @@
 
 适用于已经移植 MCUboot、明确了 Flash 布局和信任公钥的工程。此组件只负责生成和核对未加密、无槽尾填充的标准签名镜像。它不会为板卡生成 Bootloader、安装升级或设置确认状态。未使用签名目标时，无须安装 imgtool 或配置密钥。
 
-**本例不提供可在 MCXN947 上启动的 Bootloader。示例地址仅用于说明映射关系，请勿将自动化测试夹具烧入实板。**
+**下方地址仅用于说明映射关系。请勿将 Renode 示例或自动化测试夹具烧入实板。**
 
 ## 准备开发密钥
 
@@ -17,6 +17,8 @@ export FLY_MCUBOOT_SIGNING_KEY="$dev/dev.pem"
 "$FLY_MCUBOOT_IMGTOOL" keygen -t ecdsa-p256 -k "$FLY_MCUBOOT_SIGNING_KEY"
 "$FLY_MCUBOOT_IMGTOOL" getpub -e pem -k "$FLY_MCUBOOT_SIGNING_KEY" -o "$dev/public.pem"
 ```
+
+要在 Renode 中验证签名和启动日志，请保留当前终端的环境变量，继续阅读 [MCXN947 Core 0 只读启动示例](renode_mcxn947/README.md)。该示例用刚才导出的 `$dev/public.pem` 构建 BOOT，并将 BOOT 和 APP 的符号一起归档。
 
 Windows 使用同名环境变量，将工具路径指向虚拟环境的 `Scripts\imgtool.exe`。若 `imgtool` 已在 PATH 中，可省略 `FLY_MCUBOOT_IMGTOOL`。构建时仅接受绝对路径指向的非加密 ECDSA P-256 PEM 私钥。不要把私钥复制到源代码、构建目录或交付包中。
 
