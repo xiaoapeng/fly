@@ -103,18 +103,36 @@ check_mcuboot() {
         vectors=$(read_hex vectors 8) && header=$(read_hex header 4) && phase=$(read_hex phase 4) ||
         fail 'Could not read MCUboot state. No firmware programmed.'
     busy='MCUboot update active or state unknown. Check mcuboot.py status, confirm the trial or reset to revert.'
+    native=no
+    case "$vectors" in
+        00[ce]00420?[13579bdf]??0[0-9ab]00)
+            case "$vectors" in ??????????0[0-3]0000) ;; *) native=yes ;; esac ;;
+    esac
+    mailbox_idle=no
+    case "$mailbox:$phase" in
+        464c5931*00000000:03000000)
+            if [ "$(printf '%s' "$mailbox" | cut -c9-16)" = "$(printf '%s' "$mailbox" | cut -c17-24)" ]; then
+                mailbox_idle=yes
+            fi ;;
+    esac
+    case "$header:$mailbox:$mailbox_idle" in 3db8f396:464c5931*:no) native=no ;; esac
+    # A known native reset vector permits application data in both slots.
+    if [ "$native" = yes ] && [ "$size" -eq 0 ] && [ "$expected" = native ]; then
+        return 0
+    fi
+    if [ "$native" = yes ] && [ "$expected" = offset-v1 ] && [ "$secondary" != ffffffffffffffffffffffffffffffff ]; then
+        fail 'MCUboot secondary slot has existing data at 0x131ff0. Check the migration layout and back up the data.'
+    fi
     [ "$secondary" = ffffffffffffffffffffffffffffffff ] || fail "$busy"
     primary=$(printf '%s' "$sector" | tail -c 96)
     magic=10002de15d29410b8d77679c110f1f8a
     idle=no
-    case "$vectors:$header:$mailbox" in
-        e0ff0520*:3db8f396:464c5931*00000000)
-            [ "$phase" = 03000000 ] || fail "$busy"
-            [ "$(printf '%s' "$mailbox" | cut -c9-16)" = "$(printf '%s' "$mailbox" | cut -c17-24)" ] || fail "$busy"
+    case "$native:$vectors:$header:$mailbox" in
+        no:e0ff0520*:3db8f396:*)
+            [ "$mailbox_idle" = yes ] || fail "$busy"
             printf '%s\n' "$primary" | grep -Eq "^(f{96}|01.{30}01.{30}$magic)$" || fail "$busy"
             idle=yes ;;
-        00[ce]00420?[13579bdf]??0[0-9ab]00:*)
-            case "$vectors" in ??????????0[0-3]0000) fail "$busy" ;; esac
+        yes:*)
             case "$primary" in *"$magic")
                 printf '%s\n' "$primary" | grep -Eq "^01.{30}01.{30}$magic$" || fail "$busy" ;;
             esac
@@ -123,8 +141,8 @@ check_mcuboot() {
                 dd if=/dev/zero bs=8192 count=1 2>/dev/null | LC_ALL=C tr '\000' '\377' > "$work/.primary-reset.bin"
                 [ "$(wc -c < "$work/.primary-reset.bin")" -eq 8192 ] || fail 'Cannot prepare MCUboot state sector.'
             fi ;;
-        *:3db8f396:*|*:*:464c5931*) fail "$busy" ;;
-        ffffffffffffffff:*) printf '%s\n' "$primary" | grep -Eq '^f{96}$' || fail "$busy" ;;
+        no:*:3db8f396:*|no:*:*:464c5931*) fail "$busy" ;;
+        no:ffffffffffffffff:*) printf '%s\n' "$primary" | grep -Eq '^f{96}$' || fail "$busy" ;;
         *) fail "$busy" ;;
     esac
     if [ "$size" -gt 0 ]; then
