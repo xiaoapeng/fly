@@ -36,7 +36,7 @@ function Get-RttAddress($Partition, $Scan) {
     $candidates = @(
         foreach ($line in [IO.File]::ReadAllLines($path, [Text.Encoding]::UTF8)) {
             $name, $version, $address = $line -split "`t", 3
-            if ($name -notmatch '^[a-z0-9][a-z0-9_.-]*$' -or $version -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$' -or
+            if ($name -notmatch '^[a-z0-9][a-z0-9_.-]*$' -or $version -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+(?:\+[0-9]+)?$' -or
                 $address -notmatch '^0x(?:0|[1-9a-f][0-9a-f]*)$') {
                 throw 'Invalid rtt-addresses.tsv. Extract a new copy of the package.'
             }
