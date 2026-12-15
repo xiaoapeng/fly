@@ -253,7 +253,7 @@ exit 0
         (extracted / "download.jlink").write_text(commands)
         (extracted / "jlink-settings.tsv").write_text(provider._settings_table(self.settings, commands))
         env = dict(os.environ, TMPDIR=str(self.project) + "/", JLINK_EXE=str(commander))
-        for mode in ("trial", "pending", "swap", "ok"):
+        for mode in ("trial", "pending", "swap", "busy", "ok"):
             with self.subTest(mode=mode):
                 env["FLY_TEST_STOP"] = mode
                 result = subprocess.run(["sh", extracted / "burn.sh"], cwd=self.project, env=env,
@@ -263,6 +263,8 @@ exit 0
                 if mode == "ok":
                     self.assertEqual(result.returncode, 0, (result.stderr, result.stdout))
                     self.assertIn('J-Link>loadfile', result.stdout)
+                    args = (extracted / "fixture-args.txt").read_text()
+                    self.assertIn("-SelectEmuBySN\n1234\n", args)
                 else:
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn("MCUboot update active", result.stderr)
@@ -273,6 +275,7 @@ exit 0
         app = dict(name="APP", address="0x10000", bin=dict(size=4000),
                    mcuboot=dict(boot_size=4, boot_sha256=digest))
         manifest = dict(chip="MCXN947", partitions=[app])
+        self.assertEqual(provider._mcx_guard(dict(chip="MCXN947", partitions=[dict(name="APP")])), "0 -")
         self.assertEqual(provider._mcx_guard(manifest), f"4 {digest}")
         boot = dict(name="BOOT", address="0x0", bin=dict(size=4, sha256=digest))
         manifest["partitions"].append(boot)
@@ -282,11 +285,13 @@ exit 0
             provider._mcx_guard(manifest)
 
         def check(mode, guard):
-            def save(args):
+            def save(args, stdout):
+                stdout.write(b"S/N: 1234\n")
                 folder = Path(args[-1]).parent
                 mailbox = bytearray(36)
                 mailbox[:4] = b"FLY1"
                 mailbox[32] = 4 if mode == "trial" else 0
+                mailbox[4] = 1 if mode == "busy" else 0
                 (folder / "mailbox").write_bytes(mailbox)
                 primary = bytearray(b"\xff" * 48)
                 if mode in ("swap", "confirmed"):
@@ -298,8 +303,9 @@ exit 0
                 (folder / "boot").write_bytes(b"BOOT")
                 return 0
             with patch.object(provider, "run_child", side_effect=save):
-                provider._check_mcx_state(Path("JLinkExe"), self.settings, self.project, guard)
-        for mode in ("pending", "trial", "swap"):
+                serial = provider._check_mcx_state(Path("JLinkExe"), self.settings, self.project, guard)
+                self.assertEqual(serial, "1234")
+        for mode in ("pending", "trial", "swap", "busy"):
             with self.assertRaisesRegex(ProviderError, "update active"):
                 check(mode, "0 -")
         check("confirmed", f"4 {digest}")

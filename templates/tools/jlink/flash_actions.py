@@ -33,7 +33,8 @@ def _mcx_guard(manifest):
     app = parts.get("APP", {})
     meta = app.get("mcuboot", {})
     if not meta.get("boot_sha256"):
-        return ""
+        # A raw APP can also overwrite a live swap or rollback.
+        return "0 -"
     size, digest = meta["boot_size"], meta["boot_sha256"]
     if (not 0 < size <= 65536 or not re.fullmatch("[a-f0-9]{64}", digest)
             or int(app["address"], 16) != 0x10000 or app["bin"]["size"] > 0x2e000):
@@ -55,9 +56,17 @@ def _check_mcx_state(commander, settings, folder, guard):
                 for name, (address, length) in reads.items()]
     script = folder / "preflight.jlink"
     script.write_text("\n".join([*commands, "qc", ""]), encoding="utf-8")
-    status = run_child([commander, *_commander_args(settings), "-CommandFile", tool_path(commander, script)])
+    log = folder / "preflight.log"
+    with log.open("wb") as output:
+        status = run_child([commander, *_commander_args(settings), "-CommandFile", tool_path(commander, script)],
+                           stdout=output)
+    report = log.read_text(encoding="utf-8", errors="replace")
+    print(report, end="", flush=True)
     if status:
         raise tool_failed("J-Link MCUboot state check", status)
+    serials = re.findall(r"^S/N:[ \t]*([1-9][0-9]*)[ \t]*$", report, re.MULTILINE)
+    if len(serials) != 1:
+        raise ProviderError("TOOL_FAILED", "Cannot identify one J-Link probe. No firmware programmed.")
     state = {}
     for name, (_, length) in reads.items():
         file = folder / name
@@ -69,13 +78,15 @@ def _check_mcx_state(commander, settings, folder, guard):
     primary = state["primary"]
     blank = primary == b"\xff" * 48
     confirmed = primary[0] == primary[16] == 1 and primary[32:] == bytes.fromhex("10002de15d29410b8d77679c110f1f8a")
-    if (state["secondary"] != b"\xff" * 16 or (running and mailbox[32:] != bytes(4))
+    if (state["secondary"] != b"\xff" * 16
+            or (running and (mailbox[32:] != bytes(4) or mailbox[4:8] != mailbox[8:12]))
             or not (blank or (running and confirmed))):
         raise ProviderError("TOOL_FAILED", "MCUboot update active or state unknown. Check mcuboot.py status; "
                             "confirm the trial or reset to revert before programming.")
     if int(size) and (not running or hashlib.sha256(state["boot"]).hexdigest() != digest):
         raise ProviderError("TOOL_FAILED", "APP-only requires the matching BOOT and a running confirmed APP. "
                             "For initial installation use flash-run default.")
+    return serials[0]
 
 
 def _command_body(partitions, filenames, completion=None):
@@ -117,11 +128,12 @@ def flash_run(request, path, manifest, settings):
         script = Path(work) / "download.jlink"
         completion = Path(work) / "completed.log"
         guard = _mcx_guard(manifest)
+        args = _commander_args(settings)
         if guard:
-            _check_mcx_state(commander, settings, Path(work), guard)
+            args.extend(["-SelectEmuBySN", _check_mcx_state(commander, settings, Path(work), guard)])
         commands = _command_body(partitions, filenames, tool_path(commander, completion))
         script.write_text(commands, encoding="utf-8")
-        status = run_child([commander, *_commander_args(settings), "-CommandFile", tool_path(commander, script)])
+        status = run_child([commander, *args, "-CommandFile", tool_path(commander, script)])
         if status:
             raise tool_failed("J-Link Commander", status)
         if not completion.is_file() or not completion.stat().st_size:
