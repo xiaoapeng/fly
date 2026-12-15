@@ -26,6 +26,44 @@ function Get-JLinkSettings {
     return $settings
 }
 
+function Read-McxState($Name, $Length) {
+    $data = [IO.File]::ReadAllBytes((Join-Path $burnWork $Name))
+    if ($data.Length -ne $Length) { throw "Incomplete MCUboot $Name read. Nothing programmed." }
+    return [BitConverter]::ToString($data).Replace('-', '')
+}
+
+function Confirm-McxState([int]$Size, $Expected) {
+    if ($Size -gt 65536) { throw 'Invalid MCUboot BOOT size.' }
+    $reads = @(
+        "SaveBin `"$(Join-Path $burnWork mailbox)`", 0x20054000, 0x24"
+        "SaveBin `"$(Join-Path $burnWork primary)`", 0x3ffd0, 0x30"
+        "SaveBin `"$(Join-Path $burnWork secondary)`", 0x131ff0, 0x10"
+    )
+    if ($Size -gt 0) {
+        $reads += "SaveBin `"$(Join-Path $burnWork boot)`", 0x0, 0x$($Size.ToString('x'))"
+    }
+    $reads += 'qc'
+    [IO.File]::WriteAllLines($scriptPath, $reads, [Text.UTF8Encoding]::new($false))
+    & $commander @nativeArgs
+    if ($LASTEXITCODE -ne 0) { throw 'Could not check MCUboot state.' }
+    $mailbox = Read-McxState mailbox 36
+    $primary = Read-McxState primary 48
+    $secondary = Read-McxState secondary 16
+    $running = $mailbox.StartsWith('464C5931')
+    $confirmed = $running -and $primary -match '^01.{30}01.{30}10002de15d29410b8d77679c110f1f8a$'
+    if ($secondary -ne ('F' * 32) -or ($running -and -not $mailbox.EndsWith('00000000')) -or
+        ($primary -ne ('F' * 96) -and -not $confirmed)) {
+        throw 'MCUboot update active or state unknown. Check mcuboot.py status, confirm the trial or reset to revert.'
+    }
+    if ($Size -gt 0) {
+        $boot = Join-Path $burnWork boot
+        if (-not $running -or ([IO.FileInfo]::new($boot)).Length -ne $Size -or
+            (Get-FileHash -LiteralPath $boot -Algorithm SHA256).Hash -ne $Expected) {
+            throw 'APP-only requires a running confirmed APP and matching BOOT. Use the full package first.'
+        }
+    }
+}
+
 function Get-RttAddress($Partition, $Scan) {
     if ($Scan) {
         [Console]::WriteLine('RTT address: scanning as requested.')
@@ -142,10 +180,16 @@ try {
         $commands = [Text.Encoding]::UTF8.GetString($bytes)
         if (-not $commands.EndsWith("qc`n")) { throw 'Incomplete download.jlink. Extract a fresh ZIP.' }
         $commands = $commands.Substring(0, $commands.Length - 3) + "Log `"$receipt`"`nqc`n"
-        [IO.File]::WriteAllText($scriptPath, $commands, [Text.UTF8Encoding]::new($false))
         $nativeArgs = @('-ExitOnError', '1', '-NoGui', '1', '-AutoConnect', '1',
             '-Device', $settings.device, '-If', $settings.interface, '-Speed', $settings.speed,
             '-JTAGConf', $settings.scan_chain, '-CommandFile', $scriptPath)
+        if ($commands.StartsWith("qc`n")) {
+            $stage = 'checking MCUboot update state'
+            if ($commands -notmatch '^qc\n// MCUboot ([0-9]+) (-|[0-9a-f]{64})\n') { throw 'Invalid MCUboot guard.' }
+            $commands = $commands.Substring($Matches[0].Length)
+            Confirm-McxState $Matches[1] $Matches[2]
+        }
+        [IO.File]::WriteAllText($scriptPath, $commands, [Text.UTF8Encoding]::new($false))
         $stage = 'programming and verifying firmware'
         [Console]::WriteLine("Programming and verifying $($settings.device) via $($settings.interface)...")
         & $commander @nativeArgs

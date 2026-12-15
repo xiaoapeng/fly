@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 from platform import system
 import shutil
@@ -20,6 +21,61 @@ from firmware_payload import manifest_file, read_verified_manifest_bytes
 from firmware_zip import publish_new_zip, select_zip_path
 from jlink_support import asset_directory, check_tool, device_settings, materialized, offline_assets, tool, tool_path
 from provider_runtime import ProviderError, provider_main, require_tool, run_child, tool_failed, validate_artifact
+
+
+# The port reserves a whole sector at the end of each slot. Check both
+# persistent trailers, including before the APP has initialized its mailbox.
+# The same rules are shipped to the offline launchers (no Python required).
+def _mcx_guard(manifest):
+    if manifest.get("chip") != "MCXN947":
+        return ""
+    parts = {p["name"]: p for p in manifest["partitions"]}
+    app = parts.get("APP", {})
+    meta = app.get("mcuboot", {})
+    if not meta.get("boot_sha256"):
+        return ""
+    size, digest = meta["boot_size"], meta["boot_sha256"]
+    if (not 0 < size <= 65536 or not re.fullmatch("[a-f0-9]{64}", digest)
+            or int(app["address"], 16) != 0x10000 or app["bin"]["size"] > 0x2e000):
+        raise ProviderError("ARTIFACT_INVALID", "Incompatible MCXN947 MCUboot layout")
+    if "BOOT" in parts:
+        boot = parts["BOOT"]
+        if (int(boot["address"], 16) or boot["bin"]["sha256"] != digest or boot["bin"]["size"] != size):
+            raise ProviderError("ARTIFACT_INVALID", "MCUboot APP requires a different BOOT binary")
+        size, digest = 0, "-"
+    return f"{size} {digest}"
+
+
+def _check_mcx_state(commander, settings, folder, guard):
+    size, digest = guard.split()
+    reads = {"mailbox": (0x20054000, 36), "primary": (0x3ffd0, 48), "secondary": (0x131ff0, 16)}
+    if int(size):
+        reads["boot"] = (0, int(size))
+    commands = [f'SaveBin "{tool_path(commander, folder / name)}", {address:#x}, {length:#x}'
+                for name, (address, length) in reads.items()]
+    script = folder / "preflight.jlink"
+    script.write_text("\n".join([*commands, "qc", ""]), encoding="utf-8")
+    status = run_child([commander, *_commander_args(settings), "-CommandFile", tool_path(commander, script)])
+    if status:
+        raise tool_failed("J-Link MCUboot state check", status)
+    state = {}
+    for name, (_, length) in reads.items():
+        file = folder / name
+        if not file.is_file() or file.stat().st_size != length:
+            raise ProviderError("TOOL_FAILED", f"Cannot read MCUboot {name}. No firmware programmed.")
+        state[name] = file.read_bytes()
+    mailbox = state["mailbox"]
+    running = mailbox[:4] == b"FLY1"
+    primary = state["primary"]
+    blank = primary == b"\xff" * 48
+    confirmed = primary[0] == primary[16] == 1 and primary[32:] == bytes.fromhex("10002de15d29410b8d77679c110f1f8a")
+    if (state["secondary"] != b"\xff" * 16 or (running and mailbox[32:] != bytes(4))
+            or not (blank or (running and confirmed))):
+        raise ProviderError("TOOL_FAILED", "MCUboot update active or state unknown. Check mcuboot.py status; "
+                            "confirm the trial or reset to revert before programming.")
+    if int(size) and (not running or hashlib.sha256(state["boot"]).hexdigest() != digest):
+        raise ProviderError("TOOL_FAILED", "APP-only requires the matching BOOT and a running confirmed APP. "
+                            "For initial installation use flash-run default.")
 
 
 def _command_body(partitions, filenames, completion=None):
@@ -60,6 +116,9 @@ def flash_run(request, path, manifest, settings):
     with tempfile.TemporaryDirectory(prefix="fly-jlink-") as work:
         script = Path(work) / "download.jlink"
         completion = Path(work) / "completed.log"
+        guard = _mcx_guard(manifest)
+        if guard:
+            _check_mcx_state(commander, settings, Path(work), guard)
         commands = _command_body(partitions, filenames, tool_path(commander, completion))
         script.write_text(commands, encoding="utf-8")
         status = run_child([commander, *_commander_args(settings), "-CommandFile", tool_path(commander, script)])
@@ -220,7 +279,11 @@ def _reusable_digest(path, members):
 def _stage_zip(staged, path, manifest, settings, assets, launchers):
     partitions = manifest["partitions"]
     records = list(_files(partitions))
+    guard = _mcx_guard(manifest)
     commands = _command_body(partitions, [part["bin"]["path"] for part in partitions])
+    if guard:
+        # Running the raw command file must never bypass the preflight.
+        commands = f"qc\n// MCUboot {guard}\n" + commands
     scripts = {**launchers,
                "download.jlink": commands,
                "jlink-settings.tsv": _settings_table(settings, commands),
