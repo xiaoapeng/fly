@@ -77,11 +77,13 @@ The package owns the mapping table:
 
 The M7 port includes the r0p1 exception return workaround and supports later core revisions. [Upstream M7 port guidance](https://github.com/FreeRTOS/FreeRTOS-Kernel/blob/V11.1.0/portable/GCC/ARM_CM7/ReadMe.txt)
 
-Users do **not** select a port. Architecture Kconfig only declares generic hardware/startup facts; this package maps them to the portable path.
+The package selects a port from the hardware and startup settings declared by the architecture Kconfig.
 
-## Mutex with other OS packages
+<a name="mutex-with-other-os-packages"></a>
 
-`package/scheduler/Kconfig` is the **only** scheduler mutual-exclusion authority. This package performs no cross-OS validation; if a hand-edited `.config` accidentally pins both scheduler legs to `y`, kconfiglib normalizes the choice to the leg declared later in `scheduler/Kconfig` (FreeRTOS) and the eventhub-os sub-config stays hidden.
+## Scheduler selection
+
+[Scheduler Kconfig](../Kconfig) defines the mutually exclusive choices. The build rejects a selection that conflicts with a template’s required scheduler. For template requirements and defaults, see [RTOS selection](../../../docs/reference/rtos-choice.md).
 
 ## Version selection
 
