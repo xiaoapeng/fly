@@ -19,6 +19,12 @@ _SIGNED_TLVS = struct.Struct("<HH HH32s HH32s HH")
 _P256_SPKI = bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d03010703420004")
 
 
+class ImgtoolError(ValueError):
+    def __init__(self, reason, code="TOOL_FAILED"):
+        self.code = code
+        super().__init__(f"{reason}. Install imgtool==2.5.0 or set FLY_MCUBOOT_IMGTOOL to its executable")
+
+
 def _imgtool(*args):
     exe = os.environ.get("FLY_MCUBOOT_IMGTOOL") or "imgtool"
     # Do not echo the key location, the environment or tool diagnostics that
@@ -26,9 +32,16 @@ def _imgtool(*args):
     try:
         result = subprocess.run([exe, *args], stdin=subprocess.DEVNULL,
                                 capture_output=True, timeout=60)
-    except (OSError, subprocess.TimeoutExpired):
-        raise ValueError("Install imgtool==2.5.0 or set FLY_MCUBOOT_IMGTOOL to its executable") from None
+    except FileNotFoundError:
+        raise ImgtoolError("Cannot find imgtool", "TOOL_MISSING") from None
+    except subprocess.TimeoutExpired:
+        raise ImgtoolError(f"imgtool {args[0]} timed out after 60 seconds") from None
+    except OSError:
+        raise ImgtoolError("Cannot execute imgtool") from None
     if result.returncode:
+        # imgtool 2.5.0 verify exits 1 when the image fails validation.
+        if args[0] == "version" or (args[0] == "verify" and result.returncode != 1):
+            raise ImgtoolError(f"imgtool {args[0]} exited with status {result.returncode}")
         hint = {
             "keyinfo": "set FLY_MCUBOOT_SIGNING_KEY to an unencrypted private PEM",
             "getpub": "check FLY_MCUBOOT_SIGNING_KEY (unencrypted ECDSA-P256 PEM required)",
@@ -37,6 +50,11 @@ def _imgtool(*args):
         }.get(args[0], "install imgtool==2.5.0")
         raise ValueError(f"MCUboot imgtool {args[0]} failed: {hint}")
     return result.stdout
+
+
+def _check_imgtool_version():
+    if _imgtool("version").strip() != b"2.5.0":
+        raise ImgtoolError("Unsupported MCUboot imgtool version")
 
 
 def _settings(version, header_size, slot_size, align):
@@ -75,8 +93,15 @@ def verify_image(binary, metadata):
     header, slot, align = metadata["header_size"], metadata["slot_size"], metadata["align"]
     version = _settings(metadata["version"], header, slot, align)
     key_hash = _key_hash(metadata["public_key"])
-    if len(binary) < 32 or len(binary) > slot:
-        raise ValueError("MCUboot image truncated or exceeds slot capacity")
+    if len(binary) < 32:
+        raise ValueError("MCUboot image truncated")
+    # imgtool 2.5.0 Image._trailer_size for our unencrypted swap profile:
+    # three writes per sector, four aligned flags and aligned 16-byte magic.
+    max_align = max(8, align)
+    reserved = 128 * 3 * align + 4 * max_align + max(16, max_align)
+    if len(binary) + reserved > slot:
+        raise ValueError(f"MCUboot image ({len(binary)} bytes) plus swap status ({reserved} bytes) "
+                         f"exceeds slot capacity ({slot} bytes)")
     magic, load, offset, protected, size, flags, *actual = struct.unpack_from("<IIHHIIBBHI", binary)
     if (magic != 0x96F3B83D or load or protected or flags or not size or offset != header
             or tuple(actual) != version):
@@ -97,6 +122,7 @@ def verify_image(binary, metadata):
             or (key_type, key_len) != (0x01, 32) or fingerprint != key_hash
             or sig_type != 0x22 or sig_len < 8 or signature[0] != 0x30 or signature[1] != sig_len - 2):
         raise ValueError("Invalid MCUboot digest, signing key hash or signature TLV")
+    _check_imgtool_version()
     with TemporaryDirectory(prefix="fly-mcuboot-verify-") as folder:
         image = Path(folder) / "image.bin"
         public = Path(folder) / "public.pem"
@@ -111,8 +137,7 @@ def sign(args):
     key = os.environ.get("FLY_MCUBOOT_SIGNING_KEY")
     if not key or not Path(key).is_absolute() or not Path(key).is_file():
         raise ValueError("Set FLY_MCUBOOT_SIGNING_KEY to an absolute path to a private ECDSA-P256 PEM")
-    if _imgtool("version").strip() != b"2.5.0":
-        raise ValueError("MCUboot requires imgtool==2.5.0")
+    _check_imgtool_version()
     _imgtool("keyinfo", "-k", key, "--require", "private")
     public = _imgtool("getpub", "-k", key, "-e", "pem").decode("ascii").replace("\r\n", "\n")
     _key_hash(public)

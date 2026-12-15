@@ -206,7 +206,8 @@ def _verify_partition(manifest_path, part, claimed):
             raise ValueError("ELF load address differs from recorded objcopy load address")
         image.verify_debug_file(debug_name, debug)
     except ValueError as error:
-        raise ArtifactError(f"Partition {name}: {error}", "ARTIFACT_MISMATCH", partition=name) from error
+        code = getattr(error, "code", "ARTIFACT_MISMATCH")
+        raise ArtifactError(f"Partition {name}: {error}", code, partition=name) from error
 
 
 def _validate_ranges(partitions):
@@ -413,7 +414,8 @@ def _write_symbols(package, name, snapshot, part, objcopy_tool, objcopy_version)
             if export.read_bytes() != payload:
                 raise ValueError("raw BIN differs from objcopy export")
     except (ValueError, subprocess.CalledProcessError) as error:
-        raise ArtifactError(f"Partition {name}: {error}", "ARTIFACT_MISMATCH", partition=name) from error
+        code = getattr(error, "code", "ARTIFACT_MISMATCH")
+        raise ArtifactError(f"Partition {name}: {error}", code, partition=name) from error
     part["symbols"] = {"elf": _record(elf_path, content), "debug_file": debug_file}
     part["objcopy"] = {"rule_version": OBJCOPY_RULE_VERSION, "tool_version": objcopy_version,
                        "args": list(OBJCOPY_ARGS), "load_address": hex(lma)}
