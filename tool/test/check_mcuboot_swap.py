@@ -78,6 +78,10 @@ def exercise(project, env, renode, images):
             name = f"packet-{sequence}.bin"
             (project / name).write_bytes(payload)
             script.append(f"sysbus LoadBinary @{name} 0x20054040")
+        # The mapped SYSCON has no clock/reset model. Require both APP and
+        # BOOT to enable the FMU clock independently of previous commands.
+        if op in (begin, reset):
+            script.append("sysbus WriteDoubleWord 0x40000a18 0")
         if interrupt:
             script.extend(["sysbus WriteDoubleWord 0x20054f04 0", f"sysbus WriteDoubleWord 0x20054f00 {interrupt}"])
         script.extend([f"sysbus WriteDoubleWord 0x20054004 {sequence}", f'emulation RunFor "{seconds:.3f}"'])
