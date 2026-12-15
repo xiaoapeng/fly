@@ -53,7 +53,7 @@ fail() {
 # Check a private copy before inserting a per-run receipt after the final Go.
 base=${TMPDIR:-/tmp}
 work=$(mktemp -d "${base%/}/fly-jlink.XXXXXXXX") || fail 'Check writable temporary storage.'
-trap 'rm -f "$work/source" "$work/download.jlink" "$work/completed.log" "$work/check.jlink" "$work/preflight.log" "$work/mailbox" "$work/primary" "$work/secondary" "$work/boot"; rmdir "$work"' EXIT
+trap 'rm -f "$work"/*.bin "$work/source" "$work/download.jlink" "$work/completed.log" "$work/check.jlink" "$work/preflight.log" "$work/mailbox" "$work/primary" "$work/secondary" "$work/boot"; rmdir "$work"' EXIT
 trap 'printf "J-Link programming interrupted. Check the target before retrying.\n" >&2; exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
@@ -125,7 +125,8 @@ if [ "$(sed -n '1p' "$work/source")" = qc ]; then
     while IFS=' ' read -r prefix tag expected file; do
         [ "$prefix $tag" = '// SHA256' ] || continue
         case "$file" in ''|*[!A-Za-z0-9_.-]*) fail 'Invalid MCUboot package filename.' ;; esac
-        actual=$(file_sha "$file") && [ "$actual" = "$expected" ] ||
+        cp "./$file" "$work/$file" || fail "Cannot stage $file."
+        actual=$(file_sha "$work/$file") && [ "$actual" = "$expected" ] ||
             fail "Missing or changed $file. Extract a fresh copy of this package."
         first=$((first + 1))
     done < "$work/source"
@@ -141,8 +142,16 @@ receipt="$work/completed.log"
         printf 'VerifyBin "%s/secondary", 0x131ff0\n' "$work" || exit 1
         printf 'VerifyBin "%s/primary", 0x3ffd0\n' "$work" || exit 1
         printf 'VerifyBin "%s/mailbox", 0x20054000\n' "$work" || exit 1
+        # Expand only the generated relative BIN paths, preserving spaces.
+        FLY_STAGE="$work" awk -v first="$first" '
+            NR < first || $0 == "qc" { next }
+            /^loadfile "/ { print "loadfile \"" ENVIRON["FLY_STAGE"] "/" substr($0, 11); next }
+            { print }
+        ' "$work/source" || exit 1
+    else
+        sed '$d' "$work/source" || exit 1
     fi
-    sed -n "${first},\$ { \$!p; }" "$work/source" && printf 'Log "%s"\nqc\n' "$receipt"
+    printf 'Log "%s"\nqc\n' "$receipt"
 } > "$script" || fail 'Cannot prepare commands. Check temporary storage.'
 
 printf 'Programming %s using %s at %s kHz.\n' "$device" "$interface" "$speed"

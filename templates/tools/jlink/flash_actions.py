@@ -32,7 +32,11 @@ def _mcx_guard(manifest):
     parts = {p["name"]: p for p in manifest["partitions"]}
     app = parts.get("APP", {})
     meta = app.get("mcuboot", {})
-    if not meta.get("boot_sha256"):
+    bound = [p["name"] for p in manifest["partitions"] if "boot_sha256" in p.get("mcuboot", {})]
+    if bound and (bound != ["APP"] or set(parts) not in ({"APP"}, {"BOOT", "APP"})
+                  or len(parts) != len(manifest["partitions"])):
+        raise ProviderError("ARTIFACT_INVALID", "MCXN947 MCUboot permits only APP or BOOT + APP")
+    if not bound:
         # A raw APP can also overwrite a live swap or rollback.
         return "0 -"
     size, digest = meta["boot_size"], meta["boot_sha256"]
@@ -136,6 +140,17 @@ def flash_run(request, path, manifest, settings):
         args = _commander_args(settings)
         checks = ""
         if guard:
+            # The published archive can change while the user connects the
+            # probe. Verify and program only our private, per-run copy.
+            filenames = []
+            for part in partitions:
+                record = part["bin"]
+                copy = Path(work) / record["path"]
+                shutil.copyfile(manifest_file(path, record), copy)
+                with copy.open("rb") as stream:
+                    if copy.stat().st_size != record["size"] or _digest(stream) != record["sha256"]:
+                        raise ProviderError("ARTIFACT_MISMATCH", f"{copy.name} changed before programming")
+                filenames.append(tool_path(commander, copy))
             serial, checks = _check_mcx_state(commander, settings, Path(work), guard)
             args.extend(["-SelectEmuBySN", serial])
         commands = checks + _command_body(partitions, filenames, tool_path(commander, completion))

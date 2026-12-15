@@ -202,11 +202,14 @@ try {
             $commands = $commands.Substring($Matches[0].Length)
             while ($commands -match '^// SHA256 ([0-9a-f]{64}) ([A-Za-z0-9_.-]+)\n') {
                 $file = Require-File $Matches[2]
-                if ((Get-BytesDigest ([IO.File]::ReadAllBytes($file))) -ne $Matches[1]) {
+                $copy = Join-Path $burnWork $Matches[2]
+                [IO.File]::Copy($file, $copy)
+                if ((Get-BytesDigest ([IO.File]::ReadAllBytes($copy))) -ne $Matches[1]) {
                     throw "Changed $file. Extract a fresh copy of this package."
                 }
                 $commands = $commands.Substring($Matches[0].Length)
             }
+            $commands = $commands.Replace('loadfile "', 'loadfile "' + $burnWork + [IO.Path]::DirectorySeparatorChar)
             $serial = Confirm-McxState $bootSize $bootHash
             $nativeArgs = @('-SelectEmuBySN', $serial) + $nativeArgs
             # ExitOnError checks the captured state before reset or halt.
