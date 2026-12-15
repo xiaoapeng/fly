@@ -89,6 +89,8 @@ python3 mcuboot.py status
 
 逐步核对版本和状态。V2 首次升级后应处于 `trial`，自检通过、显式确认和复位后应为 V2 `confirmed`。V3 试启动后直接复位，预期回到已确认的 V2。也可以先用 `download [APP.signed.bin]` 验证并暂存镜像，再用 `request-test` 请求试启动并复位。
 
+查看 [FRDM-MCXN947 实板 RTT 截图](images/mcuboot-mcx-rtt.png)。BOOT 的 `Installing trial image` 表示正在安装试启动镜像，`Restoring confirmed image` 表示正在恢复已确认的镜像。APP 最后输出 `2.0.0+0 state=confirmed`，表明已回到确认过的 V2。BOOT 和 APP 的日志分次读取，截图按读取顺序展示。
+
 ## 接入产品和验收恢复
 
 - 演示通道位于 `app/biz/update.c` 和 `mcuboot.py`。用产品实际的网络或通信协议接收签名文件，调用 SDK 的 [更新接口](../../package/mcuboot/mcxn947/fly_update.h)。在应用上下文串行调用 `fly_update_begin`（完整文件的长度与 SHA-256）、`fly_update_write`（连续写入）、`fly_update_finish`（完整性和签名检查），通过后再请求试启动和复位。
