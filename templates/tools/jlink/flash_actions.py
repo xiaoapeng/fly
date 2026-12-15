@@ -6,6 +6,7 @@ import os
 import re
 from pathlib import Path
 from platform import system
+import runpy
 import shutil
 import stat
 import sys
@@ -13,7 +14,8 @@ import tempfile
 from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile, ZipInfo
 from zlib import error as CompressionError
 
-sys.path.insert(0, str(Path(os.environ["FLY_SDK_DIR"]) / "tool" / "python"))
+SDK_ROOT = Path(os.environ["FLY_SDK_DIR"]).resolve()
+sys.path.insert(0, str(SDK_ROOT / "tool" / "python"))
 
 from file_lock import file_lock
 from firmware_elf import ElfImage
@@ -23,45 +25,51 @@ from jlink_support import asset_directory, check_tool, device_settings, material
 from provider_runtime import ProviderError, provider_main, require_tool, run_child, tool_failed, validate_artifact
 
 
-# The port reserves a whole sector at the end of each slot. Check both
-# persistent trailers, including before the APP has initialized its mailbox.
-# The same rules are shipped to the offline launchers (no Python required).
-def _mcx_guard(manifest):
-    if manifest.get("chip") != "MCXN947":
-        return ""
-    parts = {p["name"]: p for p in manifest["partitions"]}
-    app = parts.get("APP", {})
-    meta = app.get("mcuboot", {})
-    bound = [p["name"] for p in manifest["partitions"] if "boot_sha256" in p.get("mcuboot", {})]
-    if bound and (bound != ["APP"] or set(parts) not in ({"APP"}, {"BOOT", "APP"})
-                  or len(parts) != len(manifest["partitions"])):
-        raise ProviderError("ARTIFACT_INVALID", "MCXN947 MCUboot permits only APP or BOOT + APP")
-    if not bound:
-        if any("mcuboot" in p for p in parts.values()):
-            return "0 -" if "BOOT" in parts and int(parts["BOOT"]["address"], 16) == 0 else "0 legacy"
-        # A raw APP can also overwrite a live swap or rollback.
-        return "0 native" if app.get("address") == "0x0" and "BOOT" not in parts else "0 -"
-    size, digest = meta["boot_size"], meta["boot_sha256"]
-    if (not 0 < size <= 65536 or not re.fullmatch("[a-f0-9]{64}", digest)
-            or int(app["address"], 16) != 0x10000 or app["bin"]["size"] > 0x2e000):
-        raise ProviderError("ARTIFACT_INVALID", "Incompatible MCXN947 MCUboot layout")
-    if "BOOT" in parts:
-        boot = parts["BOOT"]
-        if (int(boot["address"], 16) or boot["bin"]["sha256"] != digest or boot["bin"]["size"] != size):
-            raise ProviderError("ARTIFACT_INVALID", "MCUboot APP requires a different BOOT binary")
-        return "0 offset-v1"
-    return f"{size} {digest}"
+def _programming_adapter(chip, board=None):
+    # SDK-owned declarations decide what runs. An archive cannot choose code.
+    index = SDK_ROOT / "templates/tools/jlink/programming-adapters.json"
+    try:
+        adapters = json.loads(index.read_text(encoding="utf-8"))
+        if not isinstance(adapters, dict):
+            raise ValueError(f"Invalid adapter registry at {index}")
+        entry = adapters.get(chip)
+        if entry is None:
+            return None
+        if not isinstance(entry, dict) or not isinstance(entry.get("boards", {}), dict):
+            raise ValueError(f"Invalid J-Link adapter entry for {chip}")
+        location = entry.get("boards", {}).get(board, entry.get("default"))
+        if location is None:
+            return None
+        directory = (SDK_ROOT / location).resolve()
+        directory.relative_to(SDK_ROOT)
+        if not (directory / "jlink.py").is_file():
+            raise ValueError(f"Missing J-Link adapter at {directory}")
+        return directory
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise ProviderError("TOOL_MISSING", f"Restore J-Link programming adapters from the SDK: {error}") from error
 
 
-def _check_mcx_state(commander, settings, folder, guard):
-    size, digest = guard.split()
-    if digest == "legacy":
-        raise ProviderError("ARTIFACT_INVALID", "Legacy signed APP has no compatible BOOT binding. "
-                            "Use its original SDK and matching BOOT, or rebuild a bound APP.")
-    reads = {"mailbox": (0x20054000, 36), "primary": (0x3e000, 8192), "secondary": (0x131ff0, 16),
-             "vectors": (0, 8), "header": (0x10000, 4), "phase": (0x2005fff0, 4)}
-    if int(size):
-        reads["boot"] = (0, int(size))
+def _programming_guard(adapter, manifest):
+    if adapter is not None:
+        return runpy.run_path(str(adapter / "jlink.py"))["guard"](manifest)
+    if any("boot_sha256" in part.get("mcuboot", {}) for part in manifest["partitions"]):
+        raise ProviderError("INCOMPATIBLE_TARGET", "No J-Link programming adapter for this BOOT-bound image.")
+    return ""
+
+
+def _programming_preflight(adapter, commander, settings, folder, guard):
+    preflight = runpy.run_path(str(adapter / "jlink.py"))["preflight"]
+
+    def capture(reads):
+        return _capture_state(commander, settings, folder, reads)
+
+    def path_for(path):
+        return tool_path(commander, path)
+
+    return preflight(capture, path_for, folder, guard)
+
+
+def _capture_state(commander, settings, folder, reads):
     commands = [f'SaveBin "{tool_path(commander, folder / name)}", {address:#x}, {length:#x}'
                 for name, (address, length) in reads.items()]
     script = folder / "preflight.jlink"
@@ -83,63 +91,7 @@ def _check_mcx_state(commander, settings, folder, guard):
         if not file.is_file() or file.stat().st_size != length:
             raise ProviderError("EXECUTION_ERROR", f"Cannot read MCUboot {name}. No firmware programmed.")
         state[name] = file.read_bytes()
-    mailbox = state["mailbox"]
-    # Identify the installed firmware independently of the incoming package.
-    # BOOT uses a separate stack and remains present while slot 0 is erased.
-    vectors = state["vectors"]
-    sp = int.from_bytes(vectors[:4], "little")
-    pc = int.from_bytes(vectors[4:], "little")
-    native = sp in (0x2004e000, 0x2004c000) and 0x400 < pc < 0xc0000 and pc & 1
-    erased = vectors == b"\xff" * 8
-    running = mailbox[:4] == b"FLY1"
-    signed = state["header"] == bytes.fromhex("3db8f396")
-    mailbox_idle = (state["phase"] == b"\x03\0\0\0" and running
-                    and mailbox[32:] == bytes(4) and mailbox[4:8] == mailbox[8:12])
-    if signed and running and not mailbox_idle:
-        native = False
-    primary = state["primary"][-48:]
-    magic = bytes.fromhex("10002de15d29410b8d77679c110f1f8a")
-    blank = primary == b"\xff" * 48
-    confirmed = primary[0] == primary[16] == 1 and primary[32:] == magic
-    # With a known native reset vector and a raw incoming package, both
-    # addresses can hold application data instead of swap status.
-    native_reflash = native and size == "0" and digest == "native"
-    # A short native APP leaves the previous signed header, confirmed trailer
-    # and RAM intact. Its reset vector, not those stale bytes, now owns boot.
-    plain = native and (primary[32:] != magic or confirmed)
-    factory = erased and not signed and not running and blank
-    idle = sp == 0x2005ffe0 and signed and mailbox_idle and (blank or confirmed)
-    if not native_reflash and (state["secondary"] != b"\xff" * 16 or not (plain or factory or idle)):
-        if native and digest == "offset-v1" and state["secondary"] != b"\xff" * 16:
-            raise ProviderError("INCOMPATIBLE_TARGET", "MCUboot secondary slot has existing data at 0x131ff0. "
-                                "No firmware programmed. Check the migration layout and back up the data.")
-        reason = "MCUboot update active or state unknown"
-        if running and mailbox[32:] == b"\x04\0\0\0":
-            reason = "MCUboot update active (trial)"
-        raise ProviderError("INCOMPATIBLE_TARGET", f"{reason}. No firmware programmed. "
-                            "Run python3 mcuboot.py status from the MCUboot project. "
-                            "For a trial, run python3 mcuboot.py confirm to keep it or "
-                            "python3 mcuboot.py reset to roll back before programming.")
-    if int(size) and (not idle or hashlib.sha256(state["boot"]).hexdigest() != digest):
-        raise ProviderError("INCOMPATIBLE_TARGET", "APP-only requires the matching BOOT and a running confirmed APP. "
-                            "For initial installation use flash-run default.")
-    # Re-read the approved snapshot in the exclusive programming session.
-    # With ExitOnError=1 a mismatch exits before the first reset/halt. Check
-    # the request/ack pair last, immediately before Commander takes control.
-    checks = "".join(f'VerifyBin "{tool_path(commander, folder / name)}", {address:#x}\n'
-                     for name, (address, _) in reversed(reads.items()))
-    if plain and digest == "offset-v1" and state["primary"] != b"\xff" * 8192:
-        # The last primary sector was program space in the old application.
-        # LoadFile may skip blank data. Keep both erase endpoints inside this
-        # sector and verify all 8 KiB before installing either executable.
-        sector = folder / ".primary-reset.bin"
-        sector.write_bytes(b"\xff" * 8192)
-        file = tool_path(commander, sector)
-        print("Initializing MCUboot primary state sector [0x3e000, 0x40000).", flush=True)
-        checks += ('exec SetDisableSkipBlankDataOnProg = 1\nr\nh\n'
-                   f'loadfile "{file}" 0x3e000\nVerifyBin "{file}", 0x3e000\n'
-                   'exec SetDisableSkipBlankDataOnProg = 0\n')
-    return serials[0], checks
+    return serials[0], state
 
 
 def _command_body(partitions, filenames, completion=None):
@@ -180,7 +132,8 @@ def flash_run(request, path, manifest, settings):
     with tempfile.TemporaryDirectory(prefix="fly-jlink-") as work:
         script = Path(work) / "download.jlink"
         completion = Path(work) / "completed.log"
-        guard = _mcx_guard(manifest)
+        adapter = _programming_adapter(manifest["chip"], request.get("board", {}).get("id"))
+        guard = _programming_guard(adapter, manifest)
         args = _commander_args(settings)
         checks = ""
         if guard:
@@ -195,7 +148,7 @@ def flash_run(request, path, manifest, settings):
                     if copy.stat().st_size != record["size"] or _digest(stream) != record["sha256"]:
                         raise ProviderError("ARTIFACT_MISMATCH", f"{copy.name} changed before programming")
                 filenames.append(tool_path(commander, copy))
-            serial, checks = _check_mcx_state(commander, settings, Path(work), guard)
+            serial, checks = _programming_preflight(adapter, commander, settings, Path(work), guard)
             args.extend(["-SelectEmuBySN", serial])
         commands = checks + _command_body(partitions, filenames, tool_path(commander, completion))
         script.write_text(commands, encoding="utf-8")
@@ -212,14 +165,26 @@ def flash_run(request, path, manifest, settings):
     }
 
 
-def _launchers(request):
+def _embed_preflight(body, adapter, name):
+    filename = {"burn.sh": "jlink-burn.sh", "jlink-offline.ps1": "jlink-burn.ps1"}.get(name)
+    marker = "# FLY_JLINK_PREFLIGHT"
+    if adapter is None or filename is None:
+        return body
+    if body.count(marker) != 1:
+        raise ValueError(f"Missing unique J-Link preflight marker in {name}")
+    fragment = (adapter / filename).read_text(encoding="utf-8").rstrip()
+    render = runpy.run_path(str(adapter / "jlink.py"))["render_preflight"]
+    return body.replace(marker, render(fragment))
+
+
+def _launchers(request, adapter=None):
     root = asset_directory(request).with_name("offline")
     scripts = {}
     for name in ("burn.sh", "log.sh", "burn.bat", "log.bat", "jlink-offline.ps1"):
         try:
-            body = (root / name).read_text(encoding="utf-8")
-        except OSError as error:
-            raise ProviderError("TOOL_MISSING", f"Offline J-Link launcher {name} is missing from the SDK") from error
+            body = _embed_preflight((root / name).read_text(encoding="utf-8"), adapter, name)
+        except (OSError, ValueError) as error:
+            raise ProviderError("TOOL_MISSING", f"Cannot prepare offline J-Link launcher {name}: {error}") from error
         scripts[name] = body.replace("\n", "\r\n") if name.endswith(".bat") else body
     return scripts
 
@@ -354,10 +319,9 @@ def _reusable_digest(path, members):
     return None
 
 
-def _stage_zip(staged, path, manifest, settings, assets, launchers):
+def _stage_zip(staged, path, manifest, settings, assets, launchers, guard):
     partitions = manifest["partitions"]
     records = list(_files(partitions))
-    guard = _mcx_guard(manifest)
     commands = _command_body(partitions, [part["bin"]["path"] for part in partitions])
     if guard:
         # Running the raw command file must never bypass the preflight.
@@ -399,6 +363,8 @@ def _stage_zip(staged, path, manifest, settings, assets, launchers):
 
 
 def export(request, path, manifest, settings):
+    adapter = _programming_adapter(manifest["chip"], request.get("board", {}).get("id"))
+    guard = _programming_guard(adapter, manifest)
     assets = offline_assets(request)
     missing = [str(src) for src, _ in assets if not materialized(src)]
     if missing:
@@ -408,7 +374,7 @@ def export(request, path, manifest, settings):
     artifact_id = manifest["artifact_id"]
     with tempfile.TemporaryDirectory(prefix=".export-", dir=archive_dir) as staging:
         staged = Path(staging) / "export.zip"
-        members = _stage_zip(staged, path, manifest, settings, assets, _launchers(request))
+        members = _stage_zip(staged, path, manifest, settings, assets, _launchers(request, adapter), guard)
         # Hash the portable entry metadata and uncompressed content hashes.
         identity = json.dumps(members, sort_keys=True, separators=(",", ":")).encode("utf-8")
         export_id = hashlib.sha256(identity).hexdigest()

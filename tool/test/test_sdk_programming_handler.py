@@ -29,6 +29,10 @@ class ProgrammingHandlerTests(unittest.TestCase):
         shutil.copytree(SDK / "templates/tools/jlink", self.source,
                         ignore=shutil.ignore_patterns("assets", "__pycache__"))
         shutil.copytree(SDK / "tool/python", self.sdk / "tool/python", ignore=shutil.ignore_patterns("__pycache__"))
+        self.adapter = self.sdk / "package/mcuboot/mcxn947"
+        self.adapter.mkdir(parents=True)
+        for name in ("jlink.py", "jlink-burn.sh", "jlink-burn.ps1", "legacy-layout.json"):
+            shutil.copyfile(SDK / "package/mcuboot/mcxn947" / name, self.adapter / name)
         # Use inert stand-ins for bundled assets, never execute a device tool.
         for file in (SDK / "templates/tools/jlink/assets").glob("*/*"):
             asset = self.source / "assets" / file.parent.name / file.name
@@ -65,8 +69,17 @@ class ProgrammingHandlerTests(unittest.TestCase):
         with ZipFile(result["archive_path"]) as archive:
             self.assertIn(b"speed\t1200", archive.read("jlink-settings.tsv"))
             self.assertIn(b"// MCUboot", archive.read("download.jlink"))
-            self.assertEqual(archive.read("burn.sh"), (self.source / "offline/burn.sh").read_bytes())
+            self.assertIn(b'check_target()', archive.read("burn.sh"))
+            self.assertIn(b'function Confirm-Target', archive.read("jlink-offline.ps1"))
+            self.assertNotIn(b"# FLY_JLINK_PREFLIGHT", archive.read("burn.sh"))
         self.assertIn("stale provider", (self.installed / "flash_actions.py").read_text())
+
+    def test_missing_board_adapter_blocks_export(self):
+        (self.adapter / "jlink.py").unlink()
+        action = self.dispatcher.select("export")
+        request = self.dispatcher.request(action, "execute", input_data=self.artifact)
+        with self.assertRaisesRegex(ActionError, "Restore J-Link programming adapters"):
+            self.dispatcher.invoke(action, request, capture=True)
 
     def test_trial_refusal_survives_dispatch_and_preserves_real_tool_errors(self):
         if __package__:

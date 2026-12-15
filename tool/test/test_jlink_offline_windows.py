@@ -272,7 +272,14 @@ class OfflineWindowsLauncherTests(unittest.TestCase):
         self.assertIn("programming and verifying firmware", failure.stderr)
         self.assertNotIn("Press Enter", failure.stdout)
 
+    def install_preflight(self):
+        name = "jlink-offline.ps1"
+        body = (OFFLINE / name).read_text(encoding="utf-8")
+        adapter = provider._programming_adapter("MCXN947")
+        (self.root / name).write_bytes(provider._embed_preflight(body, adapter, name).encode("utf-8"))
+
     def test_native_reflash(self):
+        self.install_preflight()
         check_native_reflash(self, self.root, lambda state: self.invoke("burn", "--nowait", stop=state))
 
     def test_mcx_preflight_without_sdk(self):
@@ -284,6 +291,11 @@ class OfflineWindowsLauncherTests(unittest.TestCase):
                     "r\nh\nloadfile \"APP.signed.bin\" 0x10000\nr\ng\nqc\n")
         (self.root / "download.jlink").write_bytes(commands.encode("ascii"))
         (self.root / "jlink-settings.tsv").write_bytes(provider._settings_table(settings, commands).encode("ascii"))
+        missing = self.invoke("burn", "--nowait")
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("Missing target preflight", missing.stderr)
+        self.assertNotIn("J-Link>", missing.stdout)
+        self.install_preflight()
         for mode in ("trial", "pending", "swap", "busy", "race", "installing", "plain", "factory", "ok", "replace"):
             with self.subTest(mode=mode):
                 result = self.invoke("burn", "--nowait", stop=mode)
@@ -345,6 +357,7 @@ class OfflineWindowsLauncherTests(unittest.TestCase):
         self.assertNotIn("SaveBin", result.stdout)
 
     def test_app_only_requires_the_actual_boot_digest(self):
+        self.install_preflight()
         settings = ("MCXN947_M33_0", "SWD", "4000", "-1,-1")
         for boot in (bytes(4), b"\xff" * 4):
             with self.subTest(boot=boot):

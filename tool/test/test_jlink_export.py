@@ -257,6 +257,13 @@ exit 0
         (extracted / "download.jlink").write_text(commands)
         (extracted / "jlink-settings.tsv").write_text(provider._settings_table(self.settings, commands))
         env = dict(os.environ, TMPDIR=str(self.project) + "/", JLINK_EXE=str(commander))
+        missing = subprocess.run(["sh", extracted / "burn.sh"], cwd=self.project, env=env,
+                                 capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("Missing target preflight", missing.stderr)
+        self.assertNotIn("J-Link>", missing.stdout)
+        scripts = provider._launchers(self.request, provider._programming_adapter("MCXN947"))
+        (extracted / "burn.sh").write_text(scripts["burn.sh"], encoding="utf-8")
         for mode in ("trial", "pending", "swap", "busy", "race", "installing", "plain", "factory", "ok", "replace"):
             with self.subTest(mode=mode):
                 env["FLY_TEST_STOP"] = mode
@@ -329,26 +336,33 @@ exit 0
             capture_output=True, text=True, timeout=10))
 
     def test_mcx_project_protects_confirmation_and_boot_binding(self):
+        adapter = provider._programming_adapter("MCXN947", "board/frdm-mcxn947-core0")
         digest = sha256(b"BOOT").hexdigest()
         app = dict(name="APP", address="0x10000", bin=dict(size=4000),
-                   mcuboot=dict(boot_size=4, boot_sha256=digest))
+                   mcuboot=dict(boot_size=4, boot_sha256=digest, layout="fly:frdm-mcxn947-core0:offset-v1"))
         manifest = dict(chip="MCXN947", partitions=[app])
         for parts, expected in (([{"name": "APP", "address": "0x0"}], "0 native"),
                                 ([{"name": "APP", "address": "0x4000"}, {"name": "BOOT", "address": "0x0"}], "0 -")):
-            self.assertEqual(provider._mcx_guard(dict(chip="MCXN947", partitions=parts)), expected)
-        self.assertEqual(provider._mcx_guard(manifest), f"4 {digest}")
+            self.assertEqual(provider._programming_guard(adapter, dict(chip="MCXN947", partitions=parts)), expected)
+        self.assertEqual(provider._programming_guard(adapter, manifest), f"4 {digest}")
+        with self.assertRaisesRegex(ProviderError, "No J-Link programming adapter"):
+            provider._programming_guard(None, manifest)
+        app["mcuboot"]["layout"] = "fly:another-board:offset-v1"
+        with self.assertRaisesRegex(ProviderError, "Incompatible MCXN947 MCUboot layout"):
+            provider._programming_guard(adapter, manifest)
+        app["mcuboot"]["layout"] = "fly:frdm-mcxn947-core0:offset-v1"
         boot = dict(name="BOOT", address="0x0", bin=dict(size=4, sha256=digest))
         manifest["partitions"].append(boot)
-        self.assertEqual(provider._mcx_guard(manifest), "0 offset-v1")
+        self.assertEqual(provider._programming_guard(adapter, manifest), "0 offset-v1")
         legacy = dict(chip="MCXN947", partitions=[dict(name="APP", mcuboot={"version": "v1.0.0"})])
-        self.assertEqual(provider._mcx_guard(legacy), "0 legacy")
+        self.assertEqual(provider._programming_guard(adapter, legacy), "0 legacy")
         manifest["partitions"].append(dict(name="EXTRA", address="0x100000"))
         with self.assertRaisesRegex(ProviderError, "permits only APP"):
-            provider._mcx_guard(manifest)
+            provider._programming_guard(adapter, manifest)
         manifest["partitions"].pop()
         boot["bin"]["size"] += 1
         with self.assertRaisesRegex(ProviderError, "different BOOT"):
-            provider._mcx_guard(manifest)
+            provider._programming_guard(adapter, manifest)
 
         def check(mode, guard):
             def save(args, stdout):
@@ -380,7 +394,7 @@ exit 0
                 (folder / "boot").write_bytes(b"BOOT")
                 return 0
             with patch.object(provider, "run_child", side_effect=save):
-                serial, checks = provider._check_mcx_state(Path("JLinkExe"), self.settings, self.project, guard)
+                serial, checks = provider._programming_preflight(adapter, Path("JLinkExe"), self.settings, self.project, guard)
                 self.assertEqual(serial, "1234")
                 expected = ["0x2005fff0", "0x10000", "0x0", "0x131ff0", "0x3e000", "0x20054000"]
                 if guard.startswith("4 "):
@@ -418,7 +432,7 @@ exit 0
         # can prove its compatibility to this SDK.
         with patch.object(provider, "run_child") as child:
             with self.assertRaisesRegex(ProviderError, "Legacy signed APP"):
-                provider._check_mcx_state(Path("JLinkExe"), self.settings, self.project, "0 legacy")
+                provider._programming_preflight(adapter, Path("JLinkExe"), self.settings, self.project, "0 legacy")
             child.assert_not_called()
         with self.assertRaisesRegex(ProviderError, "matching BOOT"):
             check("confirmed", "4 " + "0" * 64)
@@ -488,7 +502,7 @@ exit 0
                     continue
                 command, filename, suffix = line.split('"')
                 file = Path(filename)
-                fields = [int(field, 16) for field in suffix.removeprefix(",").strip().split(",") if field.strip()]
+                fields = [int(field, 16) for field in suffix.lstrip(", ").split(",") if field.strip()]
                 if command == "SaveBin ":
                     file.write_bytes(readback(*fields))
                 elif command == "VerifyBin ":

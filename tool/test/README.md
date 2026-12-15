@@ -46,7 +46,7 @@ python3 tool/test/check_standalone_projects.py
 
 ## 固件包验收
 
-改打包或布局时，在新生成的应用中运行 `./build.sh make_img`。按本次输出定位 `manifest.json`，逐项检查第 3 版清单的 `partitions`。
+改打包或布局时，在新生成的应用中运行 `./build.sh make_img <包名>`。有 `default` 包时可省略包名。按本次输出定位 `manifest.json`，逐项检查第 3 版清单的 `partitions`。
 
 1. **地址与容量**　将 `address`、`capacity` 与[分区声明](../../docs/guides/application-workflow.md#配置固件分区)及链接布局核对。分区互不重叠，`bin.size` 不超过容量。MCUboot 签名 APP 的 ELF 加载地址等于槽起始地址加镜像头长度。
 2. **归档字节**　按 `bin.path` 读取文件，实测长度和 SHA-256 应分别等于 `bin.size` 和 `bin.sha256`。普通分区逐字节对比构建生成的 BIN 或外部原件，签名 APP 对比签名工具的输出。
