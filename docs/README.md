@@ -11,6 +11,7 @@
 
 - [首次上手的环境与排错](guides/first-run-environment.md)按系统和任务列出安装、自检和恢复步骤。
 - [配置、构建、打包和运行应用](guides/application-workflow.md)涵盖环境安装、选包、实板烧录和 Renode 仿真。
+- [创建带 MCUboot 的应用](guides/mcuboot-workflow.md)涵盖首次烧录、开发密钥、试启动确认、回退和产品接入。
 - [使用 MCUboot 签名 APP](../package/mcuboot/README.md)介绍已有 Bootloader 工程的签名、分区布局、离线导出和 OTA 文件复用。
 - [SDK 安装与升级](guides/sdk-setup-upgrade.md)涵盖 `fly.lock`、本地 SDK、工程共享和旧板卡迁移。
 - [VS Code 构建和调试](guides/vscode-debugging.md)涵盖任务、GDB 和 clangd。

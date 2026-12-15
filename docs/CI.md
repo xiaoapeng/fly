@@ -27,6 +27,12 @@ PR 和夜间 ARM 作业使用 `--startup-only-licensed`。需要人工确认许�
 
 芯片源码、FreeRTOS 和 nanosig 等外部依赖在 CMake 配置时按版本拉取到 SDK 的 `dl/`。同一个 CI 工作区生成的多个应用复用下载结果，各自保留配置与构建产物。CI 的打包检查验证应用根目录 `image/` 下的固件产物和各目标与构建类型的 `CURRENT.json`，并确认 `distclean` 后仍可访问固件包。
 
+## MCUboot 工程检查
+
+`arm-build` 使用固定的官方 imgtool 2.5.0，生成并构建 FRDM-MCXN947 Core 0 的两个 MCUboot 模板，检查 BOOT + APP 工厂包、APP-only 签名字节一致、版本迭代与无私钥重导出历史归档。另用同一板卡生成普通工程，验证它可以在没有签名工具和密钥时构建和打包。检查使用临时开发密钥，保留测试输出，不上传私钥和测试工程。 [本地 MCUboot 回归](../tool/test/README.md#mcuboot-生成构建和发布包)
+
+自动化验收覆盖主机生成、编译、签名和归档。设备试启动、确认、回退和物理掉电恢复需要独立的实板记录。 [产品接入和实板验收](guides/mcuboot-workflow.md#接入产品和验收恢复)
+
 ## 首页快速开始
 
 每个 PR 的 `quick-start` 在 Ubuntu 24.04 x64 上使用 Make 与 Renode 1.17.0。它检出 GitHub 此次待测提交，从当版首页读取创建、打包、运行和编辑步骤，在干净环境验证 FRDM-MCXN947 Core 0 的两轮启动。结果独立展示，仍使用上列五项必需检查。
