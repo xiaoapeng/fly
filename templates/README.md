@@ -19,14 +19,16 @@
 
 | 要表达的约束 | 清单字段 |
 | --- | --- |
-| 板卡或 APP 提供什么，使用方需要什么 | `provides` 和 `requires` 按能力匹配。指定适用的板卡或 APP 用 `compatibility`。 |
+| 板卡或 APP 提供什么，使用方需要什么 | `provides` 和 `requires` 按能力匹配。用 `compatibility.boards` 和 `compatibility.apps` 限定板卡和 APP。`compatibility.tools` 限定允许的工具（含间接依赖），需要自动引入工具时用 `dependencies`。 |
 | 一起引入或互斥的包 | `dependencies` 和 `conflicts` 引用包 ID。共享实现通常作为 `support` 依赖引入。 |
 | 源码必需的 Kconfig 项 | 在使用方的顶层 `config_requires` 列出必须为 `y` 的符号。APP 指定调度器，[共享运行时](apps/shared/nanosig/pack.json)要求 nanosig。 |
-| 用户可调整的初值 | APP 用 `app.config_defaults`，`support` 包用顶层 `config_defaults`。APP 通过 `app.board_bindings` 声明 `@TOKEN@` 对应的板卡字段和类型。 |
+| 用户可调整的初值 | APP 用 `app.config_defaults`，`support` 包用顶层 `config_defaults`。`support` 包用 `config_default_overrides` 覆盖板卡、支持包或 APP 已设置的初值，未设置的符号会跳过。APP 通过 `app.board_bindings` 声明 `@TOKEN@` 对应的板卡字段和类型。 |
 
 生成后，`fly.project.json` 记录显式选包和动作默认值，`tool/packs/<包 ID>/pack.json` 保存清单。生成器把必需项合入 `defconfig`，配置时再校验所选包及其依赖的要求。升级已有应用时，同步受影响的清单和源码，再核对 `defconfig`。切换调度器前先检查[模板约束](../docs/reference/rtos-choice.md)。
 
-[MCUboot 功能包](features/mcuboot/pack.json)是可选的 `support` 包（`selectable: true`）。用 `new --mcuboot` 同时选入 `support/mcuboot` 和 `tool/jlink`，该组合与 `tool/renode` 互斥。签名工具的自动安装与密钥选择见[创建工程并准备开发密钥](../docs/guides/mcuboot-workflow.md#创建工程并准备开发密钥)。
+在 `support` 包中声明 `selectable: true`，用户即可在创建菜单中勾选，或用 `--pack support/<名称>` 选入。其他支持包只能通过依赖引入。
+
+例如，选入 [MCUboot 功能包](features/mcuboot/pack.json) 时，`--pack support/mcuboot` 和 `--mcuboot` 等效，都会通过依赖引入 `tool/jlink`，该组合与 `tool/renode` 互斥。签名工具的自动安装与密钥选择见[创建工程并准备开发密钥](../docs/guides/mcuboot-workflow.md#创建工程并准备开发密钥)。
 
 ### 生成应用 README
 

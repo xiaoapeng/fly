@@ -40,6 +40,10 @@ class Pack:
     def label(self):
         return self.data["label"]
 
+    @property
+    def selectable(self):
+        return self.kind == "tool" or (self.kind == "support" and self.data.get("selectable", False))
+
 
 @dataclass(frozen=True)
 class Composition:
@@ -142,8 +146,8 @@ def assignment(line):
     return (match[1] or match[2]) if match else None
 
 
-def config_defaults(value, path):
-    entries = array(value, path, "config_defaults", lambda line: text(line) and assignment(line))
+def config_defaults(value, path, field="config_defaults"):
+    entries = array(value, path, field, lambda line: text(line) and assignment(line))
     require(len({assignment(line) for line in entries}) == len(entries), path, "Duplicate configuration symbol")
 
 
@@ -299,7 +303,7 @@ def read_pack(path):
     category = {
         "board": (("board",), ()),
         "app": (("app",), ()),
-        "support": ((), ("config_defaults", "log_sink", "settings", "selectable")),
+        "support": ((), ("config_defaults", "config_default_overrides", "log_sink", "settings", "selectable")),
         "tool": ((), ("models", "settings", "discovery")),
     }
     kind = data.get("kind") if isinstance(data, dict) else None
@@ -342,8 +346,8 @@ def read_pack(path):
         require(valid_relpath(data["cmake"]) and data["cmake"].endswith(".cmake"), path, "Invalid CMake entry")
     if "compatibility" in data:
         compat = data["compatibility"]
-        fields(compat, path, "compatibility", (), ("boards", "apps", "board_data"))
-        for key, category_name in (("boards", "board"), ("apps", "app")):
+        fields(compat, path, "compatibility", (), ("boards", "apps", "tools", "board_data"))
+        for key, category_name in (("boards", "board"), ("apps", "app"), ("tools", "tool")):
             if key in compat:
                 category_ids(compat[key], path, key, category_name)
         if "board_data" in compat:
@@ -361,8 +365,9 @@ def read_pack(path):
         validate_app(data["app"], path)
     if "selectable" in data:
         require(type(data["selectable"]) is bool, path, "selectable must be a boolean")
-    if "config_defaults" in data:
-        config_defaults(data["config_defaults"], path)
+    for field in ("config_defaults", "config_default_overrides"):
+        if field in data:
+            config_defaults(data[field], path, field)
     offers_sink = "firmware/log-sink" in data.get("provides", [])
     require(offers_sink == ("log_sink" in data), path, "firmware/log-sink and log_sink must be declared together")
     if offers_sink:
@@ -459,10 +464,11 @@ def compose(get_pack, selection, defaults):
     require(all(len(items) == 1 and items[0].id in selection for items in by_kind.values()), "fly.project.json",
             "Select exactly one board and one app explicitly")
     board, app = by_kind["board"][0], by_kind["app"][0]
-    require(all(selected[pack_id].kind != "support" or selected[pack_id].data.get("selectable")
+    require(all(selected[pack_id].kind != "support" or selected[pack_id].selectable
                 for pack_id in selection), "fly.project.json",
             "Support packs are selected by dependency")
     available = {capability for pack in packs for capability in pack.data.get("provides", [])}
+    tools = {pack.id for pack in packs if pack.kind == "tool"}
     actions = {}
     owners = {}
     missing = set()
@@ -479,6 +485,10 @@ def compose(get_pack, selection, defaults):
         for key, item in (("boards", board), ("apps", app), ("board_data", board)):
             if key in compat and item.id not in compat[key]:
                 incompatibilities.append(f"{pack.path}: Incompatible with {item.id}")
+        if "tools" in compat:
+            incompatible_tools = tools - set(compat["tools"])
+            if incompatible_tools:
+                incompatibilities.append(f"{pack.path}: Incompatible with {', '.join(sorted(incompatible_tools))}")
         if "models" in pack.data:
             models = [model for model in pack.data["models"] if model["board"] == board.id and app.id in model["apps"]]
             message = f"Expected exactly one verified model for {board.id} + {app.id}"
@@ -519,26 +529,28 @@ def from_registry(registry, selection, defaults):
 
 
 class AvailablePacks:
-    """Determine whether a board, app and optional tools can form a complete project."""
+    """Determine whether a board, app and optional packs can form a complete project."""
 
     def __init__(self, registry, validate=None):
         self.registry = registry
         self.validate = validate
-        self.tools = {}
+        self.options = {}
+        self._capabilities = {}
         self.checked = {}
         for pack in registry.values():
-            if pack.kind != "tool":
+            if not pack.selectable:
                 continue
             try:
                 closure = dependency_order(registry.__getitem__, [pack.id])
             except (ValueError, KeyError):
                 continue
-            self.tools[pack.id] = {
+            self.options[pack.id] = closure
+            self._capabilities[pack.id] = {
                 capability for dependency in closure for capability in dependency.data.get("provides", ())
             }
 
-    def is_available(self, board, app, *tools):
-        selection = (board, app, *sorted(tools))
+    def is_available(self, board, app, *options):
+        selection = (board, app, *sorted(options))
         if selection in self.checked:
             return self.checked[selection]
         try:
@@ -548,9 +560,9 @@ class AvailablePacks:
             available = True
         except MissingCapabilities as error:
             available = any(
-                self.is_available(board, app, *tools, tool)
-                for tool, provides in self.tools.items()
-                if tool not in tools and provides & error.capabilities
+                self.is_available(board, app, *options, pack_id)
+                for pack_id, provides in self._capabilities.items()
+                if pack_id not in options and provides & error.capabilities
             )
         except (OSError, ValueError):
             available = False

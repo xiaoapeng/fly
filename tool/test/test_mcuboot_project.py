@@ -14,8 +14,8 @@ from unittest.mock import patch
 
 SDK = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(SDK / "tool/python"))
-from project_new import write_menu
-from template_packs import discover, load_project
+from project_new import project_inputs, write_menu
+from template_packs import IncompatiblePacks, Pack, discover, from_registry, load_project
 
 BOOT = "support/mcuboot"
 BOARD = "frdm-mcxn947-core0"
@@ -58,8 +58,11 @@ class ProjectTests(unittest.TestCase):
             self.assertEqual(boot.visibility, 2)
             self.assertEqual(boot.tri_value, 0)
             boot.set_value(2)
-            self.assertEqual(config.syms[names["tool/jlink"]].tri_value, 2)
+            self.assertEqual(config.syms[names["tool/jlink"]].visibility, 0)
             self.assertEqual(config.syms[names["tool/renode"]].visibility, 0)
+            selected = [pack for pack, symbol in names.items() if config.syms[symbol].tri_value == 2]
+            composition = from_registry(registry, selected, {})
+            self.assertEqual([pack.id for pack in composition.packs if pack.kind == "tool"], ["tool/jlink"])
             boot.set_value(0)
 
     def test_plain_project_and_unsupported_combinations_need_no_imgtool(self):
@@ -67,11 +70,30 @@ class ProjectTests(unittest.TestCase):
         self.assertFalse((self.root / "plain/mcuboot").exists())
         self.assertFalse((self.root / "plain/.fly-dev-keys").exists())
         self.assertNotIn("MCUboot", (self.root / "plain/README.md").read_text(encoding="utf-8"))
-        for args in ({"template": "baremetal"}, {"board": "nucleo-f767zi"}):
-            self.assertIn("MCUboot requires", self.create("bad", "--mcuboot", success=False, **args))
-        self.assertIn("J-Link", self.create("bad", "--mcuboot", "--no-tools", success=False))
-        self.assertIn("pip install imgtool==2.5.0", self.create("bad", "--mcuboot", success=False))
+        for option in (("--mcuboot",), ("--pack", BOOT)):
+            self.assertIn("Incompatible with app/baremetal", self.create("bad", *option, success=False, template="baremetal"))
+            self.assertIn("Incompatible with board/nucleo-f767zi", self.create("bad", *option, success=False, board="nucleo-f767zi"))
+            self.assertIn("tool/jlink", self.create("bad", *option, "--no-tools", success=False))
+            self.assertIn("Incompatible with tool/renode", self.create("bad", *option, "--pack", "tool/renode", success=False))
+            self.assertIn("pip install imgtool==2.5.0", self.create("bad", *option, success=False))
         self.assertFalse((self.root / "bad").exists())
+
+    def test_manifest_restricts_extra_tools_and_only_overrides_freertos_heap(self):
+        registry = discover(SDK / "templates")
+        other_tool = "tool/fixture"
+        registry[other_tool] = Pack(self.root / "pack.json", {"id": other_tool, "kind": "tool", "files": []})
+        board, freertos = f"board/{BOARD}", "app/freertos-nanosig"
+        with self.assertRaisesRegex(IncompatiblePacks, f"Incompatible with {other_tool}"):
+            from_registry(registry, [board, freertos, BOOT, other_tool], {})
+
+        heap = "CONFIG_PACKAGE_FREERTOS_TOTAL_HEAP_SIZE"
+        for selection, expected in (([board, freertos], 4352), ([board, freertos, BOOT], 16384),
+                                    ([board, "app/baremetal-nanosig", BOOT], None)):
+            with self.subTest(selection=selection):
+                composition = from_registry(registry, selection, {})
+                _, config = project_inputs(SDK / "templates/scaffold", composition)
+                values = [line for line in config.splitlines() if line.startswith(heap)]
+                self.assertEqual(values, [] if expected is None else [f"{heap}={expected}"])
 
     @unittest.skipUnless(IMGTOOL, "requires imgtool 2.5.0")
     def test_authenticated_layout_and_exact_signed_capacity(self):
@@ -137,7 +159,7 @@ class ProjectTests(unittest.TestCase):
         digest = sha256(private.read_bytes()).digest()
         self.create("first", "--mcuboot", success=False)
         self.env["FLY_MCUBOOT_SIGNING_KEY"] = str(private)
-        self.create("other", "--mcuboot", template="baremetal-nanosig")
+        self.create("other", "--pack", BOOT, template="baremetal-nanosig")
         self.assertEqual((first / "mcuboot/public.pem").read_text(), (self.root / "other/mcuboot/public.pem").read_text())
         self.assertFalse((self.root / "other/.fly-dev-keys").exists())
         self.assertEqual(sha256(private.read_bytes()).digest(), digest)
