@@ -36,8 +36,23 @@ function Get-BytesDigest([byte[]]$Bytes) {
     }
 }
 
-function Confirm-Target($Guard) { throw 'Missing target preflight. Extract a complete, newly exported ZIP.' }
-# FLY_JLINK_PREFLIGHT
+function Confirm-Boot($Address, [int]$Size, $Digest) {
+    $boot = Join-Path $burnWork 'installed-boot'
+    $read = "SaveBin `"$boot`", $Address, 0x$($Size.ToString('x'))`nqc`n"
+    [IO.File]::WriteAllText($scriptPath, $read, [Text.UTF8Encoding]::new($false))
+    $report = @(& $commander @nativeArgs)
+    $report | ForEach-Object { [Console]::WriteLine($_) }
+    if ($LASTEXITCODE -ne 0) { throw 'Could not read BOOT.' }
+    $serials = @(foreach ($line in $report) {
+        if ($line -match '^S/N:\s*([1-9][0-9]*)\s*$') { $Matches[1] }
+    })
+    if ($serials.Count -ne 1) { throw 'Cannot identify one J-Link probe. No firmware programmed.' }
+    if (-not [IO.File]::Exists($boot) -or ([IO.FileInfo]::new($boot)).Length -ne $Size -or
+        (Get-BytesDigest ([IO.File]::ReadAllBytes($boot))) -ne $Digest) {
+        throw 'APP-only requires a matching BOOT. Use the full package first.'
+    }
+    return $serials[0]
+}
 
 function Get-RttAddress($Partition, $Scan) {
     if ($Scan) {
@@ -153,24 +168,33 @@ try {
         $nativeArgs = @('-ExitOnError', '1', '-NoGui', '1', '-AutoConnect', '1',
             '-Device', $settings.device, '-If', $settings.interface, '-Speed', $settings.speed,
             '-JTAGConf', $settings.scan_chain, '-CommandFile', $scriptPath)
-        if ($commands.StartsWith("qc`n")) {
-            $stage = 'checking MCUboot update state'
-            if ($commands -notmatch '^qc\n// MCUboot ([^\n]+)\n') { throw 'Invalid MCUboot guard.' }
-            $guard = $Matches[1]
+        $stage = 'checking firmware files'
+        if (-not $commands.StartsWith("qc`n")) { throw 'Invalid download.jlink.' }
+        $commands = $commands.Substring(3)
+        if ($commands.StartsWith("// BOOT unavailable`n")) {
+            throw 'Cannot verify APP-only BOOT binding. Use a matching full package.'
+        }
+        $bootAddress = $null
+        if ($commands -match '^// BOOT (0x[0-9a-f]+) ([1-9][0-9]*) ([0-9a-f]{64})\n') {
+            $bootAddress, $bootSize, $bootDigest = $Matches[1], $Matches[2], $Matches[3]
             $commands = $commands.Substring($Matches[0].Length)
-            while ($commands -match '^// SHA256 ([0-9a-f]{64}) ([A-Za-z0-9_.-]+)\n') {
-                $file = Require-File $Matches[2]
-                $copy = Join-Path $burnWork $Matches[2]
-                [IO.File]::Copy($file, $copy)
-                if ((Get-BytesDigest ([IO.File]::ReadAllBytes($copy))) -ne $Matches[1]) {
-                    throw "Changed $file. Extract a fresh copy of this package."
-                }
-                $commands = $commands.Substring($Matches[0].Length)
+        }
+        while ($commands -match '^// SHA256 ([0-9a-f]{64}) ([0-9]+) ([A-Za-z0-9_.-]+)\n') {
+            $file = Require-File $Matches[3]
+            $copy = Join-Path $burnWork $Matches[3]
+            [IO.File]::Copy($file, $copy)
+            if (([IO.FileInfo]::new($copy)).Length -ne [long]$Matches[2] -or
+                (Get-BytesDigest ([IO.File]::ReadAllBytes($copy))) -ne $Matches[1]) {
+                throw "Changed $file. Extract a fresh copy of this package."
             }
-            $commands = $commands.Replace('loadfile "', 'loadfile "' + $burnWork + [IO.Path]::DirectorySeparatorChar)
-            $target = Confirm-Target $guard
-            $nativeArgs = @('-SelectEmuBySN', $target.Serial) + $nativeArgs
-            $commands = ($target.Checks -join "`n") + "`n" + $commands
+            $commands = $commands.Substring($Matches[0].Length)
+        }
+        if ($commands.StartsWith('//')) { throw 'Invalid download.jlink.' }
+        $commands = $commands.Replace('loadfile "', 'loadfile "' + $burnWork + [IO.Path]::DirectorySeparatorChar)
+        if ($bootAddress) {
+            $stage = 'checking installed BOOT'
+            $serial = Confirm-Boot $bootAddress $bootSize $bootDigest
+            $nativeArgs = @('-SelectEmuBySN', $serial) + $nativeArgs
         }
         [IO.File]::WriteAllText($scriptPath, $commands, [Text.UTF8Encoding]::new($false))
         $stage = 'programming and verifying firmware'

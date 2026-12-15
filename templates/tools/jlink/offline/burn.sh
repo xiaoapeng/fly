@@ -72,39 +72,48 @@ file_sha() {
 digest=$(file_sha "$work/source") || fail 'Cannot verify download.jlink.'
 [ -n "$download_sha256" ] && [ "${digest%% *}" = "$download_sha256" ] ||
     fail 'Missing or changed download.jlink checksum. Extract a complete, newly exported ZIP.'
-check_target() { fail 'Missing target preflight. Extract a complete, newly exported ZIP.'; }
-# FLY_JLINK_PREFLIGHT
-
-first=1
-if [ "$(sed -n '1p' "$work/source")" = qc ]; then
-    guard=$(sed -n '2s|^// MCUboot ||p' "$work/source")
-    first=3
-    while IFS=' ' read -r prefix tag expected file; do
-        [ "$prefix $tag" = '// SHA256' ] || continue
-        case "$file" in ''|*[!A-Za-z0-9_.-]*) fail 'Invalid package filename.' ;; esac
-        cp "./$file" "$work/$file" || fail "Cannot stage $file."
-        actual=$(file_sha "$work/$file") && [ "$actual" = "$expected" ] ||
-            fail "Missing or changed $file. Extract a fresh copy of this package."
-        first=$((first + 1))
-    done < "$work/source"
-    check_target "$guard"
+[ "$(sed -n '1p' "$work/source")" = qc ] || fail 'Invalid download.jlink.'
+first=2
+boot_size=
+while IFS=' ' read -r prefix tag expected size file; do
+    case "$prefix $tag" in
+        '// BOOT')
+            [ "$expected" != unavailable ] || fail 'Cannot verify APP-only BOOT binding. Use a matching full package.'
+            boot_address=$expected boot_size=$size boot_digest=$file ;;
+        '// SHA256')
+            case "$file" in ''|*[!A-Za-z0-9_.-]*) fail 'Invalid package filename.' ;; esac
+            cp "./$file" "$work/$file" || fail "Cannot stage $file."
+            [ "$(wc -c < "$work/$file")" -eq "$size" ] &&
+                actual=$(file_sha "$work/$file") && [ "$actual" = "$expected" ] ||
+                fail "Missing or changed $file. Extract a fresh copy of this package." ;;
+        *) continue ;;
+    esac
+    first=$((first + 1))
+done < "$work/source"
+if [ -n "$boot_size" ]; then
+    printf 'SaveBin "%s/installed-boot", %s, 0x%x\nqc\n' "$work" "$boot_address" "$boot_size" > "$work/check.jlink" ||
+        fail 'Cannot prepare BOOT read.'
+    "$commander" -ExitOnError 1 -NoGui 1 -AutoConnect 1 -Device "$device" -If "$interface" \
+        -Speed "$speed" -JTAGConf "$scan_chain" -CommandFile "$work/check.jlink" > "$work/read-boot.log"
+    code=$?
+    cat "$work/read-boot.log"
+    [ "$code" = 0 ] || fail 'Could not read BOOT.'
+    serial=$(awk '/^S\/N:[[:space:]]*[1-9][0-9]*[[:space:]]*$/ { sub(/^S\/N:[[:space:]]*/, ""); print $1 }' "$work/read-boot.log")
+    case "$serial" in ''|*[!0-9]*) fail 'Cannot identify one J-Link probe. No firmware programmed.' ;; esac
+    [ -f "$work/installed-boot" ] && [ "$(wc -c < "$work/installed-boot")" -eq "$boot_size" ] &&
+        actual=$(file_sha "$work/installed-boot") && [ "$actual" = "$boot_digest" ] ||
+        fail 'APP-only requires a matching BOOT. Use the full package first.'
     set -- -SelectEmuBySN "$serial"
 fi
 script="$work/download.jlink"
 receipt="$work/completed.log"
 {
-    # Check again in the programming session before any reset or halt.
-    if [ "$first" -gt 1 ]; then
-        write_target_checks || exit 1
-        # Expand only the generated relative BIN paths, preserving spaces.
-        FLY_STAGE="$work" awk -v first="$first" '
-            NR < first || $0 == "qc" { next }
-            /^loadfile "/ { print "loadfile \"" ENVIRON["FLY_STAGE"] "/" substr($0, 11); next }
-            { print }
-        ' "$work/source" || exit 1
-    else
-        sed '$d' "$work/source" || exit 1
-    fi
+    # Expand only the generated relative BIN paths, preserving spaces.
+    FLY_STAGE="$work" awk -v first="$first" '
+        NR < first || $0 == "qc" { next }
+        /^loadfile "/ { print "loadfile \"" ENVIRON["FLY_STAGE"] "/" substr($0, 11); next }
+        { print }
+    ' "$work/source" || exit 1
     printf 'Log "%s"\nqc\n' "$receipt"
 } > "$script" || fail 'Cannot prepare commands. Check temporary storage.'
 

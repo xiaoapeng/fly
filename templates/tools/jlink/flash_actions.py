@@ -6,7 +6,6 @@ import os
 import re
 from pathlib import Path
 from platform import system
-import runpy
 import shutil
 import stat
 import sys
@@ -25,73 +24,63 @@ from jlink_support import asset_directory, check_tool, device_settings, material
 from provider_runtime import ProviderError, provider_main, require_tool, run_child, tool_failed, validate_artifact
 
 
-def _programming_adapter(chip, board=None):
-    # SDK-owned declarations decide what runs. An archive cannot choose code.
-    index = SDK_ROOT / "templates/tools/jlink/programming-adapters.json"
-    try:
-        adapters = json.loads(index.read_text(encoding="utf-8"))
-        if not isinstance(adapters, dict):
-            raise ValueError(f"Invalid adapter registry at {index}")
-        entry = adapters.get(chip)
-        if entry is None:
-            return None
-        if not isinstance(entry, dict) or not isinstance(entry.get("boards", {}), dict):
-            raise ValueError(f"Invalid J-Link adapter entry for {chip}")
-        location = entry.get("boards", {}).get(board, entry.get("default"))
-        if location is None:
-            return None
-        directory = (SDK_ROOT / location).resolve()
-        directory.relative_to(SDK_ROOT)
-        if not (directory / "jlink.py").is_file():
-            raise ValueError(f"Missing J-Link adapter at {directory}")
-        return directory
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        raise ProviderError("TOOL_MISSING", f"Restore J-Link programming adapters from the SDK: {error}") from error
+# Unverifiable APP-only releases remain exportable for archival and inspection.
+BOOT_UNAVAILABLE = object()
 
 
-def _programming_guard(adapter, manifest):
-    if adapter is not None:
-        return runpy.run_path(str(adapter / "jlink.py"))["guard"](manifest)
-    if any("boot_sha256" in part.get("mcuboot", {}) for part in manifest["partitions"]):
-        raise ProviderError("INCOMPATIBLE_TARGET", "No J-Link programming adapter for this BOOT-bound image.")
-    return ""
+def _boot_requirement(manifest):
+    """Return the installed BOOT range and digest required by a signed APP-only package."""
+    parts = {part["name"]: part for part in manifest["partitions"]}
+    signed = [part["name"] for part in manifest["partitions"] if "mcuboot" in part]
+    if not signed:
+        return None
+    if signed != ["APP"]:
+        raise ProviderError("ARTIFACT_INVALID", "MCUboot requires one signed APP partition")
+    app = parts["APP"]
+    meta = app["mcuboot"]
+    if "boot_sha256" not in meta:
+        return None if "BOOT" in parts else BOOT_UNAVAILABLE
+    if set(parts) not in ({"APP"}, {"BOOT", "APP"}) or len(parts) != len(manifest["partitions"]):
+        raise ProviderError("ARTIFACT_INVALID", "MCUboot permits only APP or BOOT + APP")
+
+    from mcuboot_layouts import layout_profile
+
+    layout = layout_profile(meta["layout"])
+    size, digest = meta["boot_size"], meta["boot_sha256"]
+    if layout and (layout["chip"] != manifest["chip"] or not 0 < size <= layout["boot_capacity"]
+                   or int(app["address"], 16) != layout["primary_address"]
+                   or app["bin"]["size"] > layout["slot_size"] - layout["trailer_size"]):
+        raise ProviderError("ARTIFACT_INVALID", "Incompatible MCUboot layout")
+    if "BOOT" in parts:
+        boot = parts["BOOT"]
+        if ((layout and int(boot["address"], 16) != layout["boot_address"])
+                or boot["bin"]["sha256"] != digest or boot["bin"]["size"] != size):
+            raise ProviderError("ARTIFACT_INVALID", "MCUboot APP requires a different BOOT binary")
+        return None
+    if not layout:
+        return BOOT_UNAVAILABLE
+    return layout["boot_address"], size, digest
 
 
-def _programming_preflight(adapter, commander, settings, folder, guard):
-    preflight = runpy.run_path(str(adapter / "jlink.py"))["preflight"]
-
-    def capture(reads):
-        return _capture_state(commander, settings, folder, reads)
-
-    def path_for(path):
-        return tool_path(commander, path)
-
-    return preflight(capture, path_for, folder, guard)
-
-
-def _capture_state(commander, settings, folder, reads):
-    commands = [f'SaveBin "{tool_path(commander, folder / name)}", {address:#x}, {length:#x}'
-                for name, (address, length) in reads.items()]
-    script = folder / "preflight.jlink"
-    script.write_text("\n".join([*commands, "qc", ""]), encoding="utf-8")
-    log = folder / "preflight.log"
+def _check_boot(commander, settings, folder, requirement):
+    address, size, digest = requirement
+    boot = folder / "installed-boot"
+    script = folder / "read-boot.jlink"
+    script.write_text(f'SaveBin "{tool_path(commander, boot)}", {address:#x}, {size:#x}\nqc\n', encoding="utf-8")
+    log = folder / "read-boot.log"
     with log.open("wb") as output:
         status = run_child([commander, *_commander_args(settings), "-CommandFile", tool_path(commander, script)],
                            stdout=output)
     report = log.read_text(encoding="utf-8", errors="replace")
     print(report, end="", flush=True)
     if status:
-        raise tool_failed("J-Link MCUboot state check", status)
+        raise tool_failed("J-Link BOOT read", status)
     serials = re.findall(r"^S/N:[ \t]*([1-9][0-9]*)[ \t]*$", report, re.MULTILINE)
     if len(serials) != 1:
         raise ProviderError("EXECUTION_ERROR", "Cannot identify one J-Link probe. No firmware programmed.")
-    state = {}
-    for name, (_, length) in reads.items():
-        file = folder / name
-        if not file.is_file() or file.stat().st_size != length:
-            raise ProviderError("EXECUTION_ERROR", f"Cannot read MCUboot {name}. No firmware programmed.")
-        state[name] = file.read_bytes()
-    return serials[0], state
+    if not boot.is_file() or boot.stat().st_size != size or hashlib.sha256(boot.read_bytes()).hexdigest() != digest:
+        raise ProviderError("INCOMPATIBLE_TARGET", "APP-only requires a matching BOOT. Use the full package first.")
+    return serials[0]
 
 
 def _command_body(partitions, filenames, completion=None):
@@ -119,9 +108,11 @@ def _commander_args(settings):
 
 
 def flash_run(request, path, manifest, settings):
+    requirement = _boot_requirement(manifest)
+    if requirement is BOOT_UNAVAILABLE:
+        raise ProviderError("INCOMPATIBLE_TARGET", "Cannot verify APP-only BOOT binding. Use a matching full package.")
     commander = require_tool(tool(request, "jlink"), "J-Link Commander")
     partitions = manifest["partitions"]
-    filenames = [tool_path(commander, manifest_file(path, part["bin"])) for part in partitions]
     identity = [
         {"name": part["name"], "address": part["address"], "sha256": part["bin"]["sha256"]}
         for part in partitions
@@ -132,25 +123,22 @@ def flash_run(request, path, manifest, settings):
     with tempfile.TemporaryDirectory(prefix="fly-jlink-") as work:
         script = Path(work) / "download.jlink"
         completion = Path(work) / "completed.log"
-        adapter = _programming_adapter(manifest["chip"], request.get("board", {}).get("id"))
-        guard = _programming_guard(adapter, manifest)
         args = _commander_args(settings)
-        checks = ""
-        if guard:
-            # The published archive can change while the user connects the
-            # probe. Verify and program only our private, per-run copy.
-            filenames = []
-            for part in partitions:
-                record = part["bin"]
-                copy = Path(work) / record["path"]
-                shutil.copyfile(manifest_file(path, record), copy)
-                with copy.open("rb") as stream:
-                    if copy.stat().st_size != record["size"] or _digest(stream) != record["sha256"]:
-                        raise ProviderError("ARTIFACT_MISMATCH", f"{copy.name} changed before programming")
-                filenames.append(tool_path(commander, copy))
-            serial, checks = _programming_preflight(adapter, commander, settings, Path(work), guard)
+        # The published archive can change while the user connects the
+        # probe. Verify and program only our private, per-run copy.
+        filenames = []
+        for part in partitions:
+            record = part["bin"]
+            copy = Path(work) / record["path"]
+            shutil.copyfile(manifest_file(path, record), copy)
+            with copy.open("rb") as stream:
+                if copy.stat().st_size != record["size"] or _digest(stream) != record["sha256"]:
+                    raise ProviderError("ARTIFACT_MISMATCH", f"{copy.name} changed before programming")
+            filenames.append(tool_path(commander, copy))
+        if requirement:
+            serial = _check_boot(commander, settings, Path(work), requirement)
             args.extend(["-SelectEmuBySN", serial])
-        commands = checks + _command_body(partitions, filenames, tool_path(commander, completion))
+        commands = _command_body(partitions, filenames, tool_path(commander, completion))
         script.write_text(commands, encoding="utf-8")
         status = run_child([commander, *args, "-CommandFile", tool_path(commander, script)])
         if status:
@@ -165,24 +153,12 @@ def flash_run(request, path, manifest, settings):
     }
 
 
-def _embed_preflight(body, adapter, name):
-    filename = {"burn.sh": "jlink-burn.sh", "jlink-offline.ps1": "jlink-burn.ps1"}.get(name)
-    marker = "# FLY_JLINK_PREFLIGHT"
-    if adapter is None or filename is None:
-        return body
-    if body.count(marker) != 1:
-        raise ValueError(f"Missing unique J-Link preflight marker in {name}")
-    fragment = (adapter / filename).read_text(encoding="utf-8").rstrip()
-    render = runpy.run_path(str(adapter / "jlink.py"))["render_preflight"]
-    return body.replace(marker, render(fragment))
-
-
-def _launchers(request, adapter=None):
+def _launchers(request):
     root = asset_directory(request).with_name("offline")
     scripts = {}
     for name in ("burn.sh", "log.sh", "burn.bat", "log.bat", "jlink-offline.ps1"):
         try:
-            body = _embed_preflight((root / name).read_text(encoding="utf-8"), adapter, name)
+            body = (root / name).read_text(encoding="utf-8")
         except (OSError, ValueError) as error:
             raise ProviderError("TOOL_MISSING", f"Cannot prepare offline J-Link launcher {name}: {error}") from error
         scripts[name] = body.replace("\n", "\r\n") if name.endswith(".bat") else body
@@ -319,15 +295,24 @@ def _reusable_digest(path, members):
     return None
 
 
-def _stage_zip(staged, path, manifest, settings, assets, launchers, guard):
+def _offline_commands(partitions, requirement):
+    # A direct Commander invocation must stop before the launcher-only checks.
+    lines = ["qc"]
+    if requirement is BOOT_UNAVAILABLE:
+        lines.append("// BOOT unavailable")
+    elif requirement:
+        address, size, digest = requirement
+        lines.append(f"// BOOT {address:#x} {size} {digest}")
+    images = [part["bin"] for part in partitions]
+    lines.extend(f'// SHA256 {image["sha256"]} {image["size"]} {image["path"]}' for image in images)
+    lines.append("qc\n" if requirement is BOOT_UNAVAILABLE else _command_body(partitions, [image["path"] for image in images]))
+    return "\n".join(lines)
+
+
+def _stage_zip(staged, path, manifest, settings, assets, launchers, requirement):
     partitions = manifest["partitions"]
     records = list(_files(partitions))
-    commands = _command_body(partitions, [part["bin"]["path"] for part in partitions])
-    if guard:
-        # Running the raw command file must never bypass the preflight.
-        checksums = "".join(f'// SHA256 {part["bin"]["sha256"]} {part["bin"]["path"]}\n'
-                            for part in partitions)
-        commands = f"qc\n// MCUboot {guard}\n" + checksums + commands
+    commands = _offline_commands(partitions, requirement)
     scripts = {**launchers,
                "download.jlink": commands,
                "jlink-settings.tsv": _settings_table(settings, commands),
@@ -363,8 +348,7 @@ def _stage_zip(staged, path, manifest, settings, assets, launchers, guard):
 
 
 def export(request, path, manifest, settings):
-    adapter = _programming_adapter(manifest["chip"], request.get("board", {}).get("id"))
-    guard = _programming_guard(adapter, manifest)
+    requirement = _boot_requirement(manifest)
     assets = offline_assets(request)
     missing = [str(src) for src, _ in assets if not materialized(src)]
     if missing:
@@ -374,7 +358,7 @@ def export(request, path, manifest, settings):
     artifact_id = manifest["artifact_id"]
     with tempfile.TemporaryDirectory(prefix=".export-", dir=archive_dir) as staging:
         staged = Path(staging) / "export.zip"
-        members = _stage_zip(staged, path, manifest, settings, assets, _launchers(request, adapter), guard)
+        members = _stage_zip(staged, path, manifest, settings, assets, _launchers(request), requirement)
         # Hash the portable entry metadata and uncompressed content hashes.
         identity = json.dumps(members, sort_keys=True, separators=(",", ":")).encode("utf-8")
         export_id = hashlib.sha256(identity).hexdigest()

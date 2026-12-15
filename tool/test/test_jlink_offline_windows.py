@@ -81,11 +81,7 @@ int main(int argc, char **argv)
             printf("J-Link>%s", line);
             if (mode && strcmp(mode, "early") == 0) break;
             if (mode && strcmp(mode, "partial") == 0 && !strncmp(line, "loadfile ", 9)) break;
-            if (!strncmp(line, "VerifyBin ", 10) && mode && !strcmp(mode, "race")
-                && strstr(line, "0x20054000")) {
-                fclose(script);
-                return 99;
-            }
+            if (!strncmp(line, "VerifyBin ", 10) || !strncmp(line, "erase", 5)) return 99;
             if (mode && !strcmp(mode, "replace") && !strncmp(line, "loadfile ", 9)) {
                 char *first = strchr(line, '"'), *last = strrchr(line, '"');
                 if (!first || first == last) return 91;
@@ -94,16 +90,6 @@ int main(int argc, char **argv)
                 char bytes[4];
                 if (!image || fread(bytes, 1, 4, image) != 4 || memcmp(bytes, "test", 4)) return 92;
                 fclose(image);
-            }
-            if (!strncmp(line, "VerifyBin ", 10) && strstr(line, ".primary-reset.bin")) {
-                char *first = strchr(line, '"'), *last = strrchr(line, '"');
-                if (!first || first == last || strncmp(last + 1, ", 0x3e000", 9)) return 90;
-                *last = '\0';
-                FILE *sector = fopen(first + 1, "rb");
-                if (!sector) return 89;
-                for (int index = 0; index < 8192; ++index) if (fgetc(sector) != 255) return 88;
-                if (fgetc(sector) != EOF) return 87;
-                fclose(sector);
             }
             if (!strncmp(line, "SaveBin ", 8)) {
                 if (mode && !strcmp(mode, "replace")) {
@@ -119,31 +105,9 @@ int main(int argc, char **argv)
                 *last = '\0';
                 unsigned char data[8192];
                 memset(data, 0xff, sizeof data);
-                int stale = mode && !strcmp(mode, "stale");
-                int native_data = mode && !strcmp(mode, "native-data");
-                int native_trial = mode && !strcmp(mode, "native-trial");
-                int plain = mode && (!strcmp(mode, "plain") || !strcmp(mode, "small") || stale || native_data || native_trial);
-                int factory = mode && !strcmp(mode, "factory");
-                int installing = mode && !strcmp(mode, "installing");
-                if (addr == 0 && length == 8 && !factory) {
-                    if (plain) memcpy(data, "\x00\xe0\x04\x20\x7d\x04\0\0", 8);
-                    else memcpy(data, "\xe0\xff\x05\x20\x99\0\0\0", 8);
-                }
-                if (addr == 0x10000 && (!plain || stale || native_trial) && !factory && !installing)
-                    memcpy(data, "\x3d\xb8\xf3\x96", 4);
-                if (addr == 0x2005fff0) memcpy(data, installing ? "\x02\0\0\0" : "\x03\0\0\0", 4);
-                if (addr == 0x3e000 && mode && !strcmp(mode, "plain")) data[10] = 0xab;
-                if (addr == 0x20054000 && (!plain || stale || native_trial) && !factory && !installing) {
-                    memset(data, 0, sizeof data);
-                    memcpy(data, "FLY1", 4);
-                    if (native_trial || (mode && !strcmp(mode, "trial"))) data[32] = 4;
-                    if (mode && !strcmp(mode, "busy")) data[4] = 1;
-                }
-                if (addr == 0x131ff0 && mode && !strcmp(mode, "pending")) data[0] = 0x10;
-                if (addr == 0x3e000 && mode && !strcmp(mode, "swap")) data[8192 - 16] = 0x10;
-                if (addr == 0x131ff0 && native_data) memset(data, 0x5a, length);
-                if (addr == 0x3e000 && native_data)
-                    memcpy(data + length - 16, "\x10\x00\x2d\xe1\x5d\x29\x41\x0b\x8d\x77\x67\x9c\x11\x0f\x1f\x8a", 16);
+                if (addr != 0x8000 || length != 4) return 89;
+                if (mode && !strcmp(mode, "short")) length--;
+                if (mode && !strcmp(mode, "dual")) puts("S/N: 4321");
                 FILE *state = fopen(first + 1, "wb");
                 if (!state) return 98;
                 fwrite(data, 1, length, state);
@@ -173,28 +137,57 @@ int main(int argc, char **argv)
 """
 
 
-def check_native_reflash(test, root, burn):
-    # Match the vectors, primary trailer and DATA read back by the native-data fixture.
-    app = bytearray(b"\xff" * 0x40000)
-    app[:8] = bytes.fromhex("00e004207d040000")
-    app[-16:] = bytes.fromhex("10002de15d29410b8d77679c110f1f8a")
-    commands = "qc\n// MCUboot 0 native\n"
-    for name, image in (("APP.bin", app), ("DATA.bin", b"Z" * 0x2000)):
-        (root / name).write_bytes(image)
-        commands += f"// SHA256 {hashlib.sha256(image).hexdigest()} {name}\n"
-    commands += provider._command_body([{"address": "0x0"}, {"address": "0x130000"}], ["APP.bin", "DATA.bin"])
-    settings = ("MCXN947_M33_0", "SWD", "4000", "-1,-1")
+def write_package(root, images, requirement=None):
+    parts = []
+    for name, address, data in images:
+        (root / name).write_bytes(data)
+        parts.append(dict(address=address, bin=dict(path=name, size=len(data), sha256=hashlib.sha256(data).hexdigest())))
+    commands = provider._offline_commands(parts, requirement)
+    settings = ("MCXN947_M33_0", "SWD", "5000", "-1,-1")
     (root / "download.jlink").write_bytes(commands.encode("ascii"))
     (root / "jlink-settings.tsv").write_bytes(provider._settings_table(settings, commands).encode("ascii"))
-    for state in ("factory", "native-data"):
-        with test.subTest(state=state):
-            result = burn(state)
-            test.assertEqual(result.returncode, 0, result.stderr)
-            test.assertEqual(result.stdout.count("J-Link>VerifyBin"), 6)
-            loads = [line.split('"')[-2:] for line in result.stdout.splitlines() if line.startswith("J-Link>loadfile ")]
-            test.assertEqual([(Path(path).name, address.strip()) for path, address in loads],
-                             [("APP.bin", "0x0"), ("DATA.bin", "0x130000")])
-            test.assertNotIn("j-link>erase", result.stdout.lower())
+
+
+def check_offline_burn(test, root, burn):
+    write_package(root, [("APP.bin", "0x0", b"test"), ("DATA.bin", "0x130000", b"Z" * 0x2000)])
+    for _ in range(2):
+        result = burn("ok")
+        test.assertEqual(result.returncode, 0, result.stderr)
+        test.assertNotRegex(result.stdout, r"J-Link>(SaveBin|VerifyBin|erase)")
+        loads = [line.split('"')[-2:] for line in result.stdout.splitlines() if line.startswith("J-Link>loadfile ")]
+        test.assertEqual([(Path(path).name, address.strip()) for path, address in loads],
+                         [("APP.bin", "0x0"), ("DATA.bin", "0x130000")])
+
+    images = [("APP.signed.bin", "0x10000", b"test")]
+    write_package(root, images, provider.BOOT_UNAVAILABLE)
+    result = burn("ok")
+    test.assertNotEqual(result.returncode, 0)
+    test.assertIn("Cannot verify APP-only BOOT binding", result.stderr)
+    test.assertNotIn("Commander fixture output", result.stdout)
+    for mode in ("wrong", "short", "dual", "replace"):
+        with test.subTest(mode=mode):
+            expected = bytes(4) if mode == "wrong" else b"\xff" * 4
+            write_package(root, images, (0x8000, 4, hashlib.sha256(expected).hexdigest()))
+            result = burn(mode)
+            test.assertEqual(result.stdout.count("J-Link>SaveBin"), 1, result.stderr)
+            test.assertNotIn("VerifyBin", result.stdout)
+            if mode == "replace":
+                test.assertEqual(result.returncode, 0, result.stderr)
+                test.assertEqual((root / "APP.signed.bin").read_bytes(), b"swap")
+                copy = Path(result.stdout.split('J-Link>loadfile "')[1].split('"')[0])
+                test.assertFalse(copy.exists())
+                args = (root / "fixture-args.txt").read_text().splitlines()
+                test.assertEqual(args[args.index("-SelectEmuBySN") + 1], "1234")
+            else:
+                test.assertNotEqual(result.returncode, 0)
+                test.assertIn("one J-Link probe" if mode == "dual" else "matching BOOT", result.stderr)
+                test.assertNotRegex(result.stdout, r"J-Link>(r\s|h\s|erase|loadfile)")
+    for data in (b"swap", b"short"):
+        (root / "APP.signed.bin").write_bytes(data)
+        result = burn("ok")
+        test.assertNotEqual(result.returncode, 0)
+        test.assertIn("APP.signed.bin", result.stderr)
+        test.assertNotIn("J-Link>", result.stdout)
 
 
 @unittest.skipUnless(os.name == "nt" or POWERSHELL, "Windows PowerShell or optional local PowerShell is required")
@@ -225,11 +218,7 @@ class OfflineWindowsLauncherTests(unittest.TestCase):
             for name in ("JLink.exe", "rtt-shell.exe"):
                 shutil.copy2(self.fixture, tools / name)
             (tools / library).touch()
-        settings = ("MCXN947_M33_0", "SWD", "5000", "-1,-1")
-        commands = provider._command_body([{"address": "0x0"}, {"address": "0x4000"}],
-                                          ["BOOT.bin", "APP.bin"])
-        (self.root / "download.jlink").write_bytes(commands.encode("ascii"))
-        (self.root / "jlink-settings.tsv").write_bytes(provider._settings_table(settings, commands).encode("ascii"))
+        write_package(self.root, [("BOOT.bin", "0x0", b"boot"), ("APP.bin", "0x4000", b"test")])
         self.addresses = self.root / "rtt-addresses.tsv"
         self.addresses.write_text("APP\tv1.2.3\t0x20001000\n", encoding="ascii")
         self.log = self.root / "log.txt"
@@ -263,6 +252,9 @@ class OfflineWindowsLauncherTests(unittest.TestCase):
             "-If", "SWD", "-Speed", "5000", "-JTAGConf", "-1,-1", "-CommandFile",
         ])
         executed = [line[7:] for line in success.stdout.splitlines() if line.startswith("J-Link>")]
+        stage = Path(executed[-2].split('"')[1]).parent
+        self.assertFalse(stage.exists())
+        executed = [line.replace(str(stage) + os.sep, "") for line in executed]
         self.assertEqual(executed[:-2], ["r", "h", 'loadfile "BOOT.bin" 0x0', 'loadfile "APP.bin" 0x4000', "r", "g"])
         self.assertRegex(executed[-2], r'(?i)^log ".+"$')
         self.assertEqual(executed[-1], "qc")
@@ -272,110 +264,8 @@ class OfflineWindowsLauncherTests(unittest.TestCase):
         self.assertIn("programming and verifying firmware", failure.stderr)
         self.assertNotIn("Press Enter", failure.stdout)
 
-    def install_preflight(self):
-        name = "jlink-offline.ps1"
-        body = (OFFLINE / name).read_text(encoding="utf-8")
-        adapter = provider._programming_adapter("MCXN947")
-        (self.root / name).write_bytes(provider._embed_preflight(body, adapter, name).encode("utf-8"))
-
-    def test_native_reflash(self):
-        self.install_preflight()
-        check_native_reflash(self, self.root, lambda state: self.invoke("burn", "--nowait", stop=state))
-
-    def test_mcx_preflight_without_sdk(self):
-        settings = ("MCXN947_M33_0", "SWD", "4000", "-1,-1")
-        binary = (self.root / "APP.signed.bin")
-        binary.write_bytes(b"test")
-        commands = ("qc\n// MCUboot 0 -\n"
-                    "// SHA256 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 APP.signed.bin\n"
-                    "r\nh\nloadfile \"APP.signed.bin\" 0x10000\nr\ng\nqc\n")
-        (self.root / "download.jlink").write_bytes(commands.encode("ascii"))
-        (self.root / "jlink-settings.tsv").write_bytes(provider._settings_table(settings, commands).encode("ascii"))
-        missing = self.invoke("burn", "--nowait")
-        self.assertNotEqual(missing.returncode, 0)
-        self.assertIn("Missing target preflight", missing.stderr)
-        self.assertNotIn("J-Link>", missing.stdout)
-        self.install_preflight()
-        for mode in ("trial", "pending", "swap", "busy", "race", "installing", "plain", "factory", "ok", "replace"):
-            with self.subTest(mode=mode):
-                result = self.invoke("burn", "--nowait", stop=mode)
-                self.assertIn("SaveBin", result.stdout, result.stderr)
-                if mode == "race":
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertEqual(result.stdout.count("J-Link>VerifyBin"), 6)
-                    self.assertNotRegex(result.stdout, r"J-Link>(r\s|h\s|loadfile)")
-                elif mode in ("ok", "plain", "factory", "replace"):
-                    self.assertEqual(result.stdout.count("J-Link>VerifyBin"), 6)
-                    if mode == "replace":
-                        self.assertEqual(binary.read_bytes(), b"swap")
-                        path = result.stdout.split('J-Link>loadfile "')[1].split('"')[0]
-                        self.assertFalse(Path(path).exists(), "Private image copy should have been removed")
-                    self.assertEqual(result.returncode, 0, (result.stderr, result.stdout))
-                    self.assertIn('J-Link>loadfile', result.stdout)
-                    self.assertEqual(self.arguments()[:2], ["-SelectEmuBySN", "1234"])
-                else:
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertIn("MCUboot update active", result.stderr)
-                    self.assertNotIn("J-Link>loadfile", result.stdout)
-        binary.write_bytes(b"test")
-        for state, kind, reset in (("plain", "offset-v1", True), ("small", "offset-v1", False),
-                                   ("ok", "offset-v1", False), ("stale", "-", False),
-                                   ("native-data", "native", False), ("native-data", "offset-v1", False),
-                                   ("native-trial", "native", False), ("installing", "native", False),
-                                   ("ok", "legacy", False), ("plain", "legacy", False),
-                                   ("factory", "legacy", False)):
-            with self.subTest(state=state, kind=kind):
-                package = commands.replace("MCUboot 0 -", f"MCUboot 0 {kind}")
-                (self.root / "download.jlink").write_bytes(package.encode("ascii"))
-                table = provider._settings_table(settings, package)
-                (self.root / "jlink-settings.tsv").write_bytes(table.encode("ascii"))
-                outcome = self.invoke("burn", "--nowait", stop=state)
-                if kind == "legacy":
-                    self.assertNotEqual(outcome.returncode, 0)
-                    self.assertIn("Legacy signed APP", outcome.stderr)
-                    self.assertNotIn("J-Link>SaveBin", outcome.stdout)
-                    self.assertNotIn("J-Link>loadfile", outcome.stdout)
-                elif state == "native-data" and kind == "offset-v1":
-                    self.assertNotEqual(outcome.returncode, 0)
-                    self.assertIn("secondary slot has existing data", outcome.stderr)
-                    self.assertNotIn("J-Link>loadfile", outcome.stdout)
-                elif state in ("native-trial", "installing"):
-                    self.assertNotEqual(outcome.returncode, 0)
-                    self.assertIn("MCUboot update active", outcome.stderr)
-                    self.assertNotRegex(outcome.stdout, r"J-Link>(r\s|h\s|loadfile)")
-                else:
-                    self.assertEqual(outcome.returncode, 0, outcome.stderr)
-                    self.assertNotIn("j-link>erase", outcome.stdout.lower())
-                    self.assertEqual(outcome.stdout.count('exec SetDisableSkipBlankDataOnProg = 1'), int(reset))
-                    self.assertEqual(outcome.stdout.count('exec SetDisableSkipBlankDataOnProg = 0'), int(reset))
-                    self.assertEqual(outcome.stdout.count('.primary-reset.bin" 0x3e000'), int(reset))
-                    self.assertEqual(outcome.stdout.count('.primary-reset.bin", 0x3e000'), int(reset))
-        binary.write_bytes(b"changed")
-        result = self.invoke("burn", "--nowait")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("APP.signed.bin", result.stderr)
-        self.assertNotIn("SaveBin", result.stdout)
-
-    def test_app_only_requires_the_actual_boot_digest(self):
-        self.install_preflight()
-        settings = ("MCXN947_M33_0", "SWD", "4000", "-1,-1")
-        for boot in (bytes(4), b"\xff" * 4):
-            with self.subTest(boot=boot):
-                commands = (f"qc\n// MCUboot 4 {hashlib.sha256(boot).hexdigest()}\n"
-                            'r\nh\nloadfile "APP.signed.bin" 0x10000\nr\ng\nqc\n')
-                (self.root / "download.jlink").write_bytes(commands.encode("ascii"))
-                table = provider._settings_table(settings, commands)
-                (self.root / "jlink-settings.tsv").write_bytes(table.encode("ascii"))
-                result = self.invoke("burn", "--nowait")
-                # The fixture returns four erased BOOT bytes.
-                if boot == bytes(4):
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertIn("matching BOOT", result.stderr)
-                    self.assertNotIn("J-Link>loadfile", result.stdout)
-                else:
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertEqual(result.stdout.count("J-Link>VerifyBin"), 7)
-                    self.assertIn("J-Link>loadfile", result.stdout)
+    def test_raw_reflash_and_app_only_boot_check(self):
+        check_offline_burn(self, self.root, lambda mode: self.invoke("burn", "--nowait", stop=mode))
 
     def test_incomplete_command_file_cannot_reuse_a_previous_success(self):
         self.assertEqual(self.invoke("burn", "--nowait").returncode, 0)
