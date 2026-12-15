@@ -17,9 +17,9 @@ from action_protocol import ActionError, read_json, validate_result, write_json
 from arch_registry import ArchitectureSelection, discover, for_board
 from build import BuildPaths, configured_sdk_path, get_cmake_cache_value, load_env
 from build_environment import DEPENDENCIES, configure_cli_output
-from project_actions import Dispatcher
+from project_actions import Dispatcher, sdk_python_sources, stage_sdk_provider
 from provider_runtime import executable, materialized
-from template_packs import PACKAGE_ID, discover as discover_packs, local_path, matches, project_pack_path, read_pack
+from template_packs import PACKAGE_ID, discover as discover_packs, local_path, matches, read_pack
 
 
 SDK = Path(__file__).resolve().parents[2]
@@ -122,17 +122,7 @@ def _check_sdk_action(probes, dispatcher, action, target, input_kind, profile):
 
     # The application may edit its scripts. Run only the trusted SDK copies
     # explicitly declared by the pack, with the application's declarative data.
-    package_dir = Path(project_pack_path(pack.id)).parent
-    python_sources = {}
-    for file in trusted.data['files']:
-        destination = Path(file['destination'])
-        if destination.suffix != '.py':
-            continue
-        try:
-            relative = destination.relative_to(package_dir)
-        except ValueError:
-            continue
-        python_sources[relative] = local_path(sdk_manifest.parent, file['source'], sdk_manifest)
+    package_dir, python_sources = sdk_python_sources(trusted)
     try:
         script = Path(action['tool_check']).relative_to(package_dir)
     except ValueError:
@@ -147,11 +137,7 @@ def _check_sdk_action(probes, dispatcher, action, target, input_kind, profile):
             return None
     with TemporaryDirectory(prefix=f'{provider}-', dir=probes.directory) as directory:
         scratch = Path(directory)
-        for relative, source in python_sources.items():
-            destination = scratch / relative
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(source, destination)
-        shutil.copyfile(pack.path, scratch / 'pack.json')
+        stage_sdk_provider(scratch, python_sources, pack)
         request = dispatcher.request(action, 'check', target=target, options={
             **({'input_kind': input_kind} if input_kind is not None else {}),
             **({'profile': profile['id']} if profile is not None else {}),
