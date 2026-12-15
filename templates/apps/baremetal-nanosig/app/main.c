@@ -4,7 +4,6 @@
 
 #include "board.h"
 #include "board_time.h"
-#include "mid/firmware_info.h"
 
 static _Noreturn void stop(const char *message)
 {
@@ -17,7 +16,6 @@ static _Noreturn void stop(const char *message)
 int main(void)
 {
     board_init();
-    fly_log_firmware_info();
     if (!board_time_start()) {
         stop("board timebase failed\n");
     }

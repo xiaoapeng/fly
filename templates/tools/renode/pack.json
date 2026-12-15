@@ -14,7 +14,7 @@
   },
   "readme": {
     "name": "Renode",
-    "prerequisites": "Install Renode 1.17.0 and make the `renode` executable available on PATH. A bounded run ends after the requested virtual time. Look for the firmware CRC followed by `(OK)` when RTT is enabled.",
+    "prerequisites": "Install Renode 1.17.0 and make the `renode` executable available on PATH. A bounded run ends after the requested virtual time. With RTT enabled, look for `boot ok` in the bare-metal example or periodic `heartbeat` messages in the nanosig examples.",
     "examples": [
       {
         "action": "flash-run",
@@ -193,7 +193,7 @@
       "path": "tool/packs/tool/renode/models/frdm-mcxn947-core0.repl",
       "level": "startup-smoke",
       "limitations": [
-        "Core 0 启动、CRC、RTT 与适用的心跳验证",
+        "Core 0 启动、RTT 与适用的心跳验证",
         "时钟和 SRAM 供电握手立即完成",
         "无 Core 1、NPU、USB、网络或完整外设"
       ]
@@ -223,7 +223,7 @@
       "level": "startup-smoke",
       "limitations": [
         "Cortex-M33、8 MHz SysTick、Flash 启动别名和 SRAM",
-        "验证启动、CRC、RTT 和适用的心跳",
+        "验证启动、RTT 和适用的心跳",
         "未模拟 SRAM ECC、时钟切换和芯片外设"
       ]
     },
@@ -251,7 +251,7 @@
       "path": "tool/packs/tool/renode/models/hc32f460petb.repl",
       "level": "startup-smoke",
       "limitations": [
-        "验证 Cortex-M4 启动、CRC、RTT 和适用的心跳",
+        "验证 Cortex-M4 启动、RTT 和适用的心跳",
         "固定 16 MHz 复位时钟，SRAM 控制器仅保存启动写入",
         "芯片外设、时钟切换和 Flash 擦写需用实板验证"
       ]
@@ -267,7 +267,7 @@
       "level": "startup-smoke",
       "limitations": [
         "STM32F0 系列模型，按板卡设置 Flash 和 SRAM",
-        "启动、CRC 和 RTT，外设行为未验证"
+        "启动 和 RTT，外设行为未验证"
       ]
     },
     {
@@ -281,7 +281,7 @@
       "level": "startup-smoke",
       "limitations": [
         "STM32F103 系列模型，按板卡设置 Flash 和 SRAM",
-        "启动、CRC 和 RTT，外设行为未验证"
+        "启动 和 RTT，外设行为未验证"
       ]
     },
     {
@@ -295,7 +295,7 @@
       "level": "startup-smoke",
       "limitations": [
         "STM32F4 系列模型，按板卡设置 Flash 和 SRAM",
-        "启动、CRC 和 RTT，外设行为未验证"
+        "启动 和 RTT，外设行为未验证"
       ]
     },
     {
@@ -309,7 +309,7 @@
       "level": "startup-smoke",
       "limitations": [
         "STM32H7 系列 Cortex-M7 模型，按板卡设置 Flash 和 AXI SRAM",
-        "启动、CRC 和 RTT，外设行为未验证"
+        "启动 和 RTT，外设行为未验证"
       ]
     },
     {
@@ -323,7 +323,7 @@
       "level": "startup-smoke",
       "limitations": [
         "Renode 1.17.0 的 STM32F072B Discovery 模型",
-        "启动、CRC 和 RTT，外设行为未验证"
+        "启动 和 RTT，外设行为未验证"
       ]
     },
     {
@@ -337,7 +337,7 @@
       "level": "startup-smoke",
       "limitations": [
         "Renode 1.17.0 的 STM32F4 Discovery 模型，Flash 和主 SRAM 按板卡约束",
-        "启动、CRC 和 RTT，外设行为未验证"
+        "启动 和 RTT，外设行为未验证"
       ]
     },
     {
@@ -351,7 +351,7 @@
       "level": "startup-smoke",
       "limitations": [
         "Renode 1.17.0 的 NUCLEO-H753ZI 模型，使用 Cortex-M7 与 AXI SRAM",
-        "启动、CRC 和 RTT，外设行为未验证"
+        "启动 和 RTT，外设行为未验证"
       ]
     },
     {
@@ -365,7 +365,7 @@
       "level": "startup-smoke",
       "limitations": [
         "Renode 1.17.0 的 STM32H747I-DISCO 模型，覆盖 Cortex-M7",
-        "启动、CRC 和 RTT，CM4 和外设行为未验证"
+        "启动 和 RTT，CM4 和外设行为未验证"
       ]
     },
     {
@@ -379,7 +379,7 @@
       "level": "startup-smoke",
       "limitations": [
         "Renode 1.17.0 nRF52840 DK 模型",
-        "启动、CRC 和 RTT，无无线或其他外设验证"
+        "启动 和 RTT，无无线或其他外设验证"
       ]
     },
     {
@@ -393,7 +393,7 @@
       "level": "startup-smoke",
       "limitations": [
         "从 0x00010000 直接启动 APP",
-        "启动、CRC 和 RTT，无引导加载器、DFU 或外围设备验证"
+        "启动 和 RTT，无引导加载器、DFU 或外围设备验证"
       ]
     },
     {
@@ -407,7 +407,7 @@
       "level": "startup-smoke",
       "limitations": [
         "Renode 1.17.0 NUCLEO-F767ZI 板卡使用 STM32F777 系列模型",
-        "启动、CRC 和 RTT，无外设验证"
+        "启动 和 RTT，无外设验证"
       ]
     },
     {
@@ -421,7 +421,7 @@
       "level": "startup-smoke",
       "limitations": [
         "Renode 1.17.0 STM32F7 Discovery 模型，约束到板上 MCU 内部 Flash 和 SRAM",
-        "启动、CRC 和 RTT，无显示、网络或其他外设验证"
+        "启动 和 RTT，无显示、网络或其他外设验证"
       ]
     },
     {
@@ -434,7 +434,7 @@
       "path": "tool/packs/tool/renode/models/zolertia-firefly.repl",
       "level": "startup-smoke",
       "limitations": [
-        "Renode 直接加载 APP，启动、CRC 和 RTT 验证",
+        "Renode 直接加载 APP，启动 和 RTT 验证",
         "实板需单独保留或配置 CCA，未验证无线外设"
       ]
     },
@@ -448,7 +448,7 @@
       "path": "tool/packs/tool/renode/models/max32652-evkit.repl",
       "level": "startup-smoke",
       "limitations": [
-        "Renode 1.17.0 的 MAX32652 EV Kit 模型，启动、CRC 与 RTT",
+        "Renode 1.17.0 的 MAX32652 EV Kit 模型，启动 与 RTT",
         "外设与实板启动配置未验证"
       ]
     },
@@ -462,7 +462,7 @@
       "path": "tool/packs/tool/renode/models/qomu.repl",
       "level": "startup-smoke",
       "limitations": [
-        "直接加载厂商 BSP 规定的 SRAM APP，验证启动、CRC 与 RTT",
+        "直接加载厂商 BSP 规定的 SRAM APP，验证启动 与 RTT",
         "ROM 引导、外部 SPI Flash 编程及外设行为未验证"
       ]
     },
@@ -476,7 +476,7 @@
       "path": "tool/packs/tool/renode/models/quickfeather.repl",
       "level": "startup-smoke",
       "limitations": [
-        "直接加载厂商 BSP 规定的 SRAM APP，验证启动、CRC 与 RTT",
+        "直接加载厂商 BSP 规定的 SRAM APP，验证启动 与 RTT",
         "ROM 引导、外部 SPI Flash 编程及外设行为未验证"
       ]
     },
@@ -490,7 +490,7 @@
       "path": "tool/packs/tool/renode/models/renesas-ek-ra2e1.repl",
       "level": "startup-smoke",
       "limitations": [
-        "Cortex-M23 复位、启动、CRC 与 RTT，保留内部复位时钟",
+        "Cortex-M23 复位、启动 与 RTT，保留内部复位时钟",
         "外设与 ICU 行为未验证"
       ]
     },
@@ -504,7 +504,7 @@
       "path": "tool/packs/tool/renode/models/silabs-brd4116a.repl",
       "level": "startup-smoke",
       "limitations": [
-        "Cortex-M33 启动、CRC 与 RTT",
+        "Cortex-M33 启动 与 RTT",
         "仿真沿用关闭 TrustZone、暂停射频核的上游模型，安全域与无线行为未验证"
       ]
     },
@@ -518,7 +518,7 @@
       "path": "tool/packs/tool/renode/models/silabs-brd4117a.repl",
       "level": "startup-smoke",
       "limitations": [
-        "Cortex-M33 启动、CRC 与 RTT",
+        "Cortex-M33 启动 与 RTT",
         "仿真沿用关闭 TrustZone、暂停射频核的上游模型，安全域与无线行为未验证"
       ]
     },
@@ -532,7 +532,7 @@
       "path": "tool/packs/tool/renode/models/silabs-brd4118a.repl",
       "level": "startup-smoke",
       "limitations": [
-        "Cortex-M33 启动、CRC 与 RTT",
+        "Cortex-M33 启动 与 RTT",
         "仿真沿用关闭 TrustZone、暂停射频核的上游模型，安全域与无线行为未验证"
       ]
     },
@@ -546,7 +546,7 @@
       "path": "tool/packs/tool/renode/models/silabs-brd4120a.repl",
       "level": "startup-smoke",
       "limitations": [
-        "Cortex-M33 启动、CRC 与 RTT",
+        "Cortex-M33 启动 与 RTT",
         "仿真沿用关闭 TrustZone、暂停射频核的上游模型，安全域与无线行为未验证"
       ]
     },
@@ -560,7 +560,7 @@
       "path": "tool/packs/tool/renode/models/silabs-brd4121a.repl",
       "level": "startup-smoke",
       "limitations": [
-        "Cortex-M33 启动、CRC 与 RTT",
+        "Cortex-M33 启动 与 RTT",
         "仿真沿用关闭 TrustZone、暂停射频核的上游模型，安全域与无线行为未验证"
       ]
     },
@@ -575,7 +575,7 @@
       "level": "startup-smoke",
       "limitations": [
         "保留前 16 KiB 引导区，从 0x00004000 直接启动 APP",
-        "启动、CRC 与 RTT，USB DFU 和原厂引导程序未验证"
+        "启动 与 RTT，USB DFU 和原厂引导程序未验证"
       ]
     },
     {
@@ -589,7 +589,7 @@
       "level": "startup-smoke",
       "limitations": [
         "直接加载 Code SRAM 中的 APP，使用 Cortex-M4 复位入口",
-        "启动、CRC 与 RTT，ROM 引导、SPI Flash 和外设中断未验证"
+        "启动 与 RTT，ROM 引导、SPI Flash 和外设中断未验证"
       ]
     }
   ],

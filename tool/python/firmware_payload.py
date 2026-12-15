@@ -9,7 +9,6 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
-import struct
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -20,26 +19,18 @@ from zlib import error as ZipDataError
 from firmware_elf import ElfImage
 from firmware_parts import parse_firmware_parts
 from firmware_zip import publish_new_zip, select_zip_path, zip_name_candidates
-from mk_mcu_firmware_factory_data import (
-    FC_DESCRIPTION_LEN, FC_FIRMWARE_NAME_MAX_SIZE, FC_MAGIC_A, FC_MAGIC_B,
-    FC_PART_NAME_MAX_SIZE, FC_TRAILER_ALIGNMENT, append_factory_data_to_bin, calculate_crc32,
-    factory_data_offset, struct_format,
-)
 
 
-SCHEMA_VERSION = 2
-_LEGACY_SCHEMA_VERSION = 1
-TRAILER_FORMAT = "fly-factory-v1"
+SCHEMA_VERSION = 3
 OBJCOPY_ARGS = ("--strip-debug", "--strip-unneeded", "-O", "binary")
 OBJCOPY_RULE_VERSION = 1
 
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 _HEX_ADDRESS = re.compile(r"0x(?:0|[1-9a-f][0-9a-f]*)")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
-_VERSION = re.compile(r"v(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})")
-_TRAILER_SIZE = struct.calcsize(struct_format)
+_VERSION = re.compile(r"v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}")
 _MANIFEST_FIELDS = "schema_version artifact_id chip target build_type firmware_name created_at source partitions"
-_PARTITION_FIELDS = "name version address capacity raw bin trailer origin symbols objcopy"
+_PARTITION_FIELDS = "name version address capacity bin origin symbols objcopy"
 
 PACKAGE_RECEIPT = "_FLY_PACKAGE_RECEIPT"
 
@@ -138,40 +129,14 @@ def _read_file(manifest_path, record, label, claimed):
     return content
 
 
-def _version_number(version):
-    match = _VERSION.fullmatch(_string(version, "version"))
-    if not match or any(int(v) > 255 for v in match.groups()):
-        raise ArtifactError(f"Invalid firmware version {version!r}")
-    major, minor, patch = map(int, match.groups())
-    return (patch << 16) | (minor << 8) | major
-
-
-def _trailer_fields(binary, raw_size):
-    offset = factory_data_offset(raw_size)
-    end = offset + _TRAILER_SIZE
-    if len(binary) != ((end + 15) & ~15) or not (
-            binary[raw_size:offset] == b"\xff" * (offset - raw_size)
-            and binary[end:] == b"\xff" * (len(binary) - end)):
-        raise ArtifactError("Invalid firmware trailer alignment or padding")
-    fields = struct.unpack_from(struct_format, binary, offset)
-    magic_a, magic_b, pos, length, crc = fields[:5]
-    if (magic_a, magic_b, pos, length) != (FC_MAGIC_A, FC_MAGIC_B, offset, _TRAILER_SIZE):
-        raise ArtifactError("Invalid firmware trailer header")
-    expected = calculate_crc32(binary[:offset + 16] + b"\xff" * 4 + binary[offset + 20:end])
-    if crc != expected:
-        raise ArtifactError("Invalid firmware trailer CRC")
-    return {"format": TRAILER_FORMAT, "offset": offset, "size": length, "crc32": f"0x{crc:08x}"}, fields
-
-
-def _fixed_field(value, limit, label):
-    _string(value, label)
+def _validate_firmware_name(value):
+    _string(value, "firmware name")
+    if "\0" in value:
+        raise ArtifactError("Invalid firmware name")
     try:
-        length = len(value.encode("utf-8"))
+        value.encode("utf-8")
     except UnicodeEncodeError as error:
-        raise ArtifactError(f"{label} contains invalid UTF-8 characters") from error
-    if "\0" in value or length > limit:
-        raise ArtifactError(f"{label} must fit in {limit} UTF-8 bytes")
-    return value
+        raise ArtifactError("Firmware name contains invalid UTF-8 characters") from error
 
 
 def _capacity_failed(name, actual, limit):
@@ -179,27 +144,11 @@ def _capacity_failed(name, actual, limit):
                          "CAPACITY_EXCEEDED", partition=name, packed_size=actual, capacity=limit)
 
 
-def _verify_partition(manifest_path, part, firmware_name, claimed):
-    name = _fixed_field(part["name"], FC_PART_NAME_MAX_SIZE, "partition name")
-    _keys(part["raw"], "sha256 size", f"{name} raw BIN")
-    _string(part["raw"]["sha256"], f"{name} raw BIN hash", _SHA256)
-    raw_size = _uint(part["raw"]["size"], f"{name} raw BIN size", 1)
-    final = _read_file(manifest_path, part["bin"], f"{name} final BIN", claimed)
-    if len(final) > part["capacity"]:
-        raise _capacity_failed(name, len(final), part["capacity"])
-    raw = final[:raw_size]
-    if len(raw) != raw_size or _digest(raw) != part["raw"]["sha256"]:
-        raise ArtifactError(f"Partition {name}: raw BIN hash or size differs from manifest")
-    try:
-        trailer, fields = _trailer_fields(final, raw_size)
-    except ArtifactError as error:
-        raise ArtifactError(f"Partition {name}: {error}") from error
-    if trailer != part["trailer"] or any(type(part["trailer"][key]) is not int for key in ("offset", "size")):
-        raise ArtifactError(f"Partition {name}: trailer metadata differs from BIN")
-    if (fields[5] != _version_number(part["version"]) or
-            fields[6] != name.encode().ljust(FC_PART_NAME_MAX_SIZE, b"\0") or
-            fields[7] != firmware_name.encode().ljust(FC_FIRMWARE_NAME_MAX_SIZE, b"\0")):
-        raise ArtifactError(f"Partition {name}: trailer identity differs from manifest")
+def _verify_partition(manifest_path, part, claimed):
+    name = part["name"]
+    binary = _read_file(manifest_path, part["bin"], f"{name} BIN", claimed)
+    if len(binary) > part["capacity"]:
+        raise _capacity_failed(name, len(binary), part["capacity"])
 
     if part["origin"] not in ("built", "external"):
         raise ArtifactError(f"Partition {name}: unknown origin")
@@ -228,7 +177,7 @@ def _verify_partition(manifest_path, part, firmware_name, claimed):
         raise ArtifactError(f"Partition {name}: unsupported ELF export rule")
     try:
         image = ElfImage(elf)
-        lma = image.verify_binary(raw, int(part["address"], 16), part["capacity"])
+        lma = image.verify_binary(binary, int(part["address"], 16), part["capacity"])
         if part["objcopy"]["load_address"] != hex(lma):
             raise ValueError("ELF load address differs from recorded objcopy load address")
         image.verify_debug_file(debug_name, debug)
@@ -236,21 +185,17 @@ def _verify_partition(manifest_path, part, firmware_name, claimed):
         raise ArtifactError(f"Partition {name}: {error}", "ARTIFACT_MISMATCH", partition=name) from error
 
 
-def _validate_ranges(partitions, *, legacy=False):
+def _validate_ranges(partitions):
     names = set()
     regions = []
-    fields = _PARTITION_FIELDS + (" core_id" if legacy else "")
     for part in partitions:
-        _keys(part, fields, "partition")
+        _keys(part, _PARTITION_FIELDS, "partition")
         name = _string(part["name"], "partition name", _NAME)
         if name.casefold() in names:
             raise ArtifactError(f"Repeated partition {name!r}")
         names.add(name.casefold())
         address = int(_string(part["address"], f"{name} address", _HEX_ADDRESS), 16)
-        if address % FC_TRAILER_ALIGNMENT:
-            raise ArtifactError(
-                f"Partition {name}: start address {address:#x} must be {FC_TRAILER_ALIGNMENT}-byte aligned",
-                partition=name)
+        _string(part["version"], f"{name} version", _VERSION)
         capacity = _uint(part["capacity"], f"{name} capacity", 1)
         regions.append((address, address + capacity, name))
     regions.sort()
@@ -259,29 +204,21 @@ def _validate_ranges(partitions, *, legacy=False):
             raise ArtifactError(f"Partitions {previous[2]} and {current[2]} overlap")
 
 
-def load_artifact(manifest_path, *, chip=None, artifact_id=None, target=None, build_type=None,
-                  board_id=None, core_id=None, memories=None):
-    """Validate a published firmware archive and return its manifest unchanged.
-
-    Older generated provider copies may pass board_id, core_id, or memories.
-    Those compatibility keywords are ignored.
-    """
+def load_artifact(manifest_path, *, chip=None, artifact_id=None, target=None, build_type=None):
+    """Validate a published firmware archive and return its manifest unchanged."""
     path = Path(manifest_path)
     manifest = _read_json(path)
     version = manifest.get("schema_version") if isinstance(manifest, dict) else None
-    if type(version) is not int or version not in (_LEGACY_SCHEMA_VERSION, SCHEMA_VERSION):
-        raise ArtifactError("Unsupported firmware manifest version")
-    legacy = version == _LEGACY_SCHEMA_VERSION
-    # Legacy fields are opaque and keep their original place in the artifact ID.
-    legacy_fields = " board_id core_id" if legacy else ""
-    _keys(manifest, _MANIFEST_FIELDS + legacy_fields, "firmware manifest")
+    if type(version) is not int or version != SCHEMA_VERSION:
+        raise ArtifactError("Unsupported firmware manifest version. Rebuild and repackage with make_img.")
+    _keys(manifest, _MANIFEST_FIELDS, "firmware manifest")
     _string(manifest["artifact_id"], "artifact ID", _SHA256)
     for field in ("chip", "target", "build_type"):
         _string(manifest[field], field, _NAME)
     for field, expected in (("chip", chip), ("artifact_id", artifact_id), ("target", target), ("build_type", build_type)):
         if expected is not None and manifest[field] != expected:
             raise ArtifactError(f"Artifact {field} is {manifest[field]!r}, expected {expected!r}", "ARTIFACT_MISMATCH")
-    name = _fixed_field(manifest["firmware_name"], FC_FIRMWARE_NAME_MAX_SIZE, "firmware name")
+    _validate_firmware_name(manifest["firmware_name"])
     timestamp = _string(manifest["created_at"], "creation time")
     try:
         if not timestamp.endswith("Z") or "T" not in timestamp:
@@ -297,10 +234,10 @@ def load_artifact(manifest_path, *, chip=None, artifact_id=None, target=None, bu
     partitions = manifest["partitions"]
     if not isinstance(partitions, list) or not partitions:
         raise ArtifactError("Expected a nonempty partition array")
-    _validate_ranges(partitions, legacy=legacy)
+    _validate_ranges(partitions)
     claimed = set()
     for part in partitions:
-        _verify_partition(path, part, name, claimed)
+        _verify_partition(path, part, claimed)
     if _artifact_id(manifest) != manifest["artifact_id"]:
         raise ArtifactError("Artifact ID differs from the manifest content", "ARTIFACT_MISMATCH")
     return manifest
@@ -507,15 +444,12 @@ def _checked_zip_digest(archive, files, expected=None):
     return None
 
 
-def _find_payload_zip(manifest_path, manifest, files, expected=None, *, allow_legacy=True):
-    names = list(zip_name_candidates(manifest, "firmware"))
-    if allow_legacy:
-        names.append(f"{manifest['artifact_id']}.zip")
+def _find_payload_zip(manifest_path, manifest, files, expected=None):
     directory = manifest_path.parent.parent
     by_name = {}
     for path in directory.iterdir():
         by_name.setdefault(path.name.rstrip(" .").casefold(), []).append(path)
-    for name in names:
+    for name in zip_name_candidates(manifest, "firmware"):
         candidates = by_name.get(name.casefold(), ())
         if len(candidates) == 1 and _checked_zip_digest(candidates[0], files, expected):
             return candidates[0]
@@ -549,7 +483,7 @@ def _matches_inputs(archived, requested, snapshot, tool_version):
         if any(part[field] != spec[field] for field in ("version", "address", "capacity", "origin")):
             return False
         raw, elf, debug_name, debug = snapshot[name]
-        if part["raw"] != {"sha256": _digest(raw), "size": len(raw)}:
+        if part["bin"] != _record(Path(f"{name}.bin"), raw):
             return False
         symbols = None
         if elf is not None:
@@ -587,7 +521,7 @@ def _cache_lookup(output, key, requested, snapshot, objcopy, tool_version):
         return None
     if state["key"] != key and not _matches_output(output, manifest, requested, snapshot, objcopy, tool_version):
         return None
-    archive = _find_payload_zip(manifest_path, manifest, files, digest, allow_legacy=False)
+    archive = _find_payload_zip(manifest_path, manifest, files, digest)
     if archive is None:
         archive = _publish_zip(output, manifest, files, key)
     elif state["key"] != key:
@@ -601,7 +535,7 @@ def create_payload(project_root, *, target, build_type, chip, firmware_name,
     project_root = Path(project_root).resolve(strict=True)
     for value, field in ((target, "target"), (build_type, "build type"), (chip, "chip")):
         _string(value, field, _NAME)
-    _fixed_field(firmware_name, FC_FIRMWARE_NAME_MAX_SIZE, "firmware name")
+    _validate_firmware_name(firmware_name)
     parts = parse_firmware_parts(firmware_parts)
     if not parts:
         raise ArtifactError("Expected at least one firmware partition")
@@ -618,13 +552,12 @@ def create_payload(project_root, *, target, build_type, chip, firmware_name,
         "source": _git_source(project_root), "partitions": [],
     }
     for part in parts:
-        _fixed_field(part.bin_name, FC_PART_NAME_MAX_SIZE, "partition name")
         text = part.start_addr
         address = int(text, 16 if text.lower().startswith("0x") else 10)
         manifest["partitions"].append({
             "name": part.bin_name, "version": part.bin_version_str,
-            "address": hex(address), "capacity": part.capacity, "raw": None, "bin": None,
-            "trailer": None, "origin": "built" if part.bin_name in symbols else "external",
+            "address": hex(address), "capacity": part.capacity, "bin": None,
+            "origin": "built" if part.bin_name in symbols else "external",
             "symbols": None, "objcopy": None,
         })
     manifest["partitions"].sort(key=lambda part: part["name"])
@@ -637,7 +570,7 @@ def create_payload(project_root, *, target, build_type, chip, firmware_name,
         return [_digest(raw), _digest(elf) if elf is not None else None,
                 debug_name, _digest(debug) if debug is not None else None]
 
-    sources = ("firmware_payload.py", "firmware_elf.py", "mk_mcu_firmware_factory_data.py")
+    sources = ("firmware_payload.py", "firmware_elf.py")
     implementation = [_digest(Path(__file__).with_name(source).read_bytes()) for source in sources]
     key = _digest(_canonical_json([manifest, {part: snapshot_identity(entry) for part, entry in snapshot.items()},
                                    tool_version, OBJCOPY_ARGS, implementation]))
@@ -670,27 +603,15 @@ def _publish_browse_pointer(project_root, target, path, identity):
 
 
 def _stage_payload(package, manifest, snapshot, objcopy, tool_version):
-    revision = manifest["source"]["git_commit"]
-    short = revision[:10] if revision else "uncommitted"
-    git_field = ("dirty_" if manifest["source"]["dirty"] else "") + short
-    stamp = manifest["created_at"][:19].replace("-", "").replace(":", "").replace("T", "_")
-    description = _fixed_field(f"git@{git_field} time@{stamp}", FC_DESCRIPTION_LEN, "firmware description")
     package.mkdir()
     for part in manifest["partitions"]:
         name = part["name"]
         raw = snapshot[name][0]
-        trailer_end = factory_data_offset(len(raw)) + _TRAILER_SIZE
-        projected = (trailer_end + 15) & ~15
-        if projected > part["capacity"]:
-            raise _capacity_failed(name, projected, part["capacity"])
+        if len(raw) > part["capacity"]:
+            raise _capacity_failed(name, len(raw), part["capacity"])
         binary = package / f"{name}.bin"
         binary.write_bytes(raw)
-        append_factory_data_to_bin(binary, _version_number(part["version"]), name,
-                                   manifest["firmware_name"], description)
-        final = binary.read_bytes()
-        part["bin"] = _record(Path(binary.name), final)
-        part["raw"] = {"sha256": _digest(raw), "size": len(raw)}
-        part["trailer"], _ = _trailer_fields(final, len(raw))
+        part["bin"] = _record(Path(binary.name), raw)
         _write_symbols(package, name, snapshot[name], part, objcopy, tool_version)
     identity = manifest["artifact_id"] = _artifact_id(manifest)
     manifest_path = package / "manifest.json"

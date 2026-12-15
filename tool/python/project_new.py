@@ -16,7 +16,6 @@ from urllib.parse import urlsplit
 
 from arch_registry import for_board
 from build_environment import configure_cli_output, prepare_python
-from mk_mcu_firmware_factory_data import FC_FIRMWARE_NAME_MAX_SIZE
 from project_readme import render, tool_name
 from template_packs import (
     ACTIONS, DEFCONFIG_TOKEN, WINDOWS_RESERVED, AvailablePacks, assignment, board_values,
@@ -38,7 +37,7 @@ def add_target_options(parser, registry):
 
 def add_parser(subparsers, registry):
     parser = subparsers.add_parser("new", help="Generate an independent FLY project.")
-    parser.add_argument("name", nargs="?", help=f"Project name (up to {FC_FIRMWARE_NAME_MAX_SIZE} bytes for firmware). "
+    parser.add_argument("name", nargs="?", help="Project name. "
                         "Omit all selections to open the project menu.")
     add_target_options(parser, registry)
     tools = parser.add_mutually_exclusive_group()
@@ -105,12 +104,10 @@ def project_destination(path):
     return output.parent.resolve() / output.name
 
 
-def project_name_from_path(destination, *, firmware=False):
+def project_name_from_path(destination):
     name = destination.name
     if not PROJECT_NAME.fullmatch(name):
         name = re.sub(r"[^A-Za-z0-9_-]+", "-", name).strip("-_")
-    if firmware:
-        name = name[:FC_FIRMWARE_NAME_MAX_SIZE]
     return name if name and not WINDOWS_RESERVED.fullmatch(name) else "fly-app"
 
 
@@ -468,12 +465,8 @@ def run(sdk_dir, registry, args):
             selection = [board, app, *(args.pack or [])]
             defaults = parse_defaults(args.default)
         composition = from_registry(registry, selection, defaults)
-        firmware = composition.board.data["board"]["target_kind"] == "mcu"
         if interactive:
-            name = project_name_from_path(destination, firmware=firmware)
-        elif firmware and len(name.encode("utf-8")) > FC_FIRMWARE_NAME_MAX_SIZE:
-            raise ValueError(f"Project name must fit in {FC_FIRMWARE_NAME_MAX_SIZE} bytes because it is used "
-                             "as the firmware name. Use a shorter name and set the directory with --output.")
+            name = project_name_from_path(destination)
         copies, config = project_inputs(scaffold, composition)
         if interactive:
             print(f"Project: {name}\nDestination: {destination}\nPacks: {', '.join(selection)}")

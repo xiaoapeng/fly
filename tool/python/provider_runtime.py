@@ -19,8 +19,7 @@ class ProviderError(ValueError):
         self.exit_code = exit_code
 
 
-def validate_artifact(request, *, memories=None):
-    # Older application-owned provider copies still pass memories.
+def validate_artifact(request):
     source = request["input"]
     path = Path(source["manifest_path"])
     manifest = load_artifact(

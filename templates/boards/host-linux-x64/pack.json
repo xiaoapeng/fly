@@ -15,10 +15,6 @@
     {
       "source": "board.cmake",
       "destination": "board/board.cmake"
-    },
-    {
-      "source": "defconfig",
-      "destination": "board/defconfig"
     }
   ],
   "provides": [

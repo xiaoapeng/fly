@@ -12,7 +12,6 @@ _UNSIGNED_NUMBER = re.compile(r"[0-9]+|0[xX][0-9a-fA-F]+")
 class FirmwarePart(NamedTuple):
     bin_name: str
     bin_version_str: str
-    bin_version_uint32: int
     start_addr: str
     capacity: int
     file_path: str
@@ -30,9 +29,6 @@ def _parse_firmware_part(specification):
     if not version_match:
         raise ValueError(f"Partition {name}: invalid version {version!r}.")
     major, minor, patch = map(int, version_match.groups(default="0"))
-    if max(major, minor, patch) > 255:
-        raise ValueError(f"Partition {name}: version components must be between 0 and 255.")
-    encoded = (patch << 16) | (minor << 8) | major
     if not _UNSIGNED_NUMBER.fullmatch(address):
         raise ValueError(f"Partition {name}: invalid flash address {address!r}.")
     if not _UNSIGNED_NUMBER.fullmatch(capacity_text):
@@ -44,7 +40,7 @@ def _parse_firmware_part(specification):
     binary = Path(path)
     if not binary.is_file() or binary.stat().st_size == 0:
         raise ValueError(f"Firmware binary is missing or empty: {path}")
-    return FirmwarePart(name, f"v{major}.{minor}.{patch}", encoded, address, capacity, path)
+    return FirmwarePart(name, f"v{major}.{minor}.{patch}", address, capacity, path)
 
 
 def parse_firmware_parts(specifications):

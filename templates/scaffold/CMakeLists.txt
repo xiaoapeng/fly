@@ -11,9 +11,8 @@ set(FLY_FIRMWARE_VERSION "0.1.0")
 if(NOT FLY_FIRMWARE_NAME MATCHES "^[A-Za-z0-9][A-Za-z0-9_-]*$")
     message(FATAL_ERROR "Use letters, digits, hyphens or underscores for FLY_FIRMWARE_NAME.")
 endif()
-if(NOT FLY_FIRMWARE_VERSION MATCHES "^([0-9]+)[.]([0-9]+)[.]([0-9]+)$"
-        OR CMAKE_MATCH_1 GREATER 255 OR CMAKE_MATCH_2 GREATER 255 OR CMAKE_MATCH_3 GREATER 255)
-    message(FATAL_ERROR "FLY_FIRMWARE_VERSION must be major.minor.patch, with each number between 0 and 255.")
+if(NOT FLY_FIRMWARE_VERSION MATCHES "^[0-9]+[.][0-9]+[.][0-9]+$")
+    message(FATAL_ERROR "FLY_FIRMWARE_VERSION must be major.minor.patch.")
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/tool/cmake/app-tools.cmake")
@@ -43,16 +42,6 @@ endif()
 target_include_directories("${FLY_PACK_TARGET}" PRIVATE "${FLY_WORKSPACE_DIR}/app/include")
 add_subdirectory(app)
 fly_link_package_libraries("${FLY_PACK_TARGET}")
-
-if(CONFIG_FACTORY_DATA_SUPPORTED AND NOT FLY_BOARD_HOST)
-    if(NOT DEFINED FLY_FLASH_ADDRESS OR NOT FLY_FLASH_SIZE)
-        message(FATAL_ERROR "Factory data requires the board's FLY_FLASH_ADDRESS and FLY_FLASH_SIZE.")
-    endif()
-    target_compile_definitions("${FLY_PACK_TARGET}" PRIVATE
-        FLY_FLASH_ADDRESS=${FLY_FLASH_ADDRESS}
-        FLY_FLASH_SIZE=${FLY_FLASH_SIZE}
-    )
-endif()
 
 set(app_warnings -Wall -Wextra -Wconversion -Wsign-conversion -Wno-psabi)
 if(NOT FLY_BOARD_HOST)
