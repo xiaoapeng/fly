@@ -1,11 +1,13 @@
 """Old project scripts must not bypass programming checks in the selected SDK."""
 
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
 
 SDK = Path(__file__).resolve().parents[2]
@@ -65,6 +67,35 @@ class ProgrammingHandlerTests(unittest.TestCase):
             self.assertIn(b"// MCUboot", archive.read("download.jlink"))
             self.assertEqual(archive.read("burn.sh"), (self.source / "offline/burn.sh").read_bytes())
         self.assertIn("stale provider", (self.installed / "flash_actions.py").read_text())
+
+    def test_trial_refusal_survives_dispatch_and_preserves_real_tool_errors(self):
+        if __package__:
+            from .test_jlink_offline_windows import FIXTURE
+        else:
+            from test_jlink_offline_windows import FIXTURE
+        compiler = shutil.which("gcc")
+        if not compiler:
+            self.skipTest("gcc required for Commander stand-in")
+        commander = self.root / "Commander.exe"
+        subprocess.run([compiler, "-std=c11", "-x", "c", "-", "-o", commander],
+                       input=FIXTURE, text=True, check=True)
+        self.dispatcher.tools["jlink"] = str(commander)
+        action = self.dispatcher.select("flash-run")
+        request = self.dispatcher.request(action, "execute", input_data=self.artifact)
+        for mode, expected, status in (("trial", "INCOMPATIBLE_TARGET", 1), ("early", "EXECUTION_ERROR", 1),
+                                       ("race", "TOOL_FAILED", 99)):
+            with self.subTest(mode=mode), patch.dict(os.environ, FLY_TEST_STOP=mode):
+                with self.assertRaises(ActionError) as caught:
+                    self.dispatcher.invoke(action, request, capture=True)
+                error = caught.exception
+                self.assertEqual(error.code, expected, str(error))
+                self.assertEqual(error.exit_code, status)
+                if mode == "trial":
+                    for command in ("status", "confirm", "reset"):
+                        self.assertIn("mcuboot.py " + command, str(error))
+                    self.assertNotIn("tool_exit_code", error.data)
+                if mode == "race":
+                    self.assertEqual(error.data["tool_exit_code"], status)
 
     def test_missing_whole_tool_pack_blocks_old_writes_and_exports_only(self):
         shutil.rmtree(self.source)
