@@ -244,7 +244,7 @@ class CreationGuidanceTests(unittest.TestCase):
         selection = ["board/host-windows-x64", "app/baremetal"]
         composition = from_registry(self.registry, selection, {})
         with patch.object(project_new.os, "name", "nt"):
-            result = project_new.creation_guidance(PureWindowsPath(r"Z:\FLY apps\demo"), composition, selection)
+            result = project_new.creation_guidance(PureWindowsPath(r"Z:\FLY apps\demo"), composition)
         self.assertIn(r'cd /d "Z:\FLY apps\demo" && build.bat build', result)
 
     def test_cli_guidance_only_follows_success_in_interactive_output(self):
