@@ -1,25 +1,36 @@
 # FLY 项目回归检查
 
-`check_standalone_projects.py` 通过公开的生成器和应用启动脚本，在临时目录中验证独立工程。以下命令均从 SDK 根目录运行。在 Windows 使用所选 Python 环境的 `python`，例如 `.\.venv\Scripts\python.exe`。
+`check_standalone_projects.py` 通过公开的生成器和应用启动脚本，在临时目录中验证独立工程。除另有说明外，以下命令从 SDK 根目录运行。
 
 ## 选择检查
 
-准备 Git、Python 3，并在运行脚本的 Python 环境中安装 `kconfiglib` 和 `requests`。构建项目还需要 CMake 3.21 或更新版本、Ninja 或 Make，以及对应工具链。
+仅改文档时，按[文档验证要求](../../AGENTS.md#验证改动)选择检查。
+
+准备 Git 和 Python 3.8+。运行矩阵的解释器需要装有 `kconfiglib` 和 `requests`。已有 SDK 虚拟环境时，可把命令中的 `python3` 换成 `.venv/bin/python`（Windows 用 `.\.venv\Scripts\python.exe`）。构建还需 CMake 3.21+、Ninja 或 Make 及对应工具链。
+
+改代码或配置时，先检查生成配置，再按改动选择构建或运行检查。配置、ARM 和宿主矩阵按板卡汇总 `checked` 和 `skipped`。逐项确认目标组合有 `PASS`，遇到 `SKIP` 时核对跳过原因。
+
+```sh
+python3 tool/test/check_standalone_projects.py --matrix config
+```
+
+下表参数传给 `python3 tool/test/check_standalone_projects.py`。
 
 | 参数 | 覆盖 | 额外要求 |
 | --- | --- | --- |
 | `--matrix config` | 校验生成配置、架构与调度器，验证必需配置的冲突处理，以及包清单发现和工具菜单的默认提供者规则 | 无 |
 | `--matrix arm` | 构建 ARM 板卡与 APP 的兼容组合，并对三个 FRDM-MCXN947 模板执行完整检查 | `arm-none-eabi` 工具链，包括 binutils 和 newlib |
-| `--matrix host` | 生成并构建当前宿主平台的最小工程，运行可执行文件并检查启动日志与退出状态 | Linux 用原生 GCC，macOS 用 Apple Clang，Windows 用 MinGW-w64 GCC |
+| `--matrix host` | 检查当前宿主平台的 `doctor`，编译链接最小工程，验证启动日志和退出状态 | Linux 用原生 GCC，macOS 用 Apple Clang，Windows 用 MinGW-w64 GCC |
 | `--matrix renode` | 核对编译生成的 BIN 与归档字节、SHA-256，在真实 Renode 进程中验证 RTT 启动日志和连续心跳，并验证两个 FRDM nanosig 模板的初始化失败回滚 | ARM 工具链和 Renode 1.17.0，可用 `--renode /path/to/renode` 指定可执行文件 |
 | 无参数 | 验证三个 FRDM-MCXN947 模板的生成、SDK 锁定安装、CMake 入口、编译、VS Code 配置和固件包 | ARM 工具链 |
 | `--sdk-setup-only` | 验证独立 Git 工程的 SDK 安装、版本更新和应用启动脚本 | 无 |
 | `--image-links-only` | 验证固件包目录的符号链接或 Windows 目录联接 | 无 |
 
+专项脚本见[首页快速开始](#quick-start)、[MCUboot 发布包](#mcuboot-生成构建和发布包)、[双槽升级与恢复](#mcuboot-双槽升级与中断恢复仿真)、[单槽启动](#mcuboot-单槽启动与双分区-rtt)和 [CH582 RV32](#ch582-rv32)。
+
 构建矩阵和 FRDM 模板检查默认使用 Debug，可传 `--build-type Release`。用 `--startup-only-licensed` 运行 ARM 或 Renode 矩阵时，临时工程会跳过需要人工确认许可的厂商归档，仍检查启动代码和模板。这个选项可复现 PR 和夜间 ARM 作业的归档设置。 [CI 流程](../../docs/CI.md)
 
 ```sh
-python3 tool/test/check_standalone_projects.py --matrix config
 python3 tool/test/check_standalone_projects.py --matrix arm --startup-only-licensed
 python3 tool/test/check_standalone_projects.py --matrix arm --build-type Release --startup-only-licensed
 python3 tool/test/check_standalone_projects.py --matrix host
@@ -27,15 +38,27 @@ python3 tool/test/check_standalone_projects.py --matrix renode --build-type Rele
 python3 tool/test/check_standalone_projects.py
 ```
 
-新增板卡时，在 `templates/boards/` 中登记板卡包。回归脚本用生成器的包解析器发现兼容的板卡与 APP，并通过架构清单确定 ISA 和宿主平台。配置矩阵逐个校验兼容组合的 `defconfig` 和架构配置，并验证生成器能发现新登记的模板。配置、ARM 和宿主矩阵会报告各板卡的实际覆盖和跳过原因。依赖缺失、依赖环、未知能力名和文件冲突会中止矩阵，每块参测板卡至少要有一个兼容的组合。 [模板和板卡](../../templates/README.md) · [Kconfig 规则](../../docs/reference/kconfig-rules.md)
+### 模板与配置验收
 
-FRDM-MCXN947 的配置回归覆盖三个默认模板，包括菜单里的可用选项。尝试关闭必需的 nanosig 或切换到另一种调度器时，`loadconfig` 应报出声明约束的包和冲突选项，并保留原配置和生成的配置文件。独立测试包通过自己的清单声明必需项，并用模拟菜单保存检查冲突配置的处理。ARM 回归还会直接运行 CMake 配置和增量构建验证冲突拦截，恢复有效配置后重建，并验证 APP 与 BOOT 原样归档、容量边界和符号文件。
+- **兼容性**　回归脚本和生成器共用包解析器，根据架构清单选择 ISA 和宿主平台。每块参测板卡至少要有一个兼容的 APP。依赖缺失、依赖环、未知能力名和文件冲突会中止矩阵。[新增板卡或模板](../../templates/README.md#新增板卡或模板)
+- **默认配置**　每个兼容组合的 `loadconfig defconfig` 无警告，生效的架构、CPU 配置和模板必需项符合清单。另用独立测试包验证新清单能被发现。
+- **配置冲突**　FRDM-MCXN947 模板和测试包覆盖菜单、配置导入和必需项冲突。检查拒绝原因、原配置和生成文件，见 [Kconfig 规则 R6](../../docs/reference/kconfig-rules.md#r6-新增应用配置)。ARM 回归还检查直接运行 CMake 和增量构建时能拦截冲突，恢复有效配置后能重建。
+
+## 固件包验收
+
+改打包或布局时，在新生成的应用中运行 `./build.sh make_img`。按本次输出定位 `manifest.json`，逐项检查第 3 版清单的 `partitions`。
+
+1. **地址与容量**　将 `address`、`capacity` 与[分区声明](../../docs/guides/application-workflow.md#配置固件分区)及链接布局核对。分区互不重叠，`bin.size` 不超过容量。MCUboot 签名 APP 的 ELF 加载地址等于槽起始地址加镜像头长度。
+2. **归档字节**　按 `bin.path` 读取文件，实测长度和 SHA-256 应分别等于 `bin.size` 和 `bin.sha256`。普通分区逐字节对比构建生成的 BIN 或外部原件，签名 APP 对比签名工具的输出。
+3. **发布文件**　核对 ZIP 中的 BIN 和配套符号与归档一致。用 `./build.sh make_img --artifact <清单路径>` 复验该归档。涉及 MCUboot 时，继续检查[签名与无私钥导出](#mcuboot-生成构建和发布包)。
 
 <a name="quick-start"></a>
 
 ## 首页快速开始冒烟
 
-准备[编译工具和 Renode 1.17.0](../../docs/guides/first-run-environment.md)。脚本使用 Make，在一个有写入权限的空工作目录内检出待测版本为 `fly/`，无需预建 SDK 虚拟环境或依赖缓存。从该工作目录执行下面的命令。macOS 的 zsh + Make 组合追加 `--shell zsh`。
+脚本直接读取[首页](../../README.md#快速开始)中以 `quick-start:` 开头的四组标记（`create`、`run`、`edit` 和 `rerun`）内的内容，以及[工具链自检](../../docs/guides/first-run-environment.md#工具链自检)中的 C 和 shell 代码块。改示例后，可先在 SDK 根目录运行 `python3 -m unittest discover -s tool/test -p 'test_quick_start.py'` 检查首页步骤的解析。
+
+完整验证需要 Make、[编译工具和 Renode 1.17.0](../../docs/guides/first-run-environment.md)。在空工作目录中将待测提交检出为 `fly/`，保持工作树干净，确保没有 `.venv`、`dl/`、`.PATH.env.json`、`.git.mirror-source.json` 或与 `fly/` 同级的 `fly-project/quick-demo/`。在 **`fly/` 的上一级目录**执行下列命令，macOS 使用 zsh 时追加 `--shell zsh`。
 
 ~~~sh
 python3 fly/tool/test/check_quick_start.py --sdk fly --expected-sha "$(git -C fly rev-parse HEAD)" --evidence quick-start-evidence
@@ -57,11 +80,11 @@ python3 tool/test/check_mcuboot_project.py --imgtool "$tools/imgtool/bin/imgtool
 
 检查通过公开命令生成 FRDM-MCXN947 Core 0 的裸机加 nanosig 和 FreeRTOS 加 nanosig 工程并执行 ARM 编译。核对 `default` 工厂包自动导出的 J-Link ZIP、BOOT 和签名 APP，并与 `app-only` 包中同一次发布的签名 APP 对比。检查镜像版本、签名和归档内容，再移走私钥并删除旧离线 ZIP，从指定历史归档重新导出。测试使用临时开发密钥，CI 保留命令输出，不上传测试密钥或测试工程。
 
-这个冒烟测试覆盖生成、编译、签名和离线包完整性。试启动、确认、回退和实际断电恢复由实板验收记录。另有下文的 Renode 只读启动和 RTT 检查。
+这项检查到离线包完整性为止。验证升级逻辑用下文的双槽仿真，验证只读启动用单槽仿真。设备试启动、确认、回退和物理断电恢复另存[实板验收记录](../../docs/guides/mcuboot-workflow.md#接入产品和验收恢复)。
 
 ## MCUboot 双槽升级与中断恢复仿真
 
-在上节工具基础上准备 Renode 1.17.0，从 SDK 根目录执行。Renode 已在 PATH 时可省略 `--renode`。
+先按[发布包检查](#mcuboot-生成构建和发布包)准备工具并保留 `$tools`，再准备 Renode 1.17.0，从 SDK 根目录执行。Renode 已在 PATH 时可省略 `--renode`。
 
 ```sh
 python3 tool/test/check_mcuboot_swap.py --imgtool "$tools/imgtool/bin/imgtool" --renode /path/to/renode
@@ -70,6 +93,14 @@ python3 tool/test/check_mcuboot_swap.py --imgtool "$tools/imgtool/bin/imgtool" -
 脚本在临时目录生成 FRDM-MCXN947 Core 0 裸机 nanosig 工程和一次性开发密钥，签出三个版本。它通过 SRAM 邮箱传输固件，检查同钥签名但布局错误、签名损坏的镜像不能进入试启动，再验证下载中断后仍运行 V1、安装中断后试启动 V2、确认后重启保留 V2，以及未确认的 V3 在回退中断后仍恢复 V2。各阶段读回主槽签名镜像，并多次核对业务数据、Core 1 和次槽之后区域的 SHA-256。命令输出包含各阶段状态和注入地址，进程退出后临时目录自动清理。
 
 测试工程在链接时将 K4 的扇区擦除和短语编程替换为 Renode 映射内存操作，保留 MCUboot 交换算法和板端更新逻辑。中断在指定写擦命令完成后触发系统复位。该检查不连接探针，无法验证芯片 ROM、真实 Flash 控制器、写擦过程中掉电或物理断电恢复。请勿将仿真固件写入实板。
+
+### 直接调用更新接口
+
+改 `fly_update_*` 接口或接入自有传输时，用[双槽仿真](#mcuboot-双槽升级与中断恢复仿真)的工具运行[接口检查](check_mcuboot_direct.py)。该脚本通过环境变量指定 imgtool，绕过示例邮箱的命令处理，直接调用更新接口。测试应在擦除前读到下载状态，首次写入后读到 32 字节，第二次写入模拟失败后读到错误状态。
+
+```sh
+FLY_MCUBOOT_IMGTOOL="$tools/imgtool/bin/imgtool" python3 tool/test/check_mcuboot_direct.py --renode /path/to/renode
+```
 
 ## MCUboot 单槽启动与双分区 RTT
 
