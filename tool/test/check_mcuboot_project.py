@@ -83,6 +83,14 @@ def verify_zip(path, manifest_path, partitions, secret):
                     f"Private signing material in {name}")
 
 
+def verify_boot_vectors(binary):
+    # Match startup_MCXN947_cm33_core0.S. Renode skips the on-chip ROM.
+    require(len(binary) >= 64, "Truncated MCXN947 BOOT vector table")
+    for offset in (0x20, 0x24, 0x28, 0x34):
+        require(struct.unpack_from("<I", binary, offset)[0] == 0,
+                f"MCXN947 BOOT reserved vector at {offset:#x} must be zero")
+
+
 def signed_release(project, target, version, secret, env):
     path, manifest, archive = current(project, target)
     parts = {part["name"]: part for part in manifest["partitions"]}
@@ -110,8 +118,10 @@ def signed_release(project, target, version, secret, env):
     require(image == (build_dir / "app.signed.bin").read_bytes(), "Packaging modified the signed image")
     if "BOOT" in parts:
         boot = parts["BOOT"]
+        boot_image = payload.manifest_file(path, boot["bin"]).read_bytes()
+        verify_boot_vectors(boot_image)
         require(int(boot["address"], 16) == 0 and "mcuboot" not in boot
-                and payload.manifest_file(path, boot["bin"]).read_bytes() == (build_dir / "fly_boot.bin").read_bytes(),
+                and boot_image == (build_dir / "fly_boot.bin").read_bytes(),
                 "Factory BOOT differs from the unmodified linked bootloader")
     require(all({"elf", "debug_file"} <= set(part["symbols"]) for part in parts.values()),
             "BOOT or APP debug symbols are missing")
