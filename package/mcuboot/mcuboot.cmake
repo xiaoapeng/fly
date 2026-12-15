@@ -2,7 +2,7 @@ include_guard(GLOBAL)
 
 # Publish a transformed BIN while retaining the executable's original symbols.
 function(fly_add_mcuboot_image name)
-    cmake_parse_arguments(PARSE_ARGV 1 image "" "TARGET;VERSION;HEADER_SIZE;SLOT_SIZE;ALIGN" "")
+    cmake_parse_arguments(PARSE_ARGV 1 image "" "TARGET;VERSION;HEADER_SIZE;SLOT_SIZE;ALIGN;TRUSTED_PUBLIC_KEY;BOOT_TARGET;TRAILER_SIZE" "")
     if(image_UNPARSED_ARGUMENTS OR image_KEYWORDS_MISSING_VALUES OR NOT image_TARGET
        OR NOT image_VERSION OR NOT image_HEADER_SIZE OR NOT image_SLOT_SIZE OR NOT image_ALIGN)
         message(FATAL_ERROR "${name}: MCUboot requires TARGET, VERSION, HEADER_SIZE, SLOT_SIZE and ALIGN")
@@ -18,14 +18,25 @@ function(fly_add_mcuboot_image name)
     set(metadata "${CMAKE_CURRENT_BINARY_DIR}/${name}.mcuboot.json")
     # Resolve the signing key at build time. Neither the build rules nor the
     # cache should contain it. The signer reuses a verified, unchanged image.
+    set(trust_args)
+    if(image_TRUSTED_PUBLIC_KEY OR image_BOOT_TARGET OR image_TRAILER_SIZE)
+        if(NOT image_TRUSTED_PUBLIC_KEY OR NOT image_BOOT_TARGET OR NOT image_TRAILER_SIZE)
+            message(FATAL_ERROR "${name}: specify TRUSTED_PUBLIC_KEY, BOOT_TARGET and TRAILER_SIZE together")
+        endif()
+        get_target_property(boot_images "${image_BOOT_TARGET}" FLY_FIRMWARE_IMAGES_TARGET)
+        get_target_property(boot_bin "${image_BOOT_TARGET}" FLY_FIRMWARE_BIN_FILE)
+        list(APPEND images "${boot_images}")
+        set(trust_args --trusted-public-key "${image_TRUSTED_PUBLIC_KEY}"
+            --boot-bin "${boot_bin}" --trailer-size "${image_TRAILER_SIZE}")
+    endif()
     add_custom_target("${name}"
         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/mcuboot_image.py"
             --input "${input}" --output "${output}" --metadata "${metadata}"
             --version "${image_VERSION}" --header-size "${image_HEADER_SIZE}"
-            --slot-size "${image_SLOT_SIZE}" --align "${image_ALIGN}"
+            --slot-size "${image_SLOT_SIZE}" --align "${image_ALIGN}" ${trust_args}
         BYPRODUCTS "${output}" "${metadata}"
         VERBATIM)
-    add_dependencies("${name}" "${images}")
+    add_dependencies("${name}" ${images})
     set_target_properties("${name}" PROPERTIES
         FLY_FIRMWARE_BIN_FILE "${output}"
         FLY_FIRMWARE_IMAGES_TARGET "${name}"

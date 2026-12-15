@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 from arch_registry import for_board
 from build_environment import configure_cli_output, prepare_python
 from project_readme import render, tool_name
+from file_lock import file_lock
 from template_packs import (
     ACTIONS, DEFCONFIG_TOKEN, WINDOWS_RESERVED, AvailablePacks, assignment, board_values,
     dependency_order, discover, from_registry, local_path, project_pack_path, require,
@@ -40,6 +41,8 @@ def add_parser(subparsers, registry):
     parser.add_argument("name", nargs="?", help="Project name. "
                         "Omit all selections to open the project menu.")
     add_target_options(parser, registry)
+    parser.add_argument("--mcuboot", action="store_true",
+                        help="Enable MCUboot with J-Link. Use FLY_MCUBOOT_SIGNING_KEY or create a new test key.")
     tools = parser.add_mutually_exclusive_group()
     tools.add_argument("--pack", action="append", choices=[p.id for p in registry.values() if p.kind == "tool"],
                        help="Choose a tool pack. Repeat to select more.")
@@ -120,7 +123,7 @@ def write_menu(path, registry, scaffold):
              '    option env="FLY_NEW_INITIAL_PATH"', '', 'config NEW_PATH', '    string "Project path"',
              '    default FLY_NEW_INITIAL_PATH', '    help',
              "      Use an absolute path, a path relative to the current directory, or ~/path.", ""]
-    choices = [key for key, pack in registry.items() if pack.kind != "support"]
+    choices = [key for key, pack in registry.items() if pack.kind != "support" or pack.data.get("selectable")]
     symbols = {key: f"FLY_NEW_PACK_{index}" for index, key in enumerate(choices)}
     boards = [pack for pack in registry.values() if pack.kind == "board"]
     apps = [pack for pack in registry.values() if pack.kind == "app"]
@@ -165,6 +168,17 @@ def write_menu(path, registry, scaffold):
         symbols[board] for board in valid_applications.get(app.id, ())
     ) or "n")
 
+    feature = "support/mcuboot"
+    if feature in symbols and "tool/jlink" in symbols:
+        pairs = [(board, app) for app, compatible in valid_applications.items()
+                 for board in compatible if available.is_available(board, app, feature, "tool/jlink")]
+        lines.extend((f"config {symbols[feature]}", f"    bool {quote(registry[feature].label)}",
+                      f"    depends on {condition(pairs)}",
+                      "    help", "      Includes J-Link. Installs missing imgtool 2.5.0 in the SDK environment.",
+                      "      Uses FLY_MCUBOOT_SIGNING_KEY or creates a test key. Back it up.",
+                      'comment "MCUboot requires FRDM-MCXN947 Core 0 and a nanosig application"',
+                      f"    depends on !({condition(pairs)})", ""))
+
     providers = {}
     prior_tools = {}
     tool_options = []
@@ -181,6 +195,8 @@ def write_menu(path, registry, scaffold):
             ]
             if invalid:
                 depends += f" && !({symbols[earlier]} && ({condition(invalid)}))"
+        if feature in symbols and pack.id in registry[feature].data.get("conflicts", []):
+            depends += f" && !{symbols[feature]}"
         prior_tools[pack.id] = set(valid_pairs)
         tool_options.append((pack, depends))
     if tool_options:
@@ -188,6 +204,8 @@ def write_menu(path, registry, scaffold):
         lines.extend(('menu "Tools"', f"    visible if {condition(tool_pairs)}"))
         for pack, depends in tool_options:
             lines.extend((f"config {symbols[pack.id]}", f"    bool {quote(pack.label)}", f"    depends on {depends}"))
+            if feature in symbols and pack.id == "tool/jlink":
+                lines.append(f"    default y if {symbols[feature]}")
             actions = [action for dependency in dependency_order(registry.__getitem__, [pack.id])
                        for action in dependency.data.get("actions", ())] if prior_tools[pack.id] else []
             add_help(pack, actions)
@@ -250,6 +268,8 @@ def select_interactively(registry, scaffold, default_path=None):
                 selected = kconfiglib.Kconfig(str(config), suppress_traceback=True)
                 selected.load_config(str(saved))
                 packs = [pack_id for pack_id, symbol in symbols.items() if selected.syms[symbol].tri_value == 2]
+                if feature_selected(packs) and "tool/jlink" not in packs:
+                    packs.append("tool/jlink")
                 defaults = {action: provider for symbol, (action, provider) in available_defaults.items()
                             if selected.syms[symbol].tri_value == 2}
                 try:
@@ -268,6 +288,10 @@ def select_interactively(registry, scaffold, default_path=None):
                     os.environ.pop(key, None)
                 else:
                     os.environ[key] = value
+
+
+def feature_selected(selection):
+    return "support/mcuboot" in selection
 
 
 def shareable_origin(origin):
@@ -366,6 +390,10 @@ def render_defconfig(composition, files):
         require(resolved.get(symbol, required) == required, ", ".join(owners),
                 f"Required {required} conflicts with the default {resolved.get(symbol)}")
         resolved[symbol] = required
+    if any(pack.id == "support/mcuboot" for pack in composition.packs):
+        heap = "CONFIG_PACKAGE_FREERTOS_TOTAL_HEAP_SIZE"
+        if heap in resolved:
+            resolved[heap] = f"{heap}=16384"
     return "\n".join(resolved.values()) + "\n"
 
 
@@ -391,6 +419,45 @@ def creation_guidance(destination, composition, selection):
         return f"Open the application directory shown above, then run {launcher} {command}."
     detail = f"Selected tools: {', '.join(tools)}\n" if tools else ""
     return f"{detail}Next · {label}\n  {enter} && {launcher} {command}"
+
+
+def prepare_mcuboot_keys(sdk_dir, destination):
+    sys.path.insert(0, str(sdk_dir / "package/mcuboot"))
+    from keygen import generate as create_pair
+    from mcuboot_image import ImgtoolError, _check_imgtool_version, export_public_key, sdk_imgtool
+
+    if (not os.environ.get("FLY_MCUBOOT_IMGTOOL") and not sdk_imgtool().is_file()
+            and not shutil.which("imgtool") and os.environ.get("FLY_AUTO_SETUP_PY", "1") == "1"):
+        prepare_python(sdk_dir)
+        venv = sdk_dir / ".venv"
+        python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        with file_lock(sdk_dir / ".cache/python-venv.lock"):
+            if not sdk_imgtool().is_file():
+                if not (venv / "pyvenv.cfg").is_file() or not python.is_file():
+                    raise ValueError("SDK virtual environment unavailable. Install imgtool==2.5.0 or set FLY_MCUBOOT_IMGTOOL.")
+                print("MCUboot: installing imgtool==2.5.0 in the SDK virtual environment.", flush=True)
+                subprocess.run([str(python), "-I", "-m", "pip", "install",
+                                "--disable-pip-version-check", "imgtool==2.5.0"], check=True)
+
+    try:
+        _check_imgtool_version()
+    except ImgtoolError as error:
+        command = ("py -m venv fly-imgtool && fly-imgtool\\Scripts\\activate.bat" if os.name == "nt"
+                   else "python3 -m venv fly-imgtool && . fly-imgtool/bin/activate")
+        raise ValueError(f"{error}. Run {command} && python -m pip install imgtool==2.5.0 "
+                         "then retry in the same terminal.") from error
+    private = os.environ.get("FLY_MCUBOOT_SIGNING_KEY")
+    public = destination / "mcuboot/public.pem"
+    if private is not None:
+        if not Path(private).is_absolute() or not Path(private).is_file():
+            raise ValueError("Restore FLY_MCUBOOT_SIGNING_KEY from backup and specify its absolute path.")
+        public.write_text(export_public_key(private), encoding="ascii")
+    else:
+        keys = destination / ".fly-dev-keys"
+        create_pair(keys)
+        shutil.copyfile(keys / "public.pem", public)
+        with (destination / ".gitignore").open("a", encoding="utf-8") as ignore:
+            ignore.write("\n/.fly-dev-keys/\n")
 
 
 def generate(sdk_dir, destination, name, composition, selection, defaults, copies, config):
@@ -422,6 +489,8 @@ def generate(sdk_dir, destination, name, composition, selection, defaults, copie
         content = render(readme.read_text(encoding="utf-8"), destination, name, composition, selection, host_system, lock)
         readme.write_text(content, encoding="utf-8")
 
+        if feature_selected(selection):
+            prepare_mcuboot_keys(sdk_dir, destination)
         write_json(destination / "fly.lock", lock)
         if os.name == "nt":
             (destination / ".fly-root").write_text(f"{sdk_dir}\n", encoding="utf-8")
@@ -439,7 +508,8 @@ def generate(sdk_dir, destination, name, composition, selection, defaults, copie
 
 def run(sdk_dir, registry, args):
     scaffold = sdk_dir / "templates/scaffold"
-    empty_selections = not any((args.name, args.board, args.template, args.pack, args.no_tools, args.default))
+    mcuboot = getattr(args, "mcuboot", False)
+    empty_selections = not any((mcuboot, args.name, args.board, args.template, args.pack, args.no_tools, args.default))
     interactive = empty_selections and sys.stdin.isatty() and sys.stdout.isatty()
     try:
         if interactive:
@@ -463,11 +533,24 @@ def run(sdk_dir, registry, args):
             destination = project_destination(output)
             board, app = f"board/{args.board}", f"app/{args.template}"
             selection = [board, app, *(args.pack or [])]
+            if mcuboot:
+                if args.no_tools or set(args.pack or []) - {"tool/jlink"}:
+                    raise ValueError("MCUboot requires J-Link alone. Remove --no-tools or other tool packs.")
+                if not AvailablePacks(registry).is_available(board, app, "support/mcuboot", "tool/jlink"):
+                    raise ValueError("MCUboot requires FRDM-MCXN947 Core 0 and baremetal-nanosig or freertos-nanosig.")
+                if "tool/jlink" not in selection:
+                    selection.append("tool/jlink")
+                selection.append("support/mcuboot")
             defaults = parse_defaults(args.default)
         composition = from_registry(registry, selection, defaults)
         if interactive:
             name = project_name_from_path(destination)
         copies, config = project_inputs(scaffold, composition)
+        if feature_selected(selection):
+            if "FLY_MCUBOOT_SIGNING_KEY" in os.environ:
+                print("MCUboot: use the existing FLY_MCUBOOT_SIGNING_KEY and pin its public key.")
+            else:
+                print("MCUboot: create a new development key in .fly-dev-keys/ for testing only.")
         if interactive:
             print(f"Project: {name}\nDestination: {destination}\nPacks: {', '.join(selection)}")
             print(f"Defaults: {', '.join(f'{k}={v}' for k, v in defaults.items()) or 'automatic'}")
@@ -486,6 +569,9 @@ def run(sdk_dir, registry, args):
         return 130
 
     print(f"Created {destination}")
+    if feature_selected(selection):
+        print("Back up the unencrypted private key securely offline now. Do not publish it. "
+              "A new key cannot restore trust. See mcuboot/README.md.")
     print(f"{composition.board.label} | {composition.app.label}")
     if lock["commit"] is None or git_output(sdk_dir, "status", "--porcelain"):
         print("Before sharing this project, publish a compatible FLY commit and update fly.lock.", file=sys.stderr)

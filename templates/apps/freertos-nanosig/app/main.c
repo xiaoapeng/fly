@@ -6,6 +6,10 @@
 
 #include "board.h"
 
+#ifndef FLY_APP_STACK_WORDS
+#define FLY_APP_STACK_WORDS 256u
+#endif
+
 static _Noreturn void stop(const char *message)
 {
     board_log(message);
@@ -55,7 +59,7 @@ int main(void)
 {
     board_init();
 
-    const configSTACK_DEPTH_TYPE app_stack_words = 256u;
+    const configSTACK_DEPTH_TYPE app_stack_words = FLY_APP_STACK_WORDS;
     if (xTaskCreate(run_app, "app", app_stack_words, NULL, tskIDLE_PRIORITY + 1u, NULL) != pdPASS) {
         stop("FreeRTOS task creation failed\n");
     }

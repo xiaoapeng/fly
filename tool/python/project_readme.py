@@ -241,7 +241,7 @@ def maintenance(composition, shells, host):
         "and clear the applicable overrides before installing the lock in its place.",
         f"[Direct CMake builds]({FLY_GUIDES}/application-workflow.md#直接运行-cmake)",
     ]
-    if not host:
+    if not host and not any(pack.id == "support/mcuboot" for pack in composition.packs):
         result.extend((
             "The root [`CMakeLists.txt`](CMakeLists.txt) declares the `default` package and its `APP` partition. "
             "Use `FIRMWARE_TARGETS` with `NAME:VERSION:ADDRESS:CAPACITY:CMAKE_TARGET` for firmware built by this project. "
@@ -279,4 +279,7 @@ def render(template, project, name, composition, selection, host_system, lock):
         "@TOOLS@": "\n\n".join(tool_sections(composition, shells)),
         "@MAINTENANCE@": "\n\n".join(maintenance(composition, shells, bool(host_system))),
     }
+    if "support/mcuboot" in selection:
+        guide = (project / "mcuboot/README.md").read_text(encoding="utf-8")
+        sections["@QUICK_START@"] = guide + "\n" + sections["@QUICK_START@"]
     return "\n\n".join(sections.get(line, line) for line in template.splitlines() if sections.get(line, line)) + "\n"

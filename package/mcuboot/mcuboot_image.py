@@ -25,8 +25,14 @@ class ImgtoolError(ValueError):
         super().__init__(f"{reason}. Install imgtool==2.5.0 or set FLY_MCUBOOT_IMGTOOL to its executable")
 
 
+def sdk_imgtool():
+    return Path(__file__).resolve().parents[2] / ".venv" / (
+        "Scripts/imgtool.exe" if os.name == "nt" else "bin/imgtool")
+
+
 def _imgtool(*args):
-    exe = os.environ.get("FLY_MCUBOOT_IMGTOOL") or "imgtool"
+    local = sdk_imgtool()
+    exe = os.environ.get("FLY_MCUBOOT_IMGTOOL") or (local if local.is_file() else "imgtool")
     # Do not echo the key location, the environment or tool diagnostics that
     # may include private inputs. A passphrase prompt cannot run in a build.
     try:
@@ -89,7 +95,9 @@ def public_key_der(pem):
 
 def verify_image(binary, metadata):
     """Validate the complete signed file and return just the ELF-derived payload."""
-    if type(metadata) is not dict or set(metadata) != {"version", "header_size", "slot_size", "align", "public_key"}:
+    fields = {"version", "header_size", "slot_size", "align", "public_key"}
+    bound = fields | {"boot_size", "boot_sha256", "trailer_size"}
+    if type(metadata) is not dict or set(metadata) not in (fields, bound):
         raise ValueError("Invalid MCUboot metadata")
     header, slot, align = metadata["header_size"], metadata["slot_size"], metadata["align"]
     version = _settings(metadata["version"], header, slot, align)
@@ -100,6 +108,14 @@ def verify_image(binary, metadata):
     # three writes per sector, four aligned flags and aligned 16-byte magic.
     max_align = max(8, align)
     reserved = 128 * 3 * align + 4 * max_align + max(16, max_align)
+    if "boot_size" in metadata:
+        trailer = metadata["trailer_size"]
+        if (type(metadata["boot_size"]) is not int or metadata["boot_size"] <= 0
+                or not isinstance(metadata["boot_sha256"], str)
+                or not re.fullmatch(r"[a-f0-9]{64}", metadata["boot_sha256"])
+                or type(trailer) is not int or not reserved <= trailer < slot or trailer % align):
+            raise ValueError("Invalid MCUboot BOOT fingerprint or trailer size")
+        reserved = trailer
     if len(binary) + reserved > slot:
         raise ValueError(f"MCUboot image ({len(binary)} bytes) plus swap status ({reserved} bytes) "
                          f"exceeds slot capacity ({slot} bytes)")
@@ -143,6 +159,8 @@ def export_public_key(key):
 def sign(args):
     _settings(args.version, args.header_size, args.slot_size, args.align)
     key = os.environ.get("FLY_MCUBOOT_SIGNING_KEY")
+    if args.trusted_public_key and key is None:
+        key = args.trusted_public_key.parent.parent / ".fly-dev-keys/private.pem"
     if not key or not Path(key).is_absolute() or not Path(key).is_file():
         launcher = "fly.bat" if os.name == "nt" else "./fly.sh"
         raise ValueError("Set FLY_MCUBOOT_SIGNING_KEY to the absolute path of the existing private "
@@ -150,8 +168,15 @@ def sign(args):
                          f"run {launcher} keygen --output <new-directory> in the SDK.")
     _check_imgtool_version()
     public = export_public_key(key)
+    if args.trusted_public_key and public_key_der(public) != public_key_der(
+            args.trusted_public_key.read_text(encoding="ascii")):
+        raise ValueError("Signing key does not match the BOOT public key. Restore the original signing key.")
     metadata = dict(version=args.version, header_size=args.header_size, slot_size=args.slot_size,
                     align=args.align, public_key=public)
+    if args.boot_bin:
+        boot = args.boot_bin.read_bytes()
+        metadata.update(boot_size=len(boot), boot_sha256=hashlib.sha256(boot).hexdigest(),
+                        trailer_size=args.trailer_size)
     description = (json.dumps(metadata, indent=2) + "\n").encode("ascii")
     raw = args.input.read_bytes()
     if not raw or len(raw) + args.header_size >= args.slot_size:
@@ -179,6 +204,9 @@ def main():
     for name in ("input", "output", "metadata"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--version", required=True)
+    parser.add_argument("--trusted-public-key", type=Path)
+    parser.add_argument("--boot-bin", type=Path)
+    parser.add_argument("--trailer-size", type=lambda value: int(value, 0))
     for name in ("header-size", "slot-size", "align"):
         parser.add_argument("--" + name, type=lambda value: int(value, 0), required=True)
     try:
