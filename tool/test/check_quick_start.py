@@ -165,8 +165,9 @@ def package_evidence(app, output, directory):
     require(manifest["artifact_id"] == artifact and manifest["chip"] == CHIP,
             "Manifest does not match the make_img result or expected chip")
     [partition] = manifest["partitions"]
-    require(manifest["schema_version"] == 2 and not {"board_id", "core_id"} & (manifest.keys() | partition.keys()),
-            "New archive must not contain a board or core identity")
+    require(manifest["schema_version"] == 3
+            and not {"board_id", "core_id", "trailer", "raw"} & (manifest.keys() | partition.keys()),
+            "Expected a schema 3 archive without board, core or trailer fields")
     raw_path = app / "build/cmake/fly_app.bin"
     final_path = (path.parent / partition["bin"]["path"]).resolve()
     require(final_path == path.parent / "APP.bin", f"Unexpected final binary: {final_path}")
@@ -177,7 +178,7 @@ def package_evidence(app, output, directory):
     observed = {"artifact_id": artifact, "partition": partition["name"], "address": partition["address"],
                 "capacity": partition["capacity"], "raw": digest(raw), "final": digest(final)}
     write_json(directory / "package.json", observed)
-    require(observed["raw"] == partition["raw"] and final.startswith(raw),
+    require(raw and raw == final,
             f"Raw output differs from the packaged bytes or manifest: {observed['raw']}")
     require(observed["final"] == {"size": partition["bin"]["size"], "sha256": partition["bin"]["sha256"]},
             f"Final output differs from the manifest: {observed['final']}")
@@ -185,9 +186,8 @@ def package_evidence(app, output, directory):
     return path, manifest, observed
 
 
-def heartbeat_times(output, rtt, period, crc):
-    marker = f"CRC32 {crc.upper().replace('0X', '0x')} (OK)"
-    require(marker in output and marker in rtt, f"Missing {marker} in terminal or RTT")
+def heartbeat_times(output, rtt, period):
+    require("Firmware info unavailable" not in output + rtt, "Unexpected firmware information warning")
     times = [Decimal(stamp) * 1000 for stamp in HEARTBEAT.findall(rtt)]
     terminal_times = [Decimal(stamp) * 1000 for stamp in HEARTBEAT.findall(output)]
     require(len(times) >= 3 and times == terminal_times,
@@ -231,8 +231,8 @@ def check_run(output, source, directory, path, manifest, observed, period, cli_w
             f"Expected a measured Renode duration of at most {SIMULATOR_WALL_LIMIT} wall-clock seconds, "
             f"got {simulator_wall_seconds!r}. See record.json and console.log")
     rtt = (directory / "rtt.log").read_text(encoding="utf-8")
-    times = heartbeat_times(output, rtt, period, partition["trailer"]["crc32"])
-    report = {"artifact_id": expected_id, "crc32": partition["trailer"]["crc32"], "virtual_ms": DURATION,
+    times = heartbeat_times(output, rtt, period)
+    report = {"artifact_id": expected_id, "sha256": partition["bin"]["sha256"], "virtual_ms": DURATION,
               "simulator_wall_seconds": simulator_wall_seconds, "flash_run_wall_seconds": cli_wall_seconds,
               "expected_heartbeat_ms": period, "heartbeat_ms": times}
     write_json(directory / "result.json", report)
@@ -413,7 +413,7 @@ def run_smoke(args, report):
         source = collect_run(new_records, directory)
         detail = check_run(output, source, directory, path, manifest, observed, 1000 // index, wall_seconds)
         report["runs"].append(detail)
-        print(f"PASS  {directory.name} · CRC OK · {len(detail['heartbeat_ms'])} heartbeats · "
+        print(f"PASS  {directory.name} · BIN SHA-256 verified · {len(detail['heartbeat_ms'])} heartbeats · "
               f"{detail['virtual_ms']} ms virtual · {detail['simulator_wall_seconds']:.2f} s wall", flush=True)
 
 

@@ -95,7 +95,7 @@ fly_add_firmware_image(optional IMAGE_NAME fixture CHIP chip
                 app, boot = partitions
                 self.assertEqual((app["name"], app["origin"]), ("APP", "built"))
                 self.assertEqual((boot["name"], boot["origin"], boot["symbols"]), ("BOOT", "external", None))
-                self.assertEqual((package / boot["bin"]["path"]).read_bytes()[:boot["raw"]["size"]], external_binary)
+                self.assertEqual((package / boot["bin"]["path"]).read_bytes(), external_binary)
 
                 nested_elf = build / "packaging" / "nested-firmware.elf"
                 nested_debug = build / "packaging" / "nested.debug"
@@ -104,7 +104,7 @@ fly_add_firmware_image(optional IMAGE_NAME fixture CHIP chip
                                        (app["symbols"]["debug_file"], nested_debug)):
                     self.assertEqual((package / record["path"]).read_bytes(), source.read_bytes())
                 nested_contents = nested_bin.read_bytes()
-                self.assertEqual((package / app["bin"]["path"]).read_bytes()[:app["raw"]["size"]], nested_contents)
+                self.assertEqual((package / app["bin"]["path"]).read_bytes(), nested_contents)
                 nested_mtimes = {path: path.stat().st_mtime_ns for path in (nested_elf, nested_debug)}
                 nested_bin.unlink()
                 self.run_cmake("--build", build, "--target", "mixed_make_img", "-j", "2")

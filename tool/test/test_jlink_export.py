@@ -90,7 +90,9 @@ class JLinkExportTests(unittest.TestCase):
             self.assertEqual(set(zipped.namelist()), expected | {name for _, name in self.assets})
             for record in self.manifest["partitions"]:
                 member = record["bin"]
-                self.assertEqual(sha256(zipped.read(member["path"])).hexdigest(), member["sha256"])
+                data = zipped.read(member["path"])
+                self.assertEqual(data, (self.project / "input.bin").read_bytes())
+                self.assertEqual(sha256(data).hexdigest(), member["sha256"])
             self.assertEqual(zipped.read("manifest.json"), self.manifest_path.read_bytes())
             self.assertEqual(zipped.read("rtt-addresses.tsv"), b"")
             digest = sha256(zipped.read("download.jlink")).hexdigest()

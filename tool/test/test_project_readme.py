@@ -199,19 +199,13 @@ class ProjectReadmeTests(unittest.TestCase):
         self.assertIn(f'set(FLY_FIRMWARE_NAME "{name}")', cmake)
         self.assertTrue((project / "README.md").read_text(encoding="utf-8").startswith(f"# {name}\n"))
 
-    def test_firmware_field_accepts_32_bytes_and_rejects_33_at_cli(self):
+    def test_embedded_cli_preserves_long_names(self):
         destination = self.workspace / ("long output directory " + "b" * 33)
-        args = Namespace(name="a" * 32, board="frdm-mcxn947-core0", template="baremetal", pack=None,
+        args = Namespace(name="a" * 40, board="frdm-mcxn947-core0", template="baremetal", pack=None,
                          no_tools=True, default=[], output=destination)
         with redirect_stdout(StringIO()), redirect_stderr(StringIO()) as errors:
             self.assertEqual(project_new.run(SDK, self.registry, args), 0, errors.getvalue())
         self.assert_project_name(destination, args.name)
-        args.name += "a"
-        args.output = self.workspace / "new project parent" / "app"
-        with redirect_stdout(StringIO()), redirect_stderr(StringIO()) as errors:
-            self.assertEqual(project_new.run(SDK, self.registry, args), 1)
-        self.assertRegex(errors.getvalue(), r"\b32\b[^\n]*bytes")
-        self.assertFalse(args.output.parent.exists())
 
     def test_native_cli_preserves_project_name_longer_than_32_bytes(self):
         destination = self.workspace / "host output"
@@ -221,10 +215,10 @@ class ProjectReadmeTests(unittest.TestCase):
             self.assertEqual(project_new.run(SDK, self.registry, args), 0, errors.getvalue())
         self.assert_project_name(destination, args.name)
 
-    def test_menu_limits_embedded_names_only(self):
+    def test_menu_preserves_long_names_on_all_boards(self):
         name = "a" * 40
         args = Namespace(name=None, board=None, template=None, pack=None, no_tools=False, default=[], output=None)
-        for board, expected in ((FRDM, name[:32]), ("board/host-macos-arm64", name)):
+        for board in (FRDM, "board/host-macos-arm64"):
             with self.subTest(board=board):
                 destination = self.workspace / board.split("/")[1] / name
                 picked = destination, [board, "app/baremetal"], {}
@@ -233,7 +227,7 @@ class ProjectReadmeTests(unittest.TestCase):
                         patch("builtins.input", return_value="y"), patch.object(sys, "stdin", Terminal()), \
                         redirect_stdout(Terminal()), redirect_stderr(Terminal()) as errors:
                     self.assertEqual(project_new.run(SDK, self.registry, args), 0, errors.getvalue())
-                self.assert_project_name(destination, expected)
+                self.assert_project_name(destination, name)
 
 
 class CreationGuidanceTests(unittest.TestCase):

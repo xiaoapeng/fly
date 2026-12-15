@@ -7,14 +7,12 @@ import json
 import os
 from pathlib import Path
 import shutil
-import struct
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
-import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 
@@ -24,10 +22,8 @@ import firmware_zip
 
 ARM_GCC = shutil.which("arm-none-eabi-gcc")
 ARM_OBJCOPY = shutil.which("arm-none-eabi-objcopy")
-# Produced by the schema-1 packager at 841796d, with external APP and BOOT binaries.
-LEGACY_ZIP = Path(__file__).with_name("fixtures") / "firmware-schema-v1.zip"
-LEGACY_ZIP_SHA = "83321d320de2c77b28d1586422b226073d4e5b7ad29bcae6a3c6867461016847"
-LEGACY_ID = "dd6469c7544fc1e50b3ce361a6318c20a9bdfab19f904829d3e22ed022c39508"
+# Archived releases from 841796d (v1) and d35cd70 (v2).
+FIXTURES = Path(__file__).with_name("fixtures")
 
 
 class PayloadTests(unittest.TestCase):
@@ -55,14 +51,20 @@ class PayloadTests(unittest.TestCase):
         self.assertIsNotNone(archive)
         return archive
 
+    def test_exact_capacity_keeps_supplier_suffix_byte_for_byte(self):
+        data = b"VENDOR\x00\xaa\x55\x55\xaa\x88\x77\x77\x88\xff\xff"
+        self.raw.write_bytes(data)
+        result = self.package(self.part(capacity=len(data)))
+        with ZipFile(self.archive(result)) as archive:
+            self.assertEqual(archive.read("APP.bin"), data)
+        self.assertEqual(self.raw.read_bytes(), data)
+
     def test_archive_round_trip_with_two_external_partitions(self):
         created = self.package(self.part(), self.part("BOOT", "0x2000"))
         manifest_path = Path(created["manifest_path"])
         self.assertEqual(payload.find_artifact(self.project, "default", "Release"), manifest_path)
-        manifest = payload.load_artifact(manifest_path, artifact_id=created["artifact_id"], chip="CHIP",
-                                         board_id="board/unrelated", core_id="other",
-                                         memories=[{"kind": "flash", "address": 0, "size": 32}])
-        self.assertEqual(manifest["schema_version"], 2)
+        manifest = payload.load_artifact(manifest_path, artifact_id=created["artifact_id"], chip="CHIP")
+        self.assertEqual(manifest["schema_version"], 3)
         self.assertTrue({"board_id", "core_id"}.isdisjoint(manifest))
         zip_path = self.archive(created)
         prefix = created["artifact_id"][:12]
@@ -78,80 +80,31 @@ class PayloadTests(unittest.TestCase):
             self.assertTrue({"board_id", "core_id"}.isdisjoint(part))
             self.assertEqual(part["origin"], "external")
             self.assertIsNone(part["symbols"])
-            self.assertEqual(part["bin"]["size"], 160)
-            trailer = part["trailer"]
-            final = payload.manifest_file(manifest_path, part["bin"]).read_bytes()
-            position = trailer["offset"] + 16
-            end = trailer["offset"] + trailer["size"]
-            self.assertEqual(zlib.crc32(final[:position] + b"\xff" * 4 + final[position + 4:end]),
-                             int(trailer["crc32"], 16))
+            self.assertTrue({"raw", "trailer"}.isdisjoint(part))
+            data = (extracted / part["bin"]["path"]).read_bytes()
+            self.assertEqual(data, b"FIRMWARE\0")
+            self.assertEqual(part["bin"]["size"], len(data))
+            self.assertEqual(part["bin"]["sha256"], sha256(data).hexdigest())
 
-    def test_trailer_layout_at_eight_and_sixteen_byte_boundaries(self):
-        for raw_size, trailer_offset, final_size in (
-            (1, 8, 144), (7, 8, 144), (8, 8, 144), (9, 16, 160),
-            (15, 16, 160), (16, 16, 160), (17, 24, 160),
-        ):
-            with self.subTest(raw_size=raw_size):
-                raw = bytes(range(raw_size))
-                self.raw.write_bytes(raw)
-                spec = f"APP:1.2.3:0x1000:{final_size}:{self.raw}"
-                result = self.package(spec)
-                path = Path(result["manifest_path"])
+    def test_no_padding_at_alignment_boundaries(self):
+        for size in (1, 7, 8, 9, 15, 16, 17):
+            with self.subTest(size=size):
+                data = bytes(range(size))
+                self.raw.write_bytes(data)
+                path = Path(self.package()["manifest_path"])
                 part, = payload.load_artifact(path)["partitions"]
-                binary = payload.manifest_file(path, part["bin"]).read_bytes()
-                trailer = part["trailer"]
-                end = trailer_offset + 132
-                self.assertEqual(trailer["offset"], trailer_offset)
-                self.assertEqual(trailer["size"], 132)
-                self.assertEqual(len(binary), final_size)
-                self.assertEqual(binary[:trailer_offset], raw + b"\xff" * (trailer_offset - raw_size))
-                self.assertEqual(binary[end:], b"\xff" * (final_size - end))
-                magic_a, magic_b, offset, length, crc, version = struct.unpack_from("<6I", binary, trailer_offset)
-                self.assertEqual((magic_a, magic_b, offset, length, version),
-                                 (0xAA5555AA, 0x88777788, trailer_offset, 132, 0x030201))
-                crc_field = trailer_offset + 16
-                expected = zlib.crc32(binary[:crc_field] + b"\xff" * 4 + binary[crc_field + 4:end])
-                self.assertEqual(crc, expected)
-                self.assertEqual(trailer["crc32"], f"0x{crc:08x}")
+                self.assertEqual(payload.manifest_file(path, part["bin"]).read_bytes(), data)
 
-    def test_consumer_rechecks_trailer_when_manifest_matches_changed_bin(self):
-        created = self.package()
-        path = Path(created["manifest_path"])
+    def test_archive_accepts_long_names_large_version_and_four_byte_aligned_address(self):
+        name = "飞" * 12
+        spec = f"SECONDARY_APPLICATION:300.400.500:0x1004:160:{self.raw}"
+        path = Path(self.package(spec, firmware_name=name)["manifest_path"])
         manifest = payload.load_artifact(path)
-        part, = manifest["partitions"]
-        binary_path = payload.manifest_file(path, part["bin"])
-        original = binary_path.read_bytes()
-        offset = part["trailer"]["offset"]
-        end = offset + part["trailer"]["size"]
-        for position, diagnostic in (
-            (part["raw"]["size"], "trailer alignment or padding"),
-            (offset, "trailer header"),
-            (offset + 16, "trailer CRC"),
-            (end, "trailer alignment or padding"),
-        ):
-            with self.subTest(position=position):
-                updated = bytearray(original)
-                updated[position] ^= 1
-                binary_path.write_bytes(updated)
-                part["bin"]["sha256"] = sha256(updated).hexdigest()
-                manifest["artifact_id"] = payload._artifact_id(manifest)
-                path.write_text(json.dumps(manifest), encoding="utf-8")
-                with self.assertRaisesRegex(payload.ArtifactError, diagnostic):
-                    payload.load_artifact(path)
-
-    def test_firmware_name_uses_the_full_utf8_byte_field(self):
-        name = "飞" * 10 + "01"
-        result = self.package(firmware_name=name)
-        path = Path(result["manifest_path"])
-        manifest = payload.load_artifact(path)
-        part, = manifest["partitions"]
-        binary = payload.manifest_file(path, part["bin"]).read_bytes()
-        name_offset = part["trailer"]["offset"] + 24 + 12
-        self.assertEqual(binary[name_offset:name_offset + 32], name.encode("utf-8"))
         self.assertEqual(manifest["firmware_name"], name)
-        with self.assertRaisesRegex(payload.ArtifactError, "firmware name must fit in 32 UTF-8 bytes"):
-            self.package(firmware_name="飞" * 11)
-        self.assertEqual(payload.find_artifact(self.project, "default", "Release"), path)
+        part, = manifest["partitions"]
+        self.assertEqual(part["name"], "SECONDARY_APPLICATION")
+        self.assertEqual(part["version"], "v300.400.500")
+        self.assertEqual(part["address"], "0x1004")
 
     def test_existing_artifact_survives_invalid_size_overlap_and_failed_publication(self):
         initial = self.package()
@@ -160,7 +113,7 @@ class PayloadTests(unittest.TestCase):
         pointer = archive.with_name("CURRENT.json")
         previous = pointer.read_bytes(), archive.read_bytes()
         with self.assertRaises(payload.ArtifactError) as over:
-            self.package(self.part(capacity=159))
+            self.package(self.part(capacity=self.raw.stat().st_size - 1))
         self.assertEqual(over.exception.code, "CAPACITY_EXCEEDED")
         with self.assertRaisesRegex(payload.ArtifactError, "overlap"):
             self.package(self.part(), self.part("BOOT", "0x1008"))
@@ -214,19 +167,6 @@ class PayloadTests(unittest.TestCase):
         self.assertTrue(second_archive.name.startswith("test_firmware_Release_default_APP-v0.1.0_"))
         self.assertEqual(first_archive.read_bytes(), first_contents)
         self.assertEqual(self.package(), second)
-
-    def test_partition_address_must_be_aligned_for_factory_data(self):
-        with self.assertRaisesRegex(payload.ArtifactError, "APP.*0x1004.*8-byte aligned"):
-            self.package(self.part(address="0x1004"))
-
-        created = self.package(self.part(address="0x1008"))
-        path = Path(created["manifest_path"])
-        manifest = payload.load_artifact(path)
-        manifest["partitions"][0]["address"] = "0x1004"
-        manifest["artifact_id"] = payload._artifact_id(manifest)
-        path.write_text(json.dumps(manifest), encoding="utf-8")
-        with self.assertRaisesRegex(payload.ArtifactError, "APP.*0x1004.*8-byte aligned"):
-            payload.load_artifact(path)
 
     def test_cache_hits_then_detects_missing_file_and_corrupt_zip(self):
         first = self.package()
@@ -287,55 +227,43 @@ class PayloadTests(unittest.TestCase):
         self.assertEqual(self.package(self.part(), self.part("BOOT", "0x2000")), first)
         self.assertEqual(self.archive(first), archive)
 
-    def test_legacy_zip_migrates_to_readable_name_without_rewriting_original(self):
+    def test_same_schema_cache_key_change_preserves_archive_and_receipt(self):
         first = self.package()
         path = Path(first["manifest_path"])
         archive = self.archive(first)
-        legacy_zip = path.parent.with_suffix(".zip")
-        archive.rename(legacy_zip)
-        pointer = legacy_zip.with_name("CURRENT.json")
+        pointer = archive.with_name("CURRENT.json")
         state = json.loads(pointer.read_bytes())
         state["key"] = "0" * 64
         pointer.write_text(json.dumps(state), encoding="utf-8")
         receipt = self.project / "receipt.json"
-        previous = pointer.read_bytes(), legacy_zip.read_bytes(), path.read_bytes()
-
+        previous = archive.read_bytes(), path.read_bytes()
         self.assertEqual(self.package(receipt=receipt), first)
-        machine = json.loads(receipt.read_bytes())
-        self.assertEqual(machine, {"artifact_id": first["artifact_id"], "reused": True,
-                                   "archive_path": str(archive)})
-        upgraded_pointer = json.loads(pointer.read_bytes())
-        self.assertNotEqual(upgraded_pointer["key"], state["key"])
-        self.assertEqual(upgraded_pointer["zip_sha256"], sha256(archive.read_bytes()).hexdigest())
-        self.assertEqual((legacy_zip.read_bytes(), path.read_bytes()), previous[1:])
-        archive.unlink()
-        self.assertEqual(self.package(receipt=receipt), first)
-        self.assertEqual(Path(json.loads(receipt.read_bytes())["archive_path"]), archive)
-        self.assertEqual(path.read_bytes(), previous[-1])
+        self.assertEqual(json.loads(receipt.read_bytes()), {
+            "artifact_id": first["artifact_id"], "reused": True, "archive_path": str(archive),
+        })
+        current = json.loads(pointer.read_bytes())
+        self.assertNotEqual(current["key"], state["key"])
+        self.assertEqual(current["zip_sha256"], sha256(archive.read_bytes()).hexdigest())
+        self.assertEqual((archive.read_bytes(), path.read_bytes()), previous)
 
-    def test_production_change_invalidates_zip_reuse_even_when_raw_inputs_match(self):
-        first = self.package()
-        old_zip = self.archive(first)
-        old_bytes = old_zip.read_bytes()
-        pointer = old_zip.with_name("CURRENT.json")
-        state = json.loads(pointer.read_bytes())
-        state["key"] = "0" * 64
-        pointer.write_text(json.dumps(state), encoding="utf-8")
-        write_trailer = payload.append_factory_data_to_bin
-
-        def updated_rule(binary, version, name, firmware_name, description):
-            write_trailer(binary, version, name, firmware_name, description + " rule2")
-
-        with patch.object(payload, "append_factory_data_to_bin", updated_rule):
-            second = self.package()
-        self.assertNotEqual(first["artifact_id"], second["artifact_id"])
-        source = payload.load_artifact(first["manifest_path"])["partitions"][0]
-        updated = payload.load_artifact(second["manifest_path"])["partitions"][0]
-        self.assertEqual(source["raw"], updated["raw"])
-        self.assertNotEqual(source["bin"]["sha256"], updated["bin"]["sha256"])
-        with ZipFile(self.archive(second)) as archive:
-            self.assertIn(b" rule2", archive.read("APP.bin"))
-        self.assertEqual(old_zip.read_bytes(), old_bytes)
+    def test_repackage_skips_v2_current_with_same_inputs_without_mutating_old_files(self):
+        folder = self.project / "image/default/Release"
+        source = FIXTURES / "firmware-schema-v2.zip"
+        with ZipFile(source) as archive:
+            old_id = json.loads(archive.read("manifest.json"))["artifact_id"]
+            archive.extractall(folder / old_id)
+        old_zip = folder / f"{old_id}.zip"
+        shutil.copyfile(source, old_zip)
+        previous = {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+        pointer = folder / "CURRENT.json"
+        pointer.write_text(json.dumps({"artifact_id": old_id, "key": "0" * 64,
+                                       "zip_sha256": sha256(old_zip.read_bytes()).hexdigest()}), encoding="utf-8")
+        result = self.package()
+        self.assertNotEqual(result["artifact_id"], old_id)
+        self.assertEqual(json.loads(pointer.read_bytes())["artifact_id"], result["artifact_id"])
+        self.assertEqual({p: p.read_bytes() for p in previous}, previous)
+        with ZipFile(self.archive(result)) as archive:
+            self.assertEqual(archive.read("APP.bin"), self.raw.read_bytes())
 
     def test_missing_zip_does_not_repair_through_a_linked_current_directory(self):
         first = self.package()
@@ -399,7 +327,7 @@ class PayloadTests(unittest.TestCase):
         with self.assertRaisesRegex(payload.ArtifactError, "Repeated JSON key"):
             payload.load_artifact(path)
 
-    def test_schema_2_rejects_legacy_fields_and_unknown_versions(self):
+    def test_schema_3_rejects_legacy_fields_and_unknown_versions(self):
         path = Path(self.package()["manifest_path"])
         original = path.read_text(encoding="utf-8")
         for partition, field, value in (
@@ -407,7 +335,9 @@ class PayloadTests(unittest.TestCase):
             (False, "core_id", "core0"),
             (True, "core_id", "core0"),
             (True, "board_id", "board/model"),
-            (False, "schema_version", 3),
+            (True, "raw", {}),
+            (True, "trailer", {}),
+            (False, "schema_version", 4),
         ):
             with self.subTest(partition=partition, field=field):
                 manifest = json.loads(original)
@@ -418,59 +348,24 @@ class PayloadTests(unittest.TestCase):
                 with self.assertRaises(payload.ArtifactError):
                     payload.load_artifact(path)
 
-    def extract_legacy(self):
-        with ZipFile(LEGACY_ZIP) as archive:
-            archive.extractall(self.project)
-        return self.project / "manifest.json"
+    def test_old_archives_rejected_with_rebuild_guidance_and_no_rewrites(self):
+        for version in (1, 2):
+            with self.subTest(version=version):
+                folder = self.project / f"v{version}"
+                with ZipFile(FIXTURES / f"firmware-schema-v{version}.zip") as archive:
+                    archive.extractall(folder)
+                before = {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+                with self.assertRaisesRegex(payload.ArtifactError, "(?i)rebuild"):
+                    payload.load_artifact(folder / "manifest.json")
+                self.assertEqual({p: p.read_bytes() for p in before}, before)
 
-    def test_schema_1_archive_keeps_the_original_id_and_bytes(self):
-        path = self.extract_legacy()
-        original = path.read_bytes()
-        self.assertEqual(sha256(LEGACY_ZIP.read_bytes()).hexdigest(), LEGACY_ZIP_SHA)
-        manifest = payload.load_artifact(path, artifact_id=LEGACY_ID, chip="fixture", target="default",
-                                         build_type="Release", board_id="board/recipient", core_id="core1",
-                                         memories=[{"kind": "flash", "address": 0, "size": 16}])
-        self.assertEqual(manifest, json.loads(original))
-        self.assertEqual(manifest["schema_version"], 1)
-        self.assertEqual(path.read_bytes(), original)
-        self.assertEqual(sha256(LEGACY_ZIP.read_bytes()).hexdigest(), LEGACY_ZIP_SHA)
-
-    def test_schema_1_board_and_core_values_are_opaque_and_part_of_its_id(self):
-        path = self.extract_legacy()
-        manifest = json.loads(path.read_bytes())
-        manifest["board_id"] = "Legacy board nickname"
-        manifest["core_id"] = "Legacy image core"
-        manifest["partitions"][0]["core_id"] = "Different partition core"
-
-        path.write_text(json.dumps(manifest), encoding="utf-8")
-        with self.assertRaisesRegex(payload.ArtifactError, "Artifact ID differs"):
-            payload.load_artifact(path)
-
-        data = {key: value for key, value in manifest.items() if key != "artifact_id"}
-        data["partitions"] = sorted(data["partitions"], key=lambda part: part["name"])
-        canonical = json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        manifest["artifact_id"] = sha256(canonical).hexdigest()
-        path.write_text(json.dumps(manifest), encoding="utf-8")
-        self.assertEqual(payload.load_artifact(path), manifest)
-
-        valid = path.read_bytes()
-        for partition, key in ((False, "board_id"), (False, "core_id"), (True, "core_id")):
-            with self.subTest(partition=partition, key=key):
-                data = json.loads(valid)
-                fields = data["partitions"][0] if partition else data
-                del fields[key]
-                data["artifact_id"] = payload._artifact_id(data)
-                path.write_text(json.dumps(data), encoding="utf-8")
-                with self.assertRaisesRegex(payload.ArtifactError, "expected only the fields"):
-                    payload.load_artifact(path)
-
-    def test_schema_1_still_validates_regions_and_binary_hash(self):
-        path = self.extract_legacy()
+    def test_consumer_checks_regions_and_binary_hash(self):
+        created = self.package(self.part(), self.part("BOOT", "0x2000"))
+        path = Path(created["manifest_path"])
         original = path.read_bytes()
         for index, key, value, diagnostic in (
-            (0, "address", "0x90000004", "8-byte aligned"),
-            (0, "capacity", 159, "exceeds capacity"),
-            (1, "address", "0x90000080", "overlap"),
+            (0, "capacity", 8, "exceeds capacity"),
+            (1, "address", "0x1008", "overlap"),
         ):
             with self.subTest(key=key, value=value):
                 manifest = json.loads(original)
