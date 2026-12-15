@@ -2,7 +2,7 @@
 
 运行 `./fly.sh new` 打开生成菜单。Windows 使用 `fly.bat new`。在 **Project path** 填写新工程目录，最后一级目录名用于生成工程名和固件名。命令行传入工程名、`--board` 和 `--template` 生成基础工程，再用一个或多个 `--pack` 选工具包。运行 `./fly.sh packs` 查看清单，可用 `--board` 和 `--template` 筛选。
 
-嵌入式工程名用于固件名字段，上限为 32 字节。命令行可用 `--output` 单独指定目录。生成菜单将路径的最后一级转换为合法工程名，嵌入式工程名超过上限时截取到 32 字节。宿主工程沿用完整的合法名称。
+命令行可用 `--output` 单独指定目录。生成菜单将路径的最后一级转换为合法工程名，保留完整的合法名称。
 
 | 目录 | 内容 |
 | --- | --- |
@@ -42,7 +42,7 @@ J-Link 工具包的 `assets/` 存放 SDK 随附的 Git LFS 二进制。生成应
 
 `fly_add_firmware_image()` 是应用根 `CMakeLists.txt` 声明通用固件包的入口。本工程构建的分区使用 `FIRMWARE_TARGETS`，每项写为 `NAME:VERSION:ADDRESS:CAPACITY:CMAKE_TARGET`。在定义可执行目标的 CMake 目录调用 `fly_add_target_bin(<目标>)` 后，打包声明会自动建立构建依赖，收集对应的 BIN、ELF 和 `.debug`。外部 BIN 使用 `FIRMWARE_LIST`，每项写为 `NAME:VERSION:ADDRESS:CAPACITY:BIN`，可用 `EXTERNAL_SYMBOLS` 添加配套符号。已有 `SYMBOLS` 与 `DEPENDS` 写法仍可使用。 [Bootloader 分区示例](../docs/guides/application-workflow.md#配置固件分区)
 
-公共包位于 `image/<target>/<build-type>/<artifact-id>/`，内含 CRC 尾部的最终 BIN 和 `manifest.json`。各工具包在自己的清单中声明 `export`，并复用其中的文件。
+公共包位于 `image/<target>/<build-type>/<artifact-id>/`，包含原样保存的各分区 BIN、配套符号和 `manifest.json`。第 3 版清单在每个分区的 `bin` 中记录文件路径、字节数和 SHA-256。各工具包在自己的清单中声明 `export`，并复用其中的文件。
 
 烧写与仿真共用 `flash-run` 动作。用 `./build.sh flash-run --list` 查看提供者，指定 `--via jlink` 或 `--via renode` 后加载并启动固件。两边都可传入同一 `--artifact`，按清单校验最终固件。
 
@@ -50,11 +50,11 @@ J-Link 工具包的 `assets/` 存放 SDK 随附的 Git LFS 二进制。生成应
 
 生成菜单按板卡和 APP 显示可用的 Renode 模型。每个模型声明验证范围及限制。[工具包模型清单](tools/renode/pack.json)记录已可选的组合，[板级平台接入清单](../docs/renode-board-inventory.md)记录上游 Renode 1.17.0 候选。
 
-`startup-smoke` 覆盖最终 BIN 加载、固件启动、尾部 CRC 和 RTT。两个 nanosig 模板还验证至少 3 次间隔约 1 秒的心跳。运行整个仿真回归可使用 `python3 tool/test/check_standalone_projects.py --matrix renode --build-type Release`。
+`startup-smoke` 覆盖 BIN 加载、固件启动和 RTT。两个 nanosig 模板还验证至少 3 次间隔约 1 秒的心跳。运行整个仿真回归可使用 `python3 tool/test/check_standalone_projects.py --matrix renode --build-type Release`。
 
 Renode 默认持续运行并实时输出 RTT，按 `Ctrl+C` 停止。`--duration-ms` 可指定结束时的虚拟时间。运行中的 `./build.sh log --via renode` 会跟随同一份 RTT，结束后可用同一命令回看 `image/logs/renode/` 中的记录。
 
-配置应用时按已选工具包声明的调试配置生成 VS Code 配置。运行 `./build.sh vscode --artifact /path/to/manifest.json` 可绑定历史归档。
+配置应用时按已选工具包声明的调试配置生成 VS Code 配置。运行 `./build.sh vscode --artifact /path/to/manifest.json` 可绑定已发布的第 3 版归档。
 
 ## 板卡与宿主平台
 
@@ -78,7 +78,7 @@ Renode 默认持续运行并实时输出 RTT，按 `Ctrl+C` 停止。`--duration
 
 宿主配置使用原生工具链构建最小程序。CI 的覆盖范围和本地执行方法见 [CI 流程](../docs/CI.md)。
 
-三个嵌入式模板默认启用 `CONFIG_FACTORY_DATA_SUPPORTED`。共用的 `app/mid/firmware_info.c` 按板卡提供的 `FLY_FLASH_ADDRESS` 和 `FLY_FLASH_SIZE` 查找打包时追加的尾部。这两个值对应链接脚本中用于存放 APP 镜像的区域。固件打包默认以板卡声明的 Flash 为边界。如果板卡需要从 SRAM 直接加载 APP，将对应的 RAM 区域声明为 `loadable: true`。J-Link 烧录和导出要求目标分区位于 Flash。宿主配置默认关闭尾部读取。
+嵌入式模板用板卡提供的 `FLY_FLASH_ADDRESS` 和 `FLY_FLASH_SIZE` 声明 APP 分区。这两个值应与链接脚本中的 APP 区域一致。如果板卡需要从 SRAM 直接加载 APP，将对应的 RAM 区域声明为 `loadable: true`。J-Link 烧录和导出要求目标分区位于 Flash。
 
 ## 新增板卡或模板
 
@@ -92,7 +92,7 @@ Renode 默认持续运行并实时输出 RTT，按 `Ctrl+C` 停止。`--duration
 
 `arch/` 保留 FLY 的构建配置和启动适配。GD32F10x、GD32E23x、GD32VF103 的固件库及 CH58x 的驱动、启动代码与 ISP 库均从厂商 Git 仓库按固定提交获取。MCXN947 使用 MCUXpresso SDK 25.06.00 清单对应的器件、核心驱动、CMSIS 和 FreeRTOS 驱动适配提交。FLY 对厂商源码的定制通过对应提交的补丁应用。 [GD32F10x](https://github.com/GigaDevice-GD32-MCU/GD32F10x_Firmware_Library) · [GD32E23x](https://github.com/GigaDevice-GD32-MCU/GD32E23x_Firmware_Library) · [GD32VF103](https://github.com/GigaDevice-Semiconductor/GD32VF103_Firmware_Library) · [WCH CH583](https://github.com/openwch/ch583) · [NXP SDK 25.06.00](https://github.com/nxp-mcuxpresso/mcuxsdk-manifests/tree/v25.06.00)
 
-GD32E535VET6 使用 8 MHz IRC8M 复位时钟、从 `0x08000000` 开始的 512 KiB Flash，以及 192 KiB 主 SRAM。芯片启动和中断向量由 FLY 根据公开手册实现，CMSIS Core 使用兆易创新固件库自带的头文件。启动代码使用 32 位写入初始化 SRAM0 前 64 KiB 的 ECC。Renode 工具包支持启动、CRC、RTT 和心跳验证。J-Link 烧录尚未接入。 [GD32E53x 用户手册](https://www.gd32mcu.com/data/documents/userManual/GD32E53x_User_Manual_Rev1.0.pdf)
+GD32E535VET6 使用 8 MHz IRC8M 复位时钟、从 `0x08000000` 开始的 512 KiB Flash，以及 192 KiB 主 SRAM。芯片启动和中断向量由 FLY 根据公开手册实现，CMSIS Core 使用兆易创新固件库自带的头文件。启动代码使用 32 位写入初始化 SRAM0 前 64 KiB 的 ECC。Renode 工具包支持启动、RTT 和心跳验证。J-Link 烧录尚未接入。 [GD32E53x 用户手册](https://www.gd32mcu.com/data/documents/userManual/GD32E53x_User_Manual_Rev1.0.pdf)
 
 MCXN947 应用直接引用 CMSIS Armv8-M MPU 头文件时，使用 `m-profile/armv8m_mpu.h`。
 
@@ -130,7 +130,7 @@ cd ../fly-project/f460-demo
 ./build.sh flash-run --via renode --duration-ms 4200
 ```
 
-J-Link 使用 `HC32F460xE` 和 SWD。Renode 的 `startup-smoke` 验证启动、CRC、RTT 和心跳。外设、时钟切换和 Flash 擦写由实板验证。 [SEGGER 评估板说明](https://kb.segger.com/XHSC_EV-HC32F460)
+J-Link 使用 `HC32F460xE` 和 SWD。Renode 的 `startup-smoke` 验证启动、RTT 和心跳。外设、时钟切换和 Flash 擦写由实板验证。 [SEGGER 评估板说明](https://kb.segger.com/XHSC_EV-HC32F460)
 
 ## 应用目录
 
@@ -139,9 +139,9 @@ J-Link 使用 `HC32F460xE` 和 SWD。Renode 的 `startup-smoke` 验证启动、C
 | `app/main.c` | | 嵌入式应用入口，管理事件循环和模块生命周期 |
 | `app/biz/heartbeat.c` | | nanosig 心跳业务，通过导出宏注册 |
 | `app/mid/nanosig_log.c` | | 将 nanosig 原生日志转发给工程选定的日志实现 |
-| `app/mid/firmware_info.c` | `app/include/mid/firmware_info.h` | 读取并记录固件尾部信息，各模板共用 |
+| `app/mid/fly_log.c` | `app/include/mid/fly_log.h` | 提供默认日志写入接口，日志包可替换其实现 |
 
-单文件业务和中间件直接放到 `app/biz/` 或 `app/mid/`。模块需要多个源文件时，再建模块子目录，私有头文件跟实现放在一起。应用的公开头文件统一从 `app/include/` 搜索，例如 `#include "mid/firmware_info.h"`。模板在业务目录或业务头文件目录为空时用 `.gitkeep` 保留目录，便于直接添加业务。
+单文件业务和中间件直接放到 `app/biz/` 或 `app/mid/`。模块需要多个源文件时，再建模块子目录，私有头文件跟实现放在一起。应用的公开头文件统一从 `app/include/` 搜索，例如 `mid/fly_log.h`。模板在业务目录或业务头文件目录为空时用 `.gitkeep` 保留目录，便于直接添加业务。
 
 ## nanosig 模块生命周期
 
@@ -149,7 +149,7 @@ J-Link 使用 `HC32F460xE` 和 SWD。Renode 的 `startup-smoke` 验证启动、C
 
 提供 `board/timebase` 的板卡实现 `fly_add_board_timebase(target)`，并通过 `board_time.h` 提供 `board_time_start()` 和 `board_time_us()`。当前 ARM 板卡复用同一份 SysTick 实现，根据清单中的 `clock_hz` 提供 1 ms 时基。FreeRTOS 模板由内核接管 SysTick。
 
-FreeRTOS 示例默认使用 4352 字节堆、256 字的应用任务栈、1024 字节的 nanosig broker 栈和 256 字节的事件环，适合模板的心跳业务。新增业务时，可以在 `menuconfig` 调整堆与 broker 栈，在应用中调整任务栈和事件环。32 KiB 及以下的 APP 分区在 Debug 和 Release 均采用 `-Os`，为应用和固件尾部留出空间。
+FreeRTOS 示例默认使用 4352 字节堆、256 字的应用任务栈、1024 字节的 nanosig broker 栈和 256 字节的事件环，适合模板的心跳业务。新增业务时，可以在 `menuconfig` 调整堆与 broker 栈，在应用中调整任务栈和事件环。32 KiB 及以下的 APP 分区在 Debug 和 Release 均采用 `-Os`，减小固件体积。
 
 事件循环运行期间，`app/biz/heartbeat.c` 用 nanosig 周期定时器每秒调用一次 `ns_sysln("heartbeat")`。模板通过 `app/mid/nanosig_log.c` 将 nanosig 的原生日志接到所选日志实现，默认日志等级为 System，可在 `menuconfig` 的 nanosig 菜单调整。
 

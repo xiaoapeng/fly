@@ -83,11 +83,15 @@ cmake --build build/cmake
 
 ## 打包固件
 
-在应用根目录运行 `./build.sh make_img` 即可构建并打包模板预设的 `default` 固件包。发布其他包时，把包名作为位置参数传入，例如 `./build.sh make_img app-release`。Windows 使用 `build.bat` 和相同的参数。通用固件目录和 ZIP 位于 `image/<包名>/<构建类型>/`，每次发布的目录名为 `<artifact-id>`，包含 `manifest.json`、各分区的最终 BIN 和已提供的符号文件。相同包名和构建类型下的 `CURRENT.json` 指向最近发布的归档。输入和归档校验一致时复用已有包。ZIP 缺失或损坏时，只要归档目录及内容仍通过校验，就可用原工件 ID 重建 ZIP。
+在应用根目录运行 `./build.sh make_img` 即可构建并打包模板预设的 `default` 固件包。发布其他包时，把包名作为位置参数传入，例如 `./build.sh make_img app-release`。Windows 使用 `build.bat` 和相同的参数。
+
+FLY 原样归档每个分区的 BIN，包括供应商提供的文件。打包、导出和加载都使用相同的字节。固件名、分区版本、Git 提交和打包时间保存在 `manifest.json` 中。每个分区的 `bin` 记录文件路径、字节数和 SHA-256，可用来核对交付文件。
+
+通用固件目录和 ZIP 位于 `image/<包名>/<构建类型>/`，每次发布的目录名为 `<artifact-id>`，包含 `manifest.json`、各分区的 BIN 和已提供的符号文件。相同包名和构建类型下的 `CURRENT.json` 指向最近发布的归档。输入和归档校验一致时复用已有包。ZIP 缺失或损坏时，只要归档目录及内容仍通过校验，就可用原工件 ID 重建 ZIP。
 
 应用只选择了 J-Link 或同时选择 J-Link 和 Renode 时，`./build.sh make_img` 同时生成通用 ZIP 和 J-Link 离线 ZIP。Renode 提供仿真动作。只需要通用包时可用 `./build.sh make_img --no-export`，需要明确选择时用 `./build.sh make_img --via jlink`。对于多个导出工具，生成应用时可以用 `--default export=jlink` 设定默认值。直接构建 CMake 的 `default_make_img` 生成通用包。
 
-`./build.sh distclean` 清理 `build/` 后，已发布的固件包仍可用 `make_img --artifact /path/to/manifest.json` 校验。追加 `--via jlink` 从这份归档导出离线 ZIP。
+`./build.sh distclean` 清理 `build/` 后，已发布的固件包仍可用 `make_img --artifact /path/to/manifest.json` 校验。追加 `--via jlink` 从这份归档导出离线 ZIP。当前 SDK 只接受 `schema_version` 为 `3` 的归档。遇到旧版清单时，请[更新工程并重新打包](sdk-setup-upgrade.md#更新固件包声明)。
 
 ### ZIP 文件名
 
@@ -101,11 +105,9 @@ quick-demo_firmware_Release_default_APP-v1.2.3_BOOT-v1.0.0_499fe71408e1.zip
 
 文件名最多 200 个 ASCII 字符，含 `.zip`。超长字段保留可读前缀和固定摘要，例如发布包名 `production-release-with-remote-telemetry` 缩短为 `production-release-eb475945`。名称冲突时会延长 ID。Windows 下若项目根目录本身很长，可把工程放到更短的路径。
 
-新版执行普通 `make_img` 时会为匹配的历史归档发布可读名称的通用 ZIP，保留旧 ZIP 和完整工件 ID。使用 `--artifact` 显式选中历史清单只会校验指定归档，或按需导出专用 ZIP。
-
 发布时，文件系统需要支持硬链接或排他重命名。若当前目录不支持，请把工程放到支持其中一种操作的本地文件系统后重试。
 
-交互终端会分别显示本次通用 ZIP 和离线导出的实际文件名与绝对路径。历史哈希命名 ZIP 仍可原样使用。解压后用 `--artifact` 指向其 `manifest.json`。完整工件 ID 仍保存在清单和命令的 JSON 响应中。 [CLI 参考](../reference/cli.md#固件动作参数)
+交互终端会分别显示本次通用 ZIP 和离线导出的实际文件名与绝对路径。解压通用 ZIP 后，可用 `--artifact` 指向其中的 `manifest.json`。完整工件 ID 保存在清单和命令的 JSON 响应中。 [CLI 参考](../reference/cli.md#固件动作参数)
 
 ### 使用 J-Link 离线包
 
@@ -121,14 +123,14 @@ quick-demo_firmware_Release_default_APP-v1.2.3_BOOT-v1.0.0_499fe71408e1.zip
 
 ### 配置固件分区
 
-在应用根目录的 `CMakeLists.txt` 中，每次调用 `fly_add_firmware_image()` 声明一份可独立发布的固件包。一个包可以包含多个分区。新版归档清单的 `schema_version` 为 `2`，芯片型号由 `CHIP` 提供。
+在应用根目录的 `CMakeLists.txt` 中，每次调用 `fly_add_firmware_image()` 声明一份可独立发布的固件包。一个包可以包含多个分区，芯片型号由 `CHIP` 提供。
 
 | 名称 | 示例 | 用途 |
 | --- | --- | --- |
 | 包名 | `boot-release` | `fly_add_firmware_image()` 的第一个参数。用于 `make_img boot-release`、CMake 目标 `boot-release_make_img` 和发布目录 `image/boot-release/`。 |
-| `IMAGE_NAME` | `${FLY_FIRMWARE_NAME}` | 记录在固件清单和尾部的固件名称。多个包可以共用这个名称。 |
-| 分区名和版本 | `BOOT`、`1.2.3` | 分区记录的前两个字段。版本也会写入对应分区的固件尾部。 |
-| 分区起始地址和容量 | `${BOOT_FLASH_ADDRESS}`、`${BOOT_FLASH_SIZE}` | 分区记录的第三、四个字段。容量按字节计，需容纳最终 BIN 的填充和尾部。 |
+| `IMAGE_NAME` | `${FLY_FIRMWARE_NAME}` | 用于清单和 ZIP 文件名的固件名称。多个包可以共用这个名称。 |
+| 分区名和版本 | `BOOT`、`1.2.3` | 分区记录的前两个字段。清单将示例版本记为 `v1.2.3`。 |
+| 分区起始地址和容量 | `${BOOT_FLASH_ADDRESS}`、`${BOOT_FLASH_SIZE}` | 分区记录的第三、四个字段。容量按字节计，BIN 大小可以等于分区容量。 |
 | CMake 可执行目标 | `bootloader` 或 `fly_app` | `FIRMWARE_TARGETS` 记录的第五个字段。模板通过 `${FLY_PACK_TARGET}` 引用 `fly_app`。打包时从该目标获取 BIN、ELF 和 `.debug`，并自动安排构建依赖。 |
 
 `FIRMWARE_TARGETS` 用于本工程编译的固件，格式为 `NAME:VERSION:ADDRESS:CAPACITY:CMAKE_TARGET`。嵌入式模板已在根目录用 `fly_add_target_bin("${FLY_PACK_TARGET}")` 注册 APP。新增可执行目标时，在定义目标的同一个 `CMakeLists.txt` 中注册一次。例如，在 `boot/CMakeLists.txt` 定义并配置 `bootloader` 后添加下面一行，再在应用根目录的打包声明前加入 `add_subdirectory(boot)`。
@@ -198,7 +200,9 @@ fly_add_firmware_image(default
 
 此处 BOOT 只随包提供 BIN，无法用归档定位 BOOT 源码行。可用 `EXTERNAL_SYMBOLS BOOT <ELF 路径> <调试文件路径>` 为外部 BOOT 分区提供配套符号。若 ELF 没有 `.gnu_debuglink`，可用 `-` 代替调试文件路径。现有 `FIRMWARE_LIST` 配合 `SYMBOLS`、`DEPENDS` 的声明仍可使用。
 
-地址和容量支持十进制或十六进制。起始地址须按 8 字节对齐，同一包内的分区名称须唯一且地址范围不得重叠。打包器核对带填充和尾部的最终 BIN 是否装得下、CRC 是否正确，以及配套 ELF 的加载地址是否与分区地址一致。打包前请按实际设备或仿真模型的存储布局核对分区地址和容量。若调整 APP 起始地址，同时更新应用链接脚本和板卡的 `FLY_FLASH_ADDRESS`、`FLY_FLASH_SIZE`。工具包通过 `pack.json` 注册各自的导出动作。
+地址和容量支持十进制或十六进制。同一包内的分区名称须唯一，地址范围不得重叠。打包器核对 BIN 大小与分区容量，校验文件摘要。有配套 ELF 时，还会核对加载地址和 BIN 内容，检查调试文件是否匹配。
+
+按实际设备或仿真模型的存储布局和对齐要求选择分区地址。若调整 APP 起始地址，同时更新应用链接脚本和板卡的 `FLY_FLASH_ADDRESS`、`FLY_FLASH_SIZE`。工具包通过 `pack.json` 注册各自的导出动作。
 
 ## 烧录或仿真
 
@@ -218,7 +222,7 @@ fly_add_firmware_image(default
 
 ### 检查启动日志
 
-三个嵌入式模板默认启用 `CONFIG_FACTORY_DATA_SUPPORTED`。当项目选用了 RTT 日志工具包时，启动日志会显示固件名、版本、分区和地址、镜像和尾部长度、CRC32、Git 版本和时间。找不到有效尾部时输出 `Firmware info unavailable`，然后继续启动。
+选用带 RTT 日志的工具包后，按模板检查以下启动信号。需要核对所选固件的版本、分区和地址时，查看本次归档的 `manifest.json`。
 
 | FRDM-MCXN947 Core 0 模板 | 启动验收信号 |
 | --- | --- |

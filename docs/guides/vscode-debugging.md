@@ -30,7 +30,7 @@ code --install-extension llvm-vs-code-extensions.vscode-clangd
 
 安装 Cortex-Debug、交叉 GDB 和所选工具包的调试依赖。**FLY: Configure** 检查各调试配置并更新 `.vscode/launch.json`。在「运行和调试」中选择生成的项。
 
-普通 J-Link 附加使用当前构建的 ELF。要调试历史包，先用 `vscode --artifact` 绑定归档，再选对应的配置。J-Link 的 `flash-and-attach` 会烧录该归档的 BIN，然后用同一归档的 ELF 附加。Renode 归档配置使用同一包的 BIN 和 ELF，从初始执行位置启动仿真，VS Code 接入后可继续运行。
+普通 J-Link 附加使用当前构建的 ELF。要调试已发布的固件，先用 `vscode --artifact` 绑定第 3 版归档，再选对应的配置。旧格式须先[重新打包](sdk-setup-upgrade.md#更新固件包声明)。J-Link 的 `flash-and-attach` 会烧录该归档的 BIN，然后用同一归档的 ELF 附加。Renode 归档配置使用同一包的 BIN 和 ELF，从初始执行位置启动仿真，VS Code 接入后可继续运行。
 
 ```sh
 ./build.sh vscode --artifact /path/to/manifest.json

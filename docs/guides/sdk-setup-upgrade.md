@@ -44,7 +44,11 @@ Windows 运行 `build.bat setup` 和 `build.bat build Debug`。`setup` 将锁定
 
 ### 更新固件包声明
 
-升级到生成新版通用归档的 SDK 后，从应用中每个 `fly_add_firmware_image()` 声明移除 `BOARD_ID`、`CORE_ID` 和 `BOARD_MANIFEST`，保留 `CHIP`。选择兼容的 SDK 后，可用 `./build.sh make_img --artifact /path/to/manifest.json` 原样校验已发布的旧包。Windows 使用 `build.bat` 和相同参数。 [打包声明与示例](application-workflow.md#配置固件分区)
+**固件格式变更**　当前 SDK 只接受 `schema_version` 为 `3` 的清单。第 1、2 版归档不能直接校验、导出、烧录、仿真或调试。SDK 不会转换或删除旧文件。遇到 `Unsupported firmware manifest version` 时，请从工程重新构建。
+
+1. 用当前 SDK 在新目录生成同板卡、同模板、同工具组合的工程，迁入业务代码和自定义配置。若在原工程升级，对照新模板移除 `CONFIG_FACTORY_DATA_SUPPORTED` 配置、`factory-data` 包引用、`firmware_info.c` 及其头文件和 `fly_log_firmware_info()` 调用。SDK 已移除该查询接口和启动时的固件 CRC 自检。
+2. 检查每个 `fly_add_firmware_image()` 声明。移除早期的 `BOARD_ID`、`CORE_ID` 和 `BOARD_MANIFEST`，保留 `CHIP`。外部 BIN 请使用供应商原件，打包器会原样保留输入的所有字节。 [打包声明与示例](application-workflow.md#配置固件分区)
+3. 在应用根目录运行 `./build.sh make_img`，Windows 使用 `build.bat make_img`。此次不要传 `--artifact`。将自动化和调试配置指向新生成的清单，按分区的 `bin` 记录读取长度和 SHA-256。旧字段 `raw` 和 `trailer` 已移除。
 
 ### 同步 J-Link 离线导出
 
