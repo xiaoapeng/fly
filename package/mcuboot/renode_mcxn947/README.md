@@ -69,7 +69,7 @@ BOOT 的标准 SEGGER RTT 控制块固定在 0x20050000，读取上行通道 0�
 [BOOT] Jumping to APP at 0x00010400
 ```
 
-失败时出现 `[BOOT] Rejected:` 和原因，随后是 `[BOOT] Halted`。镜像头错误、读失败、摘要不符、未受信任的签名密钥、签名错误和无效向量分别报告。只有 MCUboot 完整遍历全部 TLV 后仍未找到 ECDSA 签名记录，才显示 `missing ECDSA-P256 signature`。已有签名但校验未通过时显示 `ECDSA-P256 signature verification failed`。TLV 结构损坏等无法确定具体原因的情况显示 `image validation failed`。只有验签成功才显示版本，向量检查失败时仍会拒绝交接。
+失败时出现 `[BOOT] Rejected:` 和原因，随后是 `[BOOT] Halted`。镜像头错误、读失败、摘要不符、未受信任的签名密钥、签名错误和无效向量分别报告。只有 MCUboot 完整遍历全部 TLV 后仍未找到 ECDSA 签名记录，才显示 `missing ECDSA-P256 signature`。已有签名但校验未通过时显示 `ECDSA-P256 signature verification failed`。MCUboot 遍历 TLV 时返回错误会显示 `image TLV scan failed`，可先检查签名记录的长度和边界。若底层明确报告主槽读取失败，则保留 `primary slot read failed`。无法确认失败阶段时显示 `image validation failed`。只有验签成功才显示版本，向量检查失败时仍会拒绝交接。
 
 可从 SDK 根目录运行 `python3 tool/test/check_mcuboot_rtt.py --mcuboot ../mcuboot-2.5.0` 做独立回归。它还需要 Renode、imgtool 2.5.0 和 FLY 工程构建环境。测试使用临时开发密钥和独立应用，读取两个控制块验证交接或拒绝。
 
