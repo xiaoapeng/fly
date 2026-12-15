@@ -236,6 +236,26 @@ class SignedFirmwareTests(ArmFixture):
                 self.assertNotIn(b"PRIVATE KEY", archive.read(name))
                 self.assertNotIn(os.fsencode(self.key), archive.read(name))
 
+    def test_verifier_tool_failures_preserve_actionable_errors(self):
+        path, _, _ = self.publish()
+        with patch.dict(os.environ, FLY_MCUBOOT_IMGTOOL=str(self.directory / "missing-imgtool")):
+            with self.assertRaisesRegex(payload.ArtifactError, "FLY_MCUBOOT_IMGTOOL") as error:
+                payload.load_artifact(path)
+            self.assertEqual(error.exception.code, "TOOL_MISSING")
+
+        current = subprocess.CompletedProcess([], 0, b"2.5.0")
+        for cause, responses in (
+            ("not executable", [PermissionError()]),
+            ("wrong version", [subprocess.CompletedProcess([], 0, b"2.4.0")]),
+            ("version failed", [subprocess.CompletedProcess([], 1)]),
+            ("verify timeout", [current, subprocess.TimeoutExpired("verify", 60)]),
+            ("verify crashed", [current, subprocess.CompletedProcess([], -9)]),
+        ):
+            with self.subTest(cause=cause), patch("subprocess.run", side_effect=responses):
+                with self.assertRaisesRegex(payload.ArtifactError, "imgtool==2.5.0") as error:
+                    payload.load_artifact(path)
+                self.assertEqual(error.exception.code, "TOOL_FAILED")
+
     def test_rejects_wrong_public_key_even_after_reindexing(self):
         path, manifest, app = self.publish()
         _, other = self.make_key("unrelated")
@@ -276,8 +296,9 @@ class SignedFirmwareTests(ArmFixture):
         # Recompute outer identity so a stale digest cannot mask the specific failure.
         manifest["artifact_id"] = payload._artifact_id(manifest)
         path.write_text(json.dumps(manifest))
-        with self.assertRaisesRegex(payload.ArtifactError, reason):
+        with self.assertRaisesRegex(payload.ArtifactError, reason) as error:
             payload.load_artifact(path)
+        self.assertEqual(error.exception.code, "ARTIFACT_MISMATCH")
 
 
 if __name__ == "__main__":
