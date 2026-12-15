@@ -93,22 +93,24 @@ def public_key_der(pem):
     return der
 
 
-def _layout_value(metadata):
+def _layout_value(metadata, layout_profile):
     layout = metadata["layout"]
     if not isinstance(layout, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:+-]{0,127}", layout):
         raise ValueError("Invalid MCUboot layout ID")
     fields = ("header_size", "slot_size", "align", "trailer_size")
-    for path in sorted(Path(__file__).parent.glob("*/legacy-layout.json")):
-        legacy = json.loads(path.read_text(encoding="ascii"))
-        if layout == legacy["id"]:
-            # Existing BOOTs compare the literal ID and assume fixed geometry.
-            if any(metadata[key] != legacy[key] for key in fields):
-                raise ValueError("Incompatible MCUboot offset-swap layout")
+    if layout_profile is not None:
+        if (not isinstance(layout_profile, dict) or layout_profile.get("id") != layout
+                or any(type(layout_profile.get(key)) is not int or metadata[key] != layout_profile[key]
+                       for key in fields)):
+            raise ValueError("Incompatible MCUboot layout profile")
+        if layout_profile.get("tlv_format") == "legacy-id":
             return layout
+        if layout_profile.get("tlv_format") != "geometry-v1":
+            raise ValueError("Invalid MCUboot layout profile tlv_format")
     return "v1|" + layout + "|" + "|".join(str(metadata[key]) for key in fields)
 
 
-def verify_image(binary, metadata):
+def verify_image(binary, metadata, layout_profile=None):
     """Validate the complete signed file and return just the ELF-derived payload."""
     fields = {"version", "header_size", "slot_size", "align", "public_key"}
     bound = fields | {"boot_size", "boot_sha256", "trailer_size", "layout"}
@@ -125,7 +127,7 @@ def verify_image(binary, metadata):
     reserved = 128 * 3 * align + 4 * max_align + max(16, max_align)
     protected_tlvs = b""
     if "boot_size" in metadata:
-        value = _layout_value(metadata).encode("ascii")
+        value = _layout_value(metadata, layout_profile).encode("ascii")
         protected_tlvs = struct.pack("<HHHH", 0x6908, 8 + len(value), 0xA0, len(value)) + value
         trailer = metadata["trailer_size"]
         if (type(metadata["boot_size"]) is not int or metadata["boot_size"] <= 0
@@ -197,12 +199,19 @@ def sign(args):
         raise ValueError("Signing key does not match the BOOT public key. Restore the original signing key.")
     metadata = dict(version=args.version, header_size=args.header_size, slot_size=args.slot_size,
                     align=args.align, public_key=public)
+    layout_profile = None
+    if args.layout_profile:
+        if not args.boot_bin:
+            raise ValueError("MCUboot layout profile requires a bound BOOT")
+        layout_profile = json.loads(args.layout_profile.read_text(encoding="utf-8"))
+        if not isinstance(layout_profile, dict):
+            raise ValueError("Invalid MCUboot layout profile")
     custom = []
     if args.boot_bin:
         boot = args.boot_bin.read_bytes()
         metadata.update(boot_size=len(boot), boot_sha256=hashlib.sha256(boot).hexdigest(),
                         trailer_size=args.trailer_size, layout=args.layout)
-        custom = ["--custom-tlv", "0xA0", _layout_value(metadata)]
+        custom = ["--custom-tlv", "0xA0", _layout_value(metadata, layout_profile)]
     description = (json.dumps(metadata, indent=2) + "\n").encode("ascii")
     raw = args.input.read_bytes()
     if not raw or len(raw) + args.header_size >= args.slot_size:
@@ -210,7 +219,7 @@ def sign(args):
     # ECDSA signatures can vary. Share the same exact signed bytes across
     # independently invoked release targets if all inputs still match.
     if args.output.is_file() and args.metadata.is_file() and args.metadata.read_bytes() == description:
-        if verify_image(args.output.read_bytes(), metadata) == raw:
+        if verify_image(args.output.read_bytes(), metadata, layout_profile) == raw:
             return
     with TemporaryDirectory(dir=args.output.parent) as folder:
         image = Path(folder) / "signed.bin"
@@ -218,7 +227,7 @@ def sign(args):
         _imgtool("sign", "-k", key, "--version", args.version, "--header-size", str(args.header_size),
                  "--pad-header", "--slot-size", str(args.slot_size), "--align", str(args.align),
                  *custom, args.input, image)
-        if verify_image(image.read_bytes(), metadata) != raw:
+        if verify_image(image.read_bytes(), metadata, layout_profile) != raw:
             raise ValueError("MCUboot signed payload differs from the input BIN")
         record.write_bytes(description)
         image.replace(args.output)
@@ -232,6 +241,7 @@ def main():
     parser.add_argument("--version", required=True)
     parser.add_argument("--trusted-public-key", type=Path)
     parser.add_argument("--layout")
+    parser.add_argument("--layout-profile", type=Path)
     parser.add_argument("--boot-bin", type=Path)
     parser.add_argument("--trailer-size", type=lambda value: int(value, 0))
     for name in ("header-size", "slot-size", "align"):

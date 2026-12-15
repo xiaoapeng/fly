@@ -124,7 +124,7 @@ class UpdateTests(unittest.TestCase):
                 return read()
             self.assertEqual(self.probe.commands, [])
             if sample is None:
-                return client.Probe(OfflineLink()).read()
+                return client.Probe(OfflineLink(), 0).read()
             return sample
 
         with patch.object(self.probe, "read", side_effect=booting):
@@ -158,7 +158,7 @@ class UpdateTests(unittest.TestCase):
 
         def offline_after_ack():
             if self.probe.commands:
-                return client.Probe(OfflineLink()).read()
+                return client.Probe(OfflineLink(), 0).read()
             return read()
 
         with patch.object(self.probe, "read", side_effect=offline_after_ack) as reads, patch.object(
@@ -176,7 +176,7 @@ class UpdateTests(unittest.TestCase):
             if self.probe.commands[-1:] == [client.RESET]:
                 sample = next(samples, True)
                 if sample is None:
-                    return client.Probe(OfflineLink()).read()
+                    return client.Probe(OfflineLink(), 0).read()
                 if sample is not True:
                     return sample
             return read()
@@ -193,7 +193,7 @@ class UpdateTests(unittest.TestCase):
 
         def offline():
             if client.RESET in self.probe.commands:
-                return client.Probe(OfflineLink()).read()
+                return client.Probe(OfflineLink(), 0).read()
             return read()
 
         with patch.object(self.probe, "read", side_effect=offline), patch.object(
@@ -226,10 +226,11 @@ class UpdateTests(unittest.TestCase):
             binary.write_bytes(self.image)
             part = dict(name="APP", mcuboot={}, bin=dict(path=binary.name, sha256=hashlib.sha256(self.image).hexdigest()))
             (root / "manifest.json").write_text(json.dumps(dict(artifact_id="id", partitions=[part])))
-            self.assertEqual(client.read_image(None), self.image)
+            layout = dict(header_size=0x400, slot_size=0x30000, trailer_size=0x2000)
+            self.assertEqual(client.read_image(None, layout), self.image)
             binary.write_bytes(self.image + b"!")
             with self.assertRaisesRegex(ValueError, "SHA-256"):
-                client.read_image(None)
+                client.read_image(None, layout)
             binary.write_bytes(bytes(0x2e001))
             with self.assertRaisesRegex(ValueError, "capacity"):
-                client.read_image(binary)
+                client.read_image(binary, layout)

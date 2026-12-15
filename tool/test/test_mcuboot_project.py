@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 SDK = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(SDK / "tool/python"))
+from mcuboot_layouts import layout_profile
 from project_new import project_inputs, write_menu
 from template_packs import IncompatiblePacks, Pack, discover, from_registry, load_project
 
@@ -104,6 +105,8 @@ class ProjectTests(unittest.TestCase):
         public = project / "mcuboot/public.pem"
         verify = runpy.run_path(str(SDK / "package/mcuboot/mcuboot_image.py"))["verify_image"]
         layout = "fly:frdm-mcxn947-core0:offset-v1"
+        profile = layout_profile(layout)
+        self.assertIsNotNone(profile)
         info = dict(header_size=0x400, slot_size=0x30000, align=16, version="1.0.0+0",
                     public_key=public.read_text(), boot_size=8, boot_sha256="0" * 64,
                     trailer_size=0x2000, layout=layout)
@@ -121,7 +124,7 @@ class ProjectTests(unittest.TestCase):
             other = sign("fly:other-board:offset-v1")
             subprocess.run([IMGTOOL, "verify", "-k", public, signed], check=True, capture_output=True)
             with self.assertRaisesRegex(ValueError, "protected layout TLV"):
-                verify(other, info)
+                verify(other, info, profile)
             # DER ECDSA signatures vary by a few bytes. Adjust the raw payload
             # until both complete signed files hit their exact test boundary.
             for wanted in (0x2e000, 0x2e001):
@@ -135,10 +138,10 @@ class ProjectTests(unittest.TestCase):
                 self.assertEqual(len(data), wanted)
                 subprocess.run([IMGTOOL, "verify", "-k", public, signed], check=True, capture_output=True)
                 if wanted == 0x2e000:
-                    self.assertEqual(verify(data, info), raw.read_bytes())
+                    self.assertEqual(verify(data, info, profile), raw.read_bytes())
                 else:
                     with self.assertRaisesRegex(ValueError, "exceeds slot capacity"):
-                        verify(data, info)
+                        verify(data, info, profile)
 
     @unittest.skipUnless(IMGTOOL, "requires imgtool 2.5.0")
     def test_keys_and_examples_are_created_once_and_existing_trust_is_reusable(self):

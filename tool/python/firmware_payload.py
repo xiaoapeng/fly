@@ -158,8 +158,11 @@ def _symbol_input(part, binary):
     # Only the SDK's own optional verifier may unwrap a signed image. Never
     # take a module name or code path from the archive being checked.
     verifier = Path(__file__).resolve().parents[2] / "package/mcuboot/mcuboot_image.py"
+    from mcuboot_layouts import layout_profile
+
     metadata = part["mcuboot"]
-    payload = runpy.run_path(str(verifier))["verify_image"](binary, metadata)
+    profile = layout_profile(metadata.get("layout")) if isinstance(metadata, dict) else None
+    payload = runpy.run_path(str(verifier))["verify_image"](binary, metadata, layout_profile=profile)
     if part["version"] != "v" + metadata["version"] or part["capacity"] != metadata["slot_size"]:
         raise ValueError("MCUboot version or slot capacity differs from partition")
     if address % metadata["align"]:
@@ -247,7 +250,7 @@ def load_artifact(manifest_path, *, chip=None, artifact_id=None, target=None, bu
     manifest = _read_json(path)
     version = manifest.get("schema_version") if isinstance(manifest, dict) else None
     if type(version) is not int or version != SCHEMA_VERSION:
-        raise ArtifactError("Unsupported firmware manifest version. Rebuild and repackage with make_img.")
+        raise ArtifactError("Unsupported firmware manifest version. Rebuild and repackage with make-img.")
     _keys(manifest, _MANIFEST_FIELDS, "firmware manifest")
     _string(manifest["artifact_id"], "artifact ID", _SHA256)
     for field in ("chip", "target", "build_type"):
@@ -287,7 +290,7 @@ def find_artifact(project_root, target, build_type):
     output = Path(project_root).resolve() / "image" / target / build_type
     current = output / "CURRENT.json"
     if not current.is_file():
-        raise ArtifactError(f"No firmware package at {current}. Run make_img for {target} {build_type}.")
+        raise ArtifactError(f"No firmware package at {current}. Run make-img for {target} {build_type}.")
     pointer = _read_json(current)
     _keys(pointer, "artifact_id key zip_sha256", "current firmware pointer")
     artifact_id = _string(pointer["artifact_id"], "artifact ID", _SHA256)
@@ -295,7 +298,7 @@ def find_artifact(project_root, target, build_type):
     manifest = _read_json(resolved)
     expected = {"artifact_id": artifact_id, "target": target, "build_type": build_type}
     if not isinstance(manifest, dict) or any(manifest.get(field) != value for field, value in expected.items()):
-        raise ArtifactError("Current firmware manifest does not match its pointer. Run make_img to repair it.",
+        raise ArtifactError("Current firmware manifest does not match its pointer. Run make-img to repair it.",
                             "ARTIFACT_MISMATCH")
     return resolved
 
@@ -305,9 +308,9 @@ def _current_manifest_path(output, artifact_id):
     try:
         resolved = manifest_path.resolve(strict=True)
         if resolved != manifest_path or not resolved.is_file():
-            raise ArtifactError(f"Invalid current firmware package at {manifest_path}. Run make_img to repair it.")
+            raise ArtifactError(f"Invalid current firmware package at {manifest_path}. Run make-img to repair it.")
     except (OSError, RuntimeError) as error:
-        raise ArtifactError(f"Cannot find {manifest_path}. Run make_img to repair the package.") from error
+        raise ArtifactError(f"Cannot find {manifest_path}. Run make-img to repair the package.") from error
     return resolved
 
 

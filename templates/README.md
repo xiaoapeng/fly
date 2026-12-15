@@ -28,7 +28,7 @@
 
 在 `support` 包中声明 `selectable: true`，用户即可在创建菜单中勾选，或用 `--pack support/<名称>` 选入。其他支持包只能通过依赖引入。
 
-例如，选入 [MCUboot 功能包](features/mcuboot/pack.json) 时，`--pack support/mcuboot` 和 `--mcuboot` 等效，都会通过依赖引入 `tool/jlink`，该组合与 `tool/renode` 互斥。签名工具的自动安装与密钥选择见[创建工程并准备开发密钥](../docs/guides/mcuboot-workflow.md#创建工程并准备开发密钥)。
+例如，选入 [MCUboot 功能包](features/mcuboot/pack.json) 时，`--pack support/mcuboot` 和 `--mcuboot` 等效，都会通过依赖引入 `tool/jlink`，该组合与 `tool/renode` 互斥。板卡通过 `board/mcuboot` 声明支持该示例，并在其固件目标上用 `FLY_BOARD_MCUBOOT_PORT` 指定适配入口。签名工具的自动安装与密钥选择见[创建工程并准备开发密钥](../docs/guides/mcuboot-workflow.md#创建工程并准备开发密钥)。
 
 ### 生成应用 README
 
@@ -51,7 +51,7 @@
 按[骨架 CMake 入口](scaffold/CMakeLists.txt)排查配置、链接或打包问题。
 
 1. **配置**　`tool/cmake/app-sdk.cmake` 解析 SDK。`cmake/fly-configure.cmake` 在 `project()` 前准备 Kconfig 和工具链。检查应用 `build/config/` 下的 `.config`、`.config.cmake` 和 `autoconf.h`。随后 `cmake/fly-sdk.cmake` 加载架构和组件。
-2. **链接**　根 CMake 创建 `fly_app`，先由 `board/board.cmake` 按板级顺序链接芯片目标及依赖，再加载共享实现和日志。`app/CMakeLists.txt` 登记应用源码，根 CMake 调用 `fly_link_package_libraries()` 链接[已启用的组件](../docs/contributing/add-sdk-package.md)。
+2. **链接**　根 CMake 按 APP 清单的 `app.firmware_target` 创建固件目标，并加载板卡清单的 `cmake` 指定的脚本。内置模板通常使用 `fly_app` 和 `board/board.cmake`。板级脚本链接芯片目标及依赖，随后加载共享实现和日志。`app/CMakeLists.txt` 登记应用源码，根 CMake 调用 `fly_link_package_libraries()` 链接[已启用的组件](../docs/contributing/add-sdk-package.md)。
 3. **打包**　嵌入式工程默认用 `fly_add_firmware_image(default …)` 声明 APP。若功能包定义了 `app_configure_firmware()`，则由它声明发布包，如 [MCUboot 的工厂包和 app-only 包](features/mcuboot/project.cmake)。内建目标、外部 BIN 和配套符号的写法见[配置固件分区](../docs/guides/application-workflow.md#配置固件分区)。
 
 ## 工具与动作
@@ -177,7 +177,7 @@ J-Link 使用 `HC32F460xE` 和 SWD。Renode 的 `startup-smoke` 验证启动、R
 
 提供 `board/timebase` 的板卡实现 `fly_add_board_timebase(target)`，并通过 `board_time.h` 提供 `board_time_start()` 和 `board_time_us()`。当前 ARM 板卡复用同一份 SysTick 实现，根据清单中的 `clock_hz` 提供 1 ms 时基。FreeRTOS 模板由内核接管 SysTick。
 
-普通 FreeRTOS 示例默认使用 4352 字节堆、256 字的应用任务栈、1024 字节的 nanosig broker 栈和 256 字节的事件环。启用 MCUboot 时，[生成器](../tool/python/project_new.py)将堆初值设为 16384 字节，[功能包](features/mcuboot/project.cmake)将应用任务栈设为 2048 字。新增业务时，可以在 `menuconfig` 调整堆与 broker 栈，在应用中调整任务栈和事件环。32 KiB 及以下的 APP 分区在 Debug 和 Release 均采用 `-Os`，减小固件体积。
+普通 FreeRTOS 示例默认使用 4352 字节堆、256 字的应用任务栈、1024 字节的 nanosig broker 栈和 256 字节的事件环。启用 MCUboot 时，[功能包清单](features/mcuboot/pack.json)将堆初值设为 16384 字节，FRDM-MCXN947 的[板卡适配](boards/frdm-mcxn947-core0/mcuboot/port.cmake)将应用任务栈设为 2048 字。新增业务时，可以在 `menuconfig` 调整堆与 broker 栈，在应用中调整任务栈和事件环。32 KiB 及以下的 APP 分区在 Debug 和 Release 均采用 `-Os`，减小固件体积。
 
 事件循环运行期间，`app/biz/heartbeat.c` 用 nanosig 周期定时器每秒调用一次 `ns_sysln("heartbeat")`。模板通过 `app/mid/nanosig_log.c` 将 nanosig 的原生日志接到所选日志实现，默认日志等级为 System，可在 `menuconfig` 的 nanosig 菜单调整。
 

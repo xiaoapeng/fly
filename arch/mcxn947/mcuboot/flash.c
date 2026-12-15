@@ -8,9 +8,6 @@
 
 _Static_assert(WRITE_SIZE == FSL_FEATURE_FLASH_PFLASH_PHRASE_SIZE, "Flash program geometry");
 _Static_assert(SECTOR_SIZE == FSL_FEATURE_FLASH_PFLASH_SECTOR_SIZE, "Flash erase geometry");
-_Static_assert(PRIMARY_BASE >= 0x10000 && PRIMARY_BASE + SLOT_SIZE <= 0xc0000, "Core 0 layout");
-_Static_assert(SECONDARY_BASE == 0x100000 && SECONDARY_SIZE == SLOT_SIZE + SECTOR_SIZE &&
-               SECONDARY_BASE + SECONDARY_SIZE <= 0x132000, "Bank 1 layout");
 
 static const struct flash_area slots[] = {
     {.fa_id = FLASH_AREA_IMAGE_PRIMARY(0), .fa_off = PRIMARY_BASE, .fa_size = SLOT_SIZE},

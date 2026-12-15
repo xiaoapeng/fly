@@ -10,24 +10,17 @@ fly_fetch_git_project(mcuboot-mbedtls
     GIT_TAG "2ca6c285a0dd3f33982dd57299012dacab1ff206"
     SPARSE_PATHS include library
     SOURCE_DIR_VAR mbedtls_source)
-fly_fetch_git_project(mcuboot-mcx-flash
-    GIT_REPOSITORY "https://github.com/nxp-mcuxpresso/mcuxsdk-core.git"
-    GIT_TAG "2893c6df8c59f5763476300b584907c4d59ff2e2"
-    SPARSE_PATHS drivers/flash_k4
-    SOURCE_DIR_VAR flash_source)
-
 include("${FLY_TOP_DIR}/package/mcuboot/mcuboot.cmake")
-include("${FLY_TOP_DIR}/package/mcuboot/mcxn947/port.cmake")
+get_property(board_port TARGET "${FLY_PACK_TARGET}" PROPERTY FLY_BOARD_MCUBOOT_PORT)
+if(NOT board_port)
+    message(FATAL_ERROR "The selected board does not provide FLY_BOARD_MCUBOOT_PORT")
+endif()
+include("${board_port}")
 set(trusted_key "${CMAKE_CURRENT_LIST_DIR}/public.pem")
-fly_add_mcxn947_bootloader(fly_boot APP "${FLY_PACK_TARGET}"
+fly_add_board_mcuboot(fly_boot APP "${FLY_PACK_TARGET}"
     MCUBOOT_DIR "${boot_source}" MBEDTLS_DIR "${mbedtls_source}"
-    K4_DIR "${flash_source}/drivers/flash_k4" PUBLIC_KEY "${trusted_key}")
+    PUBLIC_KEY "${trusted_key}")
 target_sources("${FLY_PACK_TARGET}" PRIVATE "${FLY_WORKSPACE_DIR}/app/biz/update.c")
-target_compile_definitions("${FLY_PACK_TARGET}" PRIVATE FLY_APP_STACK_WORDS=2048)
-target_link_options("${FLY_PACK_TARGET}" BEFORE PRIVATE
-    "-Wl,--defsym=__app_origin__=${FLY_MCUBOOT_APP_ADDRESS}"
-    "-Wl,--defsym=__app_size__=${FLY_MCUBOOT_APP_SIZE}"
-    "-Wl,--defsym=__app_stack_size__=0x2000")
 
 set(FLY_MCUBOOT_VERSION "1.0.0+0" CACHE STRING "Signed application version")
 if(DEFINED ENV{FLY_MCUBOOT_VERSION})

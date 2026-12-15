@@ -22,6 +22,7 @@ else:
     from test_jlink_export import provider
 
 import firmware_payload as payload
+from mcuboot_layouts import layout_profile
 
 
 SDK = Path(__file__).resolve().parents[2]
@@ -53,6 +54,25 @@ fly_add_firmware_image(default IMAGE_NAME example CHIP fixture
 fly_add_firmware_image(app-release IMAGE_NAME example CHIP fixture
     FIRMWARE_TARGETS "APP:${SLOT_ADDRESS}:signed_app")
 """
+
+
+class BoardProfileTests(unittest.TestCase):
+    def test_duplicate_layout_id_cannot_override_another_board(self):
+        with TemporaryDirectory() as root, patch("mcuboot_layouts._BOARDS", Path(root)):
+            for board in ("one", "two"):
+                profile = Path(root) / board / "mcuboot/legacy-layout.json"
+                profile.parent.mkdir(parents=True)
+                profile.write_text(json.dumps({"id": "test:shared", "tlv_format": "legacy-id"}))
+            with self.assertRaisesRegex(ValueError, "Duplicate MCUboot layout ID"):
+                layout_profile("test:shared")
+
+    def test_board_profile_requires_the_declared_tlv_format(self):
+        with TemporaryDirectory() as root, patch("mcuboot_layouts._BOARDS", Path(root)):
+            profile = Path(root) / "other/mcuboot/layout.json"
+            profile.parent.mkdir(parents=True)
+            profile.write_text(json.dumps({"id": "test:second", "tlv_format": "legacy-id"}))
+            with self.assertRaisesRegex(ValueError, "tlv_format"):
+                layout_profile("test:second")
 
 
 @unittest.skipUnless(shutil.which("cmake") and all(ARM.values()), "CMake and ARM GNU tools required")
@@ -131,13 +151,19 @@ add_custom_target(boot)
 set_target_properties(boot PROPERTIES FLY_FIRMWARE_IMAGES_TARGET boot
     FLY_FIRMWARE_BIN_FILE "${CMAKE_SOURCE_DIR}/boot.bin")
 if(BOOT_LAYOUT)
-    set_property(TARGET boot PROPERTY FLY_MCUBOOT_LAYOUT "${BOOT_LAYOUT}")
+    set_target_properties(boot PROPERTIES FLY_MCUBOOT_LAYOUT "${BOOT_LAYOUT}"
+        FLY_MCUBOOT_LAYOUT_PROFILE "${FLY_SDK_DIR}/templates/boards/frdm-mcxn947-core0/mcuboot/legacy-layout.json")
 endif()
 fly_add_mcuboot_image(signed_app TARGET fly_app VERSION 1.2.3+4
     HEADER_SIZE 0x400 SLOT_SIZE ${SLOT_SIZE} ALIGN 16 TRAILER_SIZE 8192
     TRUSTED_PUBLIC_KEY "${PUBLIC_KEY}" BOOT_TARGET boot ${LAYOUT_ARGS})
 """
         (self.project / "CMakeLists.txt").write_text(fixture)
+        second = self.directory / "other/mcuboot/layout.json"
+        second.parent.mkdir(parents=True)
+        second.write_text(json.dumps(dict(id="test:second", tlv_format="geometry-v1", chip="fixture",
+                                          header_size=1024, slot_size=262144, align=16, trailer_size=8192,
+                                          boot_address=0x8000, boot_capacity=0x8000, primary_address=0x10000)))
         for layout, slot, expected in (
             (legacy, 196608, legacy.encode("ascii")),
             ("test:second", 262144, b"v1|test:second|1024|262144|16|8192"),
@@ -145,7 +171,7 @@ fly_add_mcuboot_image(signed_app TARGET fly_app VERSION 1.2.3+4
             with self.subTest(layout=layout):
                 self.configure(f"-DPUBLIC_KEY={self.public}", f"-DSLOT_SIZE={slot}",
                                f"-DBOOT_LAYOUT={legacy}" if layout == legacy else "-DBOOT_LAYOUT=",
-                               "-DLAYOUT_ARGS=" if layout == legacy else f"-DLAYOUT_ARGS=LAYOUT;{layout}")
+                               "-DLAYOUT_ARGS=" if layout == legacy else f"-DLAYOUT_ARGS=LAYOUT;{layout};LAYOUT_PROFILE;{second}")
                 self.invoke("cmake", "--build", self.build, "--target", "signed_app")
                 data = (self.build / "signed_app.signed.bin").read_bytes()
                 metadata = json.loads((self.build / "signed_app.mcuboot.json").read_text())
@@ -154,14 +180,33 @@ fly_add_mcuboot_image(signed_app TARGET fly_app VERSION 1.2.3+4
                 tlv = struct.pack("<HHHH", 0x6908, 8 + len(expected), 0xA0, len(expected)) + expected
                 self.assertEqual(data[start:start + len(tlv)], tlv)
                 with patch.dict(os.environ, FLY_MCUBOOT_IMGTOOL=IMGTOOL):
-                    self.assertEqual(verify(data, metadata), raw)
+                    profile = layout_profile(layout)
+                    self.assertEqual(verify(data, metadata, profile), raw)
+                    part = dict(address="0x10000", version="v1.2.3+4", capacity=slot, mcuboot=metadata)
+                    self.assertEqual(payload._symbol_input(part, data), (raw, 0x10400))
+                    if layout == legacy:
+                        with self.assertRaisesRegex(ValueError, "protected layout TLV"):
+                            verify(data, metadata)
+                    else:
+                        self.assertIsNone(profile)
+                        with patch("mcuboot_layouts._BOARDS", self.directory):
+                            registered = layout_profile(layout)
+                            self.assertEqual(registered["boot_address"], 0x8000)
+                            self.assertEqual(payload._symbol_input(part, data), (raw, 0x10400))
+                            with self.assertRaisesRegex(ValueError, "layout profile"):
+                                verify(data, metadata, {**registered, "align": 8})
+                        with self.assertRaisesRegex(ValueError, "layout profile"):
+                            verify(data, metadata, layout_profile(legacy))
                     for change in (dict(layout="test:other"), dict(slot_size=slot + 16),
                                    dict(trailer_size=8208), dict(align=8), dict(layout="bad|id")):
                         with self.assertRaisesRegex(ValueError, "layout"):
-                            verify(data, {**metadata, **change})
+                            verify(data, {**metadata, **change}, profile)
         result = self.invoke("cmake", "-S", self.project, "-B", self.build,
                              f"-DBOOT_LAYOUT={legacy}", failed=True)
         self.assertIn("LAYOUT conflicts", result)
+        result = self.invoke("cmake", "-S", self.project, "-B", self.build,
+                             f"-DLAYOUT_ARGS=LAYOUT_PROFILE;{self.project / 'other.json'}", failed=True)
+        self.assertIn("LAYOUT_PROFILE conflicts", result)
 
     def publish(self):
         self.configure()

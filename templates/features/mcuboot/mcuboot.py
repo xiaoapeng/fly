@@ -1,4 +1,4 @@
-"""FRDM-MCXN947 Core 0 MCUboot example. Only the application writes flash."""
+"""Transfer signed images through the application's J-Link mailbox."""
 
 import argparse
 from contextlib import contextmanager
@@ -12,7 +12,6 @@ import struct
 import sys
 import time
 
-MAILBOX = 0x20054000
 MAGIC = 0x31594C46
 HEADER = struct.Struct("<16I")
 STATUS, BEGIN, WRITE, FINISH, REQUEST_TEST, CONFIRM, RESET = range(1, 8)
@@ -40,7 +39,7 @@ def library_path():
 
 
 @contextmanager
-def connect(serial):
+def connect(serial, device, speed, mailbox):
     lib = ctypes.CDLL(library_path())
     lib.JLINKARM_Open.restype = ctypes.c_char_p
     lib.JLINKARM_GetSN.restype = ctypes.c_uint32
@@ -67,12 +66,12 @@ def connect(serial):
             raise RuntimeError("Unexpected J-Link serial")
         if lib.JLINKARM_TIF_Select(1) < 0:
             raise RuntimeError("Cannot select SWD")
-        execute(b"Device = MCXN947_M33_0")
-        lib.JLINKARM_SetSpeed(4000)
+        execute(f"Device = {device}".encode("ascii"))
+        lib.JLINKARM_SetSpeed(speed)
         if lib.JLINKARM_Connect() < 0 or not lib.JLINKARM_IsConnected():
-            raise RuntimeError("Cannot connect to MCXN947 Core 0")
-        print(f"J-Link {lib.JLINKARM_GetSN()} MCXN947 Core 0")
-        yield Probe(lib)
+            raise RuntimeError(f"Cannot connect to {device}")
+        print(f"J-Link {lib.JLINKARM_GetSN()} {device}")
+        yield Probe(lib, mailbox)
     finally:
         lib.JLINKARM_Close()
 
@@ -82,18 +81,19 @@ class MailboxReadError(RuntimeError):
 
 
 class Probe:
-    def __init__(self, lib):
+    def __init__(self, lib, mailbox):
         self.lib = lib
+        self.mailbox = mailbox
 
     def read(self):
         data = ctypes.create_string_buffer(HEADER.size)
-        if self.lib.JLINKARM_ReadMemEx(MAILBOX, len(data), data, 4) != len(data):
+        if self.lib.JLINKARM_ReadMemEx(self.mailbox, len(data), data, 4) != len(data):
             raise MailboxReadError("Cannot read MCUboot application mailbox")
         return HEADER.unpack(data.raw)
 
     def write(self, offset, data):
         size = len(data)
-        if self.lib.JLINKARM_WriteMemEx(MAILBOX + offset, size, data, 4 if size % 4 == 0 else 1) != size:
+        if self.lib.JLINKARM_WriteMemEx(self.mailbox + offset, size, data, 4 if size % 4 == 0 else 1) != size:
             raise RuntimeError("Cannot write MCUboot application mailbox")
 
 
@@ -175,7 +175,7 @@ def restart(probe):
     return command(probe, STATUS)
 
 
-def read_image(path):
+def read_image(path, layout):
     digest = None
     if path is None:
         root = Path(__file__).resolve().parent / "image"
@@ -187,12 +187,15 @@ def read_image(path):
         app, = [p for p in record["partitions"] if p["name"] == "APP" and "mcuboot" in p]
         path = manifest.parent / app["bin"]["path"]
         digest = app["bin"]["sha256"]
+    capacity = layout["slot_size"] - layout["trailer_size"]
+    header_size = layout["header_size"]
     with path.open("rb") as stream:
-        data = stream.read(0x2e000 + 1)
-    if len(data) > 0x2e000:
-        raise ValueError("Image exceeds the MCXN947 primary slot payload capacity")
-    if len(data) <= 0x400 or data[:4] != b"\x3d\xb8\xf3\x96" or data[8:10] != b"\x00\x04":
-        raise ValueError("Expected an MCUboot signed APP with a 0x400-byte header")
+        data = stream.read(capacity + 1)
+    if len(data) > capacity:
+        raise ValueError("Image exceeds the primary slot payload capacity")
+    if (len(data) <= header_size or data[:4] != b"\x3d\xb8\xf3\x96"
+            or int.from_bytes(data[8:10], "little") != header_size):
+        raise ValueError(f"Expected an MCUboot signed APP with a {header_size:#x}-byte header")
     sha = hashlib.sha256(data).hexdigest()
     if digest and digest != sha:
         raise ValueError("APP SHA-256 differs from the selected archive")
@@ -227,6 +230,21 @@ def run(probe, action, image):
     print(describe(header))
 
 
+def project_settings(project):
+    config = project / "board/mcuboot-layout.json"
+    if not config.is_file():
+        raise ValueError("Missing board MCUboot layout. Check the generated board files.")
+    layout = json.loads(config.read_bytes())
+    selection = json.loads((project / "fly.project.json").read_bytes())["packs"]
+    board, = (item for item in selection if item.startswith("board/"))
+    jlink = json.loads((project / "tool/packs/tool/jlink/pack.json").read_bytes())
+    device = jlink["compatibility"]["board_data"][board]["device"]
+    settings = jlink["settings"]
+    if settings["interface"].upper() != "SWD":
+        raise ValueError("The J-Link mailbox example requires SWD.")
+    return layout, device, int(settings["speed"])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", type=int, help="J-Link USB serial number")
@@ -235,11 +253,12 @@ def main():
         actions.add_parser(name)
     for name in ("download", "upgrade"):
         actions.add_parser(name).add_argument("image", nargs="?", type=Path,
-                                             help="APP.signed.bin (defaults to the latest default make-img)")
+                                             help="APP.signed.bin (defaults to the latest default package)")
     args = parser.parse_args()
     try:
-        image = read_image(args.image) if hasattr(args, "image") else None
-        with connect(args.serial) as probe:
+        layout, device, speed = project_settings(Path(__file__).resolve().parent)
+        image = read_image(args.image, layout) if hasattr(args, "image") else None
+        with connect(args.serial, device, speed, layout["mailbox_address"]) as probe:
             run(probe, args.action, image)
     except (OSError, RuntimeError, ValueError, AttributeError, KeyError, TypeError) as error:
         parser.exit(1, f"MCUboot: {error}\nCheck make-img output, J-Link installation (JLINK_LIBRARY) and target.\n")

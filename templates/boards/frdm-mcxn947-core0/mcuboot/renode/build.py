@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 
 
 HERE = Path(__file__).resolve().parent
+SDK = HERE.parents[4]
 MCUBOOT_REV = "725d63c9d5bc1bb572d802e7a768daf504186daf"
 BOOTUTIL = (
     "bootutil_public", "bootutil_misc", "bootutil_img_hash", "bootutil_find_key",
@@ -32,15 +33,15 @@ def check_sources(mcuboot, rtt):
 
 def build(mcuboot, rtt, public_key, output):
     check_sources(mcuboot, rtt)
-    decode = runpy.run_path(str(HERE.parent / "mcuboot_image.py"))["public_key_der"]
+    decode = runpy.run_path(str(SDK / "package/mcuboot/mcuboot_image.py"))["public_key_der"]
     der = decode(public_key.read_text(encoding="ascii"))
     bootutil = mcuboot / "boot/bootutil"
     tinycrypt = mcuboot / "ext/tinycrypt/lib"
     mbedtls = mcuboot / "ext/mbedtls-3.6.0"
-    includes = [HERE, bootutil / "include", bootutil / "src", mcuboot / "sim/mcuboot-sys/csupport",
-                tinycrypt / "include", mbedtls / "include", HERE.parents[1] / "segger-rtt/inc", rtt / "inc"]
+    includes = [HERE, HERE.parent, bootutil / "include", bootutil / "src", mcuboot / "sim/mcuboot-sys/csupport",
+                tinycrypt / "include", mbedtls / "include", SDK / "package/segger-rtt/inc", rtt / "inc"]
     sources = [
-        rtt / "SEGGER_RTT.c", HERE / "main.c", HERE / "boot_log.c", mcuboot / "boot/zephyr/single_loader.c",
+        rtt / "SEGGER_RTT.c", HERE / "main.c", HERE.parent / "boot_log.c", mcuboot / "boot/zephyr/single_loader.c",
         *(bootutil / "src" / (name + ".c") for name in BOOTUTIL),
         *(tinycrypt / "source" / (name + ".c") for name in TINYCRYPT),
         mbedtls / "library/asn1parse.c", mbedtls / "library/platform_util.c",

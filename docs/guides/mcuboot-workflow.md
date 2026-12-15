@@ -30,11 +30,7 @@ cd ..\fly-project\signed-demo
 
 **迁移前先核对数据布局并备份。** 本示例占用 BOOT 和主槽 `[0x0, 0x40000)`，升级时还会使用次槽 `[0x100000, 0x132000)`。如果普通工程在这些区域保存了配置、校准值或其他持久化数据，先迁移数据再烧录。工具不能自动区分旧程序与业务数据。
 
-从普通工程切换到 MCUboot 时，使用完整的 `default` 包。工程烧录和新导出的 J-Link 离线包都会检查当前程序和两槽状态。仅当目标明确运行普通 FLY 程序、次槽无待安装标志且主槽最后一个 8 KiB 扇区有残留时，工具会在写入新镜像前将 `[0x3e000, 0x40000)` 这一个扇区恢复为全 `FF`，并读回全部 8192 字节核对。为避免跳过空白数据，此操作需要 J-Link 支持 [SetDisableSkipBlankDataOnProg](https://kb.segger.com/J-Link_Command_Strings#SetDisableSkipBlankDataOnProg)。如果命令失败或校验未通过，请检查 J-Link 版本和板卡状态后再试。这一步不会整片擦除，空白扇区无需处理。
-
-如需切回普通应用，先确认当前版本或完成回退，待状态恢复为 `confirmed`，再在普通工程中运行 `./build.sh make-img` 和 `./build.sh flash-run`。切回后以地址 0 的有效启动向量识别普通程序，无须手动清除旧 APP 头或重刷整片。再次启用 MCUboot 时仍使用完整包。
-
-重刷已识别的普通 FLY 应用时，普通 APP 包仍可在这些地址保存业务数据。迁入 MCUboot 前应按新布局迁移数据。如果次槽尾部已有内容，J-Link 会提示核对布局和备份数据后再继续。自定义启动向量超出当前工具的识别范围时，工具会拒绝状态无法确认的写入。
+从普通工程切换到 MCUboot 时，使用完整的 `default` 包。首次安装前按产品的烧录流程准备主槽和次槽，确保交换状态区已擦除。J-Link 直烧按归档地址写入分区，不额外清理槽尾。切回普通应用时，在普通工程中运行 `./build.sh make-img` 和 `./build.sh flash-run`。再次启用 MCUboot 时使用完整包。
 
 **以下命令会写入并复位连接的目标板。** 核对板卡、探针和供电，在一块已准备好重新烧录的开发板上执行。
 
@@ -54,10 +50,10 @@ cd ..\fly-project\signed-demo
 | 用途 | 使用的产物 |
 | --- | --- |
 | 首次安装 | `default` 发布包含 BOOT、签名 APP 及其调试符号。MCXN947 模板把镜像布局标识纳入了 APP 签名校验。 |
-| 开发调试 | 在装有匹配 BOOT 且 APP 已确认、无升级事务的板上，运行 `./build.sh make-img app-only` 和 `./build.sh flash-run app-only`，仅替换主槽 APP。调试时使用该 APP 对应的 ELF。 |
+| 开发调试 | 在装有匹配 BOOT 的板上，运行 `./build.sh make-img app-only` 和 `./build.sh flash-run app-only`，仅替换主槽 APP。调试时使用该 APP 对应的 ELF。 |
 | 产品升级 | 从指定发布归档取出 `APP.signed.bin`，原样交给下载服务或更新接口。设备只消费标准 MCUboot 镜像。 |
 
-`default` 与 `app-only` 共用一个签名目标。要发布同一版本的多份产物，保留同一次构建及缓存，并对照两个清单中 APP 的 `bin.sha256`。重复签名可能改变文件摘要，请直接复用已发布归档的签名字节。直接烧录主槽会跳过试启动流程。烧录器在待试启动、试运行或状态未知时会拒绝继续写入，先完成确认或回退。
+`default` 与 `app-only` 共用一个签名目标。要发布同一版本的多份产物，保留同一次构建及缓存，并对照两个清单中 APP 的 `bin.sha256`。重复签名可能改变文件摘要，请直接复用已发布归档的签名字节。直接烧录主槽会跳过试启动。工程和离线烧录校验待写的文件，APP-only 还会读取板上 BOOT 核对摘要。两条入口都按归档执行写入，设备正在升级时请先通过 `mcuboot.py status` 确认状态，按需要完成确认或回退。
 
 新发布可以在同一终端指定版本。构建目录会缓存该值。若有多个终端或构建目录，请显式核对每次发布的版本。
 
@@ -95,7 +91,7 @@ python3 mcuboot.py status
 
 ## 接入产品和验收恢复
 
-- 演示通道位于 `app/biz/update.c` 和 `mcuboot.py`。用产品实际的网络或通信协议接收签名文件，调用 SDK 的 [更新接口](../../package/mcuboot/mcxn947/fly_update.h)。在应用上下文串行调用 `fly_update_begin`（完整文件的长度与 SHA-256）、`fly_update_write`（连续写入）、`fly_update_finish`（完整性和签名检查），通过后再请求试启动和复位。
+- 演示通道位于 `app/biz/update.c` 和 `mcuboot.py`。用产品实际的网络或通信协议接收签名文件，调用 SDK 的 [更新接口](../../templates/boards/frdm-mcxn947-core0/mcuboot/fly_update.h)。在应用上下文串行调用 `fly_update_begin`（完整文件的长度与 SHA-256）、`fly_update_write`（连续写入）、`fly_update_finish`（完整性和签名检查），通过后再请求试启动和复位。
 - 应用接入自己的业务自检与确认时机。示例的默认自检只检查 APP 向量表和镜像头等启动条件。产品应在必要外设、持久化数据及关键业务满足条件后才调用 `fly_update_confirm`。下载失败、待试启动和试运行时应向用户提示当前状态。 [上游的试启动与交换规则](https://docs.mcuboot.com/design.html#boot-swap-types)
 - 模板的私钥仅用于开发。正式发布使用受控的生产密钥或签名服务，BOOT 构建使用对应的可信公钥。使用外部签名服务时，需要自行接入该服务并按本项目的槽布局生成标准签名镜像。给烧录和交付工位提供已验证的产物，私钥只保留在受控的签名环境。提前设计密钥备份、替换与设备信任迁移方案。 [上游签名与公钥管理](https://docs.mcuboot.com/imgtool.html)
 - 产品的持久化区域须与 BOOT、主槽、次槽和交换状态区分开。迁移或更改布局前先备份数据并核对擦除范围。 [从普通工程迁移](sdk-setup-upgrade.md#迁移到-mcuboot-工程)
@@ -111,9 +107,9 @@ CI 核对生成、编译、签名和归档产物。试启动及回退用实板�
 
 ## 历史归档与无私钥导出
 
-当前 SDK 仍可读取、导出兼容格式的历史归档。如果旧签名 APP 单独发布且未绑定 `offset-v1` 布局和对应的 BOOT，当前 SDK 和新导出的离线脚本会拒绝直接烧录到任何 MCX 板，包括普通应用板和空板。要复用原镜像，请使用对应版本的 SDK 和匹配的 BOOT。若迁移到当前模板，请用原信任密钥生成匹配的 `app-only` 包，或在确认允许替换 BOOT 后使用完整包。
+当前 SDK 仍可读取、导出兼容格式的历史归档。只发布签名 APP 时，J-Link 直烧要求归档绑定对应的 BOOT，并核对板上 BOOT。历史未绑定 APP-only 仍可导出，烧录请使用与原镜像匹配的发布流程。若迁移到当前模板，请用原信任密钥生成匹配的 `app-only` 包，或在确认允许替换 BOOT 后使用完整包。
 
-**升级 SDK 不会更新已经发出的独立 J-Link 离线 ZIP。** 加入 MCUboot 保护前导出的旧包不会检查设备是否正在升级或回退。即使烧写普通 APP，也请先用当前 SDK 从原归档重新导出，再用于 MCUboot 设备。如果当前 SDK 缺少 J-Link 模板包，请恢复同版本的 `templates/tools/jlink/` 和 Git LFS 资源，再重试烧录或导出。
+**离线 ZIP 带有导出时的启动脚本。** 从历史归档重新导出可使用当前的文件校验和直烧流程。如果当前 SDK 缺少 J-Link 模板包，请恢复同版本的 `templates/tools/jlink/` 和 Git LFS 资源，再重试烧录或导出。
 
 在带 J-Link 的兼容工程里，选择已发布第 3 版归档的 `manifest.json`，例如从原通用 ZIP 完整解压后取得清单。用下面的命令重新导出，保留该包的工件身份、签名字节和对应调试符号。
 

@@ -7,7 +7,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("public", type=Path)
 parser.add_argument("output", type=Path)
 args = parser.parse_args()
-decode = runpy.run_path(str(Path(__file__).resolve().parents[1] / "mcuboot_image.py"))["public_key_der"]
+decode = runpy.run_path(str(Path(__file__).with_name("mcuboot_image.py")))["public_key_der"]
 try:
     der = decode(args.public.read_text(encoding="ascii"))
 except (OSError, ValueError) as error:
