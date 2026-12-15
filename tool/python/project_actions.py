@@ -20,7 +20,7 @@ from uuid import uuid4
 from action_protocol import (ActionError, endpoint, read_json, validate_request,
                              validate_result, validate_session, write_json)
 from file_lock import LockBusy, file_lock as lock_file
-from template_packs import load_project
+from template_packs import load_project, local_path, project_pack_path, read_pack
 
 
 def project_fingerprint(project, *, generated=True):
@@ -158,6 +158,31 @@ def _relative_file(project, value):
     return path
 
 
+def sdk_python_sources(pack):
+    """Resolve the SDK's declared Python implementation, including sibling helpers."""
+    package_dir = Path(project_pack_path(pack.id)).parent
+    sources = {}
+    for file in pack.data['files']:
+        destination = Path(file['destination'])
+        if destination.suffix != '.py':
+            continue
+        try:
+            relative = destination.relative_to(package_dir)
+        except ValueError:
+            continue
+        sources[relative] = local_path(pack.path.parent, file['source'], pack.path)
+    return package_dir, sources
+
+
+def stage_sdk_provider(scratch, sources, installed):
+    for relative, source in sources.items():
+        destination = scratch / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, destination)
+    # Preserve the application's probe selection and connection settings.
+    shutil.copyfile(installed.path, scratch / 'pack.json')
+
+
 def choose_profile(action, *, input_kind=None, profile_id=None, mode=None, server=None, address=None):
     candidates = [
         item for item in action['debug_profiles']
@@ -217,10 +242,45 @@ class Dispatcher:
             'options': options or {},
         })
 
+    def _provider_script(self, script, request, directory):
+        # A project can contain a pre-upgrade copy of a programming handler.
+        # The current SDK, never the installed copy, decides which actions
+        # must run with its own checks and matching offline launcher format.
+        name, provider = request['action'], request['provider']
+        if name not in ('flash-run', 'export'):
+            return _relative_file(self.project, script)
+        selected = self.composition.actions[name, provider]
+        installed = next(pack for pack in self.composition.packs if selected in pack.data.get('actions', ()))
+        registry = self.sdk / 'templates/tools'
+        manifest = local_path(registry, installed.id.split('/', 1)[1] + '/pack.json', installed.path)
+        if not manifest.parent.exists() and not installed.data.get('settings', {}).get('sdk_actions'):
+            # Application-only extension without a corresponding SDK pack.
+            return _relative_file(self.project, script)
+        try:
+            trusted = read_pack(manifest)
+            actions = trusted.data.get('settings', {}).get('sdk_actions', {})
+            if name not in actions.get(self.board['id'], ()):
+                return _relative_file(self.project, script)
+            action = next((entry for entry in trusted.data.get('actions', ())
+                           if entry['name'] == name and entry['provider'] == provider), None)
+            field = 'tool_check' if request['operation'] == 'check' else 'handler'
+            if trusted.id != installed.id or not action or not action.get(field):
+                raise ValueError(f'Incompatible action {name}/{provider}')
+            package_dir, sources = sdk_python_sources(trusted)
+            relative = Path(action[field]).relative_to(package_dir)
+            if relative not in sources:
+                raise ValueError(f'Missing SDK handler {relative}')
+            scratch = directory / 'provider'
+            stage_sdk_provider(scratch, sources, installed)
+            return scratch / relative
+        except (OSError, ValueError) as error:
+            raise ActionError('INCOMPATIBLE_TARGET', f'{error}. Restore the matching SDK tool pack '
+                              f'{installed.id} and retry. No programming was started.') from error
+
     def _command(self, script, request, directory, session=False):
         request_path, result_path = directory / 'request.json', directory / 'result.json'
         write_json(request_path, request)
-        command = [sys.executable, '-B', str(_relative_file(self.project, script)),
+        command = [sys.executable, '-B', str(self._provider_script(script, request, directory)),
                    '--request', str(request_path), '--result', str(result_path)]
         if session:
             command.extend(('--session', str(directory / 'session.json')))
