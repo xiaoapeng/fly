@@ -131,6 +131,43 @@ class UpdateTests(unittest.TestCase):
             self.assertIn("state=confirmed", self.invoke("status"))
         self.assertEqual(self.probe.commands, [client.STATUS])
 
+    def test_status_retries_only_the_read_after_ack_and_preserves_device_errors(self):
+        for result in (0, 6):
+            with self.subTest(result=result):
+                self.probe = Mailbox()
+                self.probe.header[7] = result
+                read = self.probe.read
+
+                def samples():
+                    yield read()
+                    self.assertEqual(self.probe.header[1:3], [1, 1])
+                    yield client.MailboxReadError("probe disconnected")
+                    yield read()
+
+                with patch.object(self.probe, "read", side_effect=samples()) as reads:
+                    if result:
+                        with self.assertRaisesRegex(RuntimeError, "unavailable"):
+                            self.invoke("status")
+                    else:
+                        self.assertIn("state=confirmed", self.invoke("status"))
+                self.assertEqual(reads.call_count, 3)
+                self.assertEqual(self.probe.commands, [client.STATUS])
+
+    def test_status_permanent_loss_after_ack_uses_original_deadline(self):
+        read = self.probe.read
+
+        def offline_after_ack():
+            if self.probe.commands:
+                return client.Probe(OfflineLink()).read()
+            return read()
+
+        with patch.object(self.probe, "read", side_effect=offline_after_ack) as reads, patch.object(
+                client.time, "monotonic", side_effect=[0, 0, 0, 1, 29, 30]), self.assertRaisesRegex(
+                client.MailboxReadError, "Cannot read MCUboot application mailbox"):
+            self.invoke("status")
+        self.assertEqual(reads.call_count, 3)
+        self.assertEqual(self.probe.commands, [client.STATUS])
+
     def test_reset_loss_before_ack_waits_for_new_app_and_queries_it_once(self):
         read = self.probe.read
         samples = iter([None, None, (0,) * 16])
