@@ -13,6 +13,10 @@ import sys
 from tempfile import TemporaryDirectory
 
 
+# Signed target discriminator for the MCXN947 offset-swap template.
+_MCX_LAYOUT = "fly:frdm-mcxn947-core0:offset-v1"
+_MCX_TLVS = struct.pack("<HHHH", 0x6908, 8 + len(_MCX_LAYOUT), 0xA0, len(_MCX_LAYOUT)) + _MCX_LAYOUT.encode("ascii")
+
 # Unprotected TLVs emitted by imgtool 2.5.0 in the supported profile:
 # area header, SHA256, KEYHASH, ECDSASIG header and variable DER signature.
 _SIGNED_TLVS = struct.Struct("<HH HH32s HH32s HH")
@@ -96,7 +100,7 @@ def public_key_der(pem):
 def verify_image(binary, metadata):
     """Validate the complete signed file and return just the ELF-derived payload."""
     fields = {"version", "header_size", "slot_size", "align", "public_key"}
-    bound = fields | {"boot_size", "boot_sha256", "trailer_size"}
+    bound = fields | {"boot_size", "boot_sha256", "trailer_size", "layout"}
     if type(metadata) is not dict or set(metadata) not in (fields, bound):
         raise ValueError("Invalid MCUboot metadata")
     header, slot, align = metadata["header_size"], metadata["slot_size"], metadata["align"]
@@ -108,7 +112,12 @@ def verify_image(binary, metadata):
     # three writes per sector, four aligned flags and aligned 16-byte magic.
     max_align = max(8, align)
     reserved = 128 * 3 * align + 4 * max_align + max(16, max_align)
+    protected_tlvs = b""
     if "boot_size" in metadata:
+        if (metadata["layout"] != _MCX_LAYOUT or (header, slot, align, metadata["trailer_size"])
+                != (0x400, 0x30000, 16, 0x2000)):
+            raise ValueError("Incompatible MCUboot offset-swap layout")
+        protected_tlvs = _MCX_TLVS
         trailer = metadata["trailer_size"]
         if (type(metadata["boot_size"]) is not int or metadata["boot_size"] <= 0
                 or not isinstance(metadata["boot_sha256"], str)
@@ -120,13 +129,16 @@ def verify_image(binary, metadata):
         raise ValueError(f"MCUboot image ({len(binary)} bytes) plus swap status ({reserved} bytes) "
                          f"exceeds slot capacity ({slot} bytes)")
     magic, load, offset, protected, size, flags, *actual = struct.unpack_from("<IIHHIIBBHI", binary)
-    if (magic != 0x96F3B83D or load or protected or flags or not size or offset != header
+    if (magic != 0x96F3B83D or load or flags or not size or offset != header
             or tuple(actual) != version):
         raise ValueError("MCUboot header or version does not match metadata")
 
     # imgtool verify checks the signature but can return before reaching the
     # end of the TLV block. Bind the key hash and reject any extra records.
-    end = header + size
+    payload_end = header + size
+    end = payload_end + protected
+    if protected != len(protected_tlvs) or binary[payload_end:end] != protected_tlvs:
+        raise ValueError("Missing or incompatible MCUboot protected layout TLV")
     tlvs = binary[end:]
     if len(tlvs) < _SIGNED_TLVS.size:
         raise ValueError("Truncated MCUboot TLVs")
@@ -146,7 +158,7 @@ def verify_image(binary, metadata):
         image.write_bytes(binary)
         public.write_bytes(metadata["public_key"].encode("ascii"))
         _imgtool("verify", "-k", public, image)
-    return binary[header:end]
+    return binary[header:payload_end]
 
 
 def export_public_key(key):
@@ -173,10 +185,12 @@ def sign(args):
         raise ValueError("Signing key does not match the BOOT public key. Restore the original signing key.")
     metadata = dict(version=args.version, header_size=args.header_size, slot_size=args.slot_size,
                     align=args.align, public_key=public)
+    custom = []
     if args.boot_bin:
+        custom = ["--custom-tlv", "0xA0", _MCX_LAYOUT]
         boot = args.boot_bin.read_bytes()
         metadata.update(boot_size=len(boot), boot_sha256=hashlib.sha256(boot).hexdigest(),
-                        trailer_size=args.trailer_size)
+                        trailer_size=args.trailer_size, layout=_MCX_LAYOUT)
     description = (json.dumps(metadata, indent=2) + "\n").encode("ascii")
     raw = args.input.read_bytes()
     if not raw or len(raw) + args.header_size >= args.slot_size:
@@ -191,7 +205,7 @@ def sign(args):
         record = Path(folder) / "metadata.json"
         _imgtool("sign", "-k", key, "--version", args.version, "--header-size", str(args.header_size),
                  "--pad-header", "--slot-size", str(args.slot_size), "--align", str(args.align),
-                 args.input, image)
+                 *custom, args.input, image)
         if verify_image(image.read_bytes(), metadata) != raw:
             raise ValueError("MCUboot signed payload differs from the input BIN")
         record.write_bytes(description)
