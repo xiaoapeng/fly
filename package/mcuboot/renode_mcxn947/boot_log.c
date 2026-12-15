@@ -10,9 +10,10 @@
 
 #define LOG(line) ((void)SEGGER_RTT_WriteString(0, "[BOOT] " line "\n"))
 
+static const char read_error[] = "primary slot read failed";
 static const char *validation_error;
 
-void boot_log_read_error(void) { validation_error = "primary slot read failed"; }
+void boot_log_read_error(void) { validation_error = read_error; }
 
 void boot_log_upstream_error(const char *function)
 {
@@ -40,7 +41,11 @@ int __wrap_bootutil_tlv_iter_next(struct image_tlv_iter *it, uint32_t *off, uint
 {
     static bool saw_signature;
     int rc = __real_bootutil_tlv_iter_next(it, off, len, type);
-    if (rc >= 0 && it->type == IMAGE_TLV_ANY && !it->prot && type) {
+    if (rc < 0) {
+        /* A read failure is more specific than the iterator's generic error. */
+        if (validation_error != read_error)
+            validation_error = "image TLV scan failed";
+    } else if (it->type == IMAGE_TLV_ANY && !it->prot && type) {
         if (rc == 0 && *type == IMAGE_TLV_ECDSA_SIG)
             saw_signature = true;
         if (rc == 1 && it->tlv_off == it->tlv_end && !saw_signature)
