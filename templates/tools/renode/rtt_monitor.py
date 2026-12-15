@@ -10,6 +10,7 @@ from System.Threading import Timer, TimerCallback
 
 
 _gdb_timers = {}
+_rtt_blocks = []
 
 
 def _emit(message):
@@ -65,15 +66,18 @@ def mc_fly_run(duration_ms, completion_file):
     _emit('FLY_RENODE_RUN_COMPLETE')
 
 
+def mc_fly_register_rtt(address):
+    _rtt_blocks.append(int(address))
+
+
 def mc_fly_drain_rtt():
+    for block in _rtt_blocks:
+        _drain_block(monitor.Machine.SystemBus, block)
+
+
+def _drain_block(bus, block):
     # SEGGER's 32-bit RTT descriptor for the first target-to-host channel.
     # Read both ring spans before advancing RdOff, exactly as a probe does.
-    bus = monitor.Machine.SystemBus
-    cpu = next(iter(bus.GetCPUs()))
-    found, addresses = bus.TryGetAllSymbolAddresses('_SEGGER_RTT', context=cpu)
-    if not found:
-        return
-    block = next(iter(addresses))
     signature = ''.join(chr(v) for v in bus.ReadBytes(block, 10))
     if signature != 'SEGGER RTT':
         return

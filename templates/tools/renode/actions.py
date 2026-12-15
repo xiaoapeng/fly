@@ -15,6 +15,7 @@ from uuid import uuid4
 sys.path.insert(0, str(Path(os.environ["FLY_SDK_DIR"]) / "tool" / "python"))
 
 from action_protocol import read_json, write_json
+from firmware_elf import ElfImage
 from firmware_payload import manifest_file
 from gdb_provider import serve, stop
 from project_actions import file_lock
@@ -62,6 +63,23 @@ def _data(request):
     raise ProviderError("INCOMPATIBLE_TARGET", f"No Renode model for {request['board']['id']} / {app_id}")
 
 
+def _rtt_blocks(artifact, symbols):
+    # LoadSymbolsFrom can hide identically named symbols in another partition.
+    for role in ("elf", "debug_file"):
+        record = symbols[role]
+        if not record:
+            continue
+        content = manifest_file(artifact, record).read_bytes()
+        try:
+            addresses = ElfImage(content).writable_symbol_addresses("_SEGGER_RTT")
+        except ValueError:
+            # Optional symbol tables may be absent or unsupported.
+            continue
+        if addresses:
+            return addresses
+    return []
+
+
 def _base_script(artifact, manifest, model, *, vector_partition=None):
     script = [
         'mach create "fly"',
@@ -69,12 +87,17 @@ def _base_script(artifact, manifest, model, *, vector_partition=None):
         f"include {_path_arg(ROOT / 'rtt_monitor.py')}",
     ]
     parts = sorted(manifest["partitions"], key=lambda part: int(part["address"], 16))
+    blocks = set()
     for part in parts:
         source = manifest_file(artifact, part["bin"])
         script.append(f'sysbus LoadBinary {_path_arg(source)} {part["address"]}')
         if part["symbols"]:
             elf = manifest_file(artifact, part["symbols"]["elf"])
             script.append(f"sysbus LoadSymbolsFrom {_path_arg(elf)}")
+            for block in _rtt_blocks(artifact, part["symbols"]):
+                if 0 < block <= 0xffffffff and block not in blocks:
+                    blocks.add(block)
+                    script.append(f"fly_register_rtt {block:#x}")
     for part in parts:
         script.append(f'fly_verify_binary {part["address"]} {part["bin"]["size"]} "{part["bin"]["sha256"]}"')
     vector = next((part for part in parts if part["name"] == vector_partition), parts[0])
