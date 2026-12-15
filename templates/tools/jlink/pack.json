@@ -92,9 +92,6 @@
     }
   },
   "settings": {
-    "sdk_actions": {
-      "board/frdm-mcxn947-core0": ["flash-run", "export"]
-    },
     "speed": 4000,
     "interface": "SWD",
     "scan_chain": "-1,-1"

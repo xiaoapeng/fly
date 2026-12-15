@@ -1,0 +1,5 @@
+{
+  "tool/jlink": {
+    "board/frdm-mcxn947-core0": ["flash-run", "export"]
+  }
+}

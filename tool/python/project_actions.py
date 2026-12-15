@@ -251,16 +251,20 @@ class Dispatcher:
             return _relative_file(self.project, script)
         selected = self.composition.actions[name, provider]
         installed = next(pack for pack in self.composition.packs if selected in pack.data.get('actions', ()))
-        registry = self.sdk / 'templates/tools'
-        manifest = local_path(registry, installed.id.split('/', 1)[1] + '/pack.json', installed.path)
-        if not manifest.parent.exists() and not installed.data.get('settings', {}).get('sdk_actions'):
-            # Application-only extension without a corresponding SDK pack.
+        # Keep the policy with the dispatcher. A missing SDK tool directory
+        # must not turn an older project into an application-only extension.
+        policy = Path(__file__).with_name('sdk-programming-actions.json')
+        try:
+            actions = read_json(policy)
+        except (OSError, ValueError) as error:
+            raise ActionError('INVALID_REQUEST', f'Restore {policy} from the selected SDK before programming '
+                              'or exporting firmware.') from error
+        if name not in actions.get(installed.id, {}).get(self.board['id'], ()):
             return _relative_file(self.project, script)
         try:
+            registry = self.sdk / 'templates/tools'
+            manifest = local_path(registry, installed.id.split('/', 1)[1] + '/pack.json', installed.path)
             trusted = read_pack(manifest)
-            actions = trusted.data.get('settings', {}).get('sdk_actions', {})
-            if name not in actions.get(self.board['id'], ()):
-                return _relative_file(self.project, script)
             action = next((entry for entry in trusted.data.get('actions', ())
                            if entry['name'] == name and entry['provider'] == provider), None)
             field = 'tool_check' if request['operation'] == 'check' else 'handler'

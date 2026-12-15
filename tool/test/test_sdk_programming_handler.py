@@ -35,10 +35,10 @@ class ProgrammingHandlerTests(unittest.TestCase):
             asset.chmod(0o755)
         subprocess.run([sys.executable, "-B", SDK / "tool/python/project_new.py", "new", "old",
                         "--board", "frdm-mcxn947-core0", "--template", "baremetal", "--pack", "tool/jlink",
+                        "--pack", "tool/renode", "--default", "flash-run=jlink", "--default", "log=jlink",
                         "--output", self.project], check=True, capture_output=True)
         self.installed = self.project / "tool/packs/tool/jlink"
         config = read_json(self.installed / "pack.json")
-        config["settings"].pop("sdk_actions")
         config["settings"]["speed"] = 1200
         write_json(self.installed / "pack.json", config)
         for name in ("flash_actions.py", "jlink_support.py"):
@@ -66,6 +66,18 @@ class ProgrammingHandlerTests(unittest.TestCase):
             self.assertEqual(archive.read("burn.sh"), (self.source / "offline/burn.sh").read_bytes())
         self.assertIn("stale provider", (self.installed / "flash_actions.py").read_text())
 
+    def test_missing_whole_tool_pack_blocks_old_writes_and_exports_only(self):
+        shutil.rmtree(self.source)
+        for name in ("flash-run", "export"):
+            action = self.dispatcher.select(name)
+            for operation in ("check", "execute"):
+                with self.subTest(name=name, operation=operation):
+                    request = self.dispatcher.request(action, operation,
+                                                      input_data=self.artifact if operation == "execute" else None)
+                    with self.assertRaisesRegex(ActionError, "Restore the matching SDK tool pack tool/jlink"):
+                        self.dispatcher.invoke(action, request, capture=True)
+        self.check_local_handlers()
+
     def test_missing_sdk_manifest_cannot_fall_back_to_the_old_handler(self):
         (self.source / "pack.json").unlink()
         with self.assertRaisesRegex(ActionError, "Restore the matching SDK tool pack"):
@@ -77,9 +89,14 @@ class ProgrammingHandlerTests(unittest.TestCase):
             self.dispatcher.check(self.dispatcher.select("flash-run"))
 
     def test_other_boards_and_log_still_select_project_handlers(self):
-        for board, name in (("board/frdm-mcxn947-core0", "log"), ("board/gd32e230c8", "flash-run")):
+        self.check_local_handlers()
+
+    def check_local_handlers(self):
+        for board, name, provider in (("board/frdm-mcxn947-core0", "log", "jlink"),
+                                      ("board/frdm-mcxn947-core0", "flash-run", "renode"),
+                                      ("board/gd32e230c8", "flash-run", "jlink")):
             self.dispatcher.board["id"] = board
-            action = self.dispatcher.select(name)
+            action = self.dispatcher.select(name, provider)
             request = self.dispatcher.request(action, "check")
             self.assertEqual(self.dispatcher._provider_script(action["handler"], request, self.root),
                              self.project / action["handler"])
