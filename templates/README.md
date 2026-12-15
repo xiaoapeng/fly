@@ -1,8 +1,8 @@
 # 独立工程模板
 
-运行 `./fly.sh new` 打开生成菜单。Windows 使用 `fly.bat new`。在 **Project path** 填写新工程目录，最后一级目录名用于生成工程名和固件名。命令行传入工程名、`--board` 和 `--template` 生成基础工程，再用一个或多个 `--pack` 选工具包。运行 `./fly.sh packs` 查看清单，可用 `--board` 和 `--template` 筛选。
+从 SDK 根目录运行 `./fly.sh new`（Windows 用 `fly.bat new`）打开菜单。**Project path** 的最后一级目录名用于生成工程名和固件名。命令行可用 `--output` 单独指定目录。[创建工程](../docs/guides/application-workflow.md#从模板创建工程) · [板卡与宿主平台](#板卡与宿主平台) · [新增板卡或模板](#新增板卡或模板)
 
-命令行可用 `--output` 单独指定目录。生成菜单将路径的最后一级转换为合法工程名，保留完整的合法名称。
+## 包清单与生成结果
 
 | 目录 | 内容 |
 | --- | --- |
@@ -13,24 +13,30 @@
 | `apps/shared/<包>/` | 多个 APP 模板共享的实现 |
 | `tools/<工具>/` | 工具声明的动作、依赖探测、运行脚本、模型和 VS Code 片段 |
 | `logging/<实现>/` | 工具包按需引入的固件侧日志实现 |
+| `features/mcuboot/` | 可选的 BOOT、签名 APP 和升级示例 |
 
-生成器递归查找 `pack.json`，由清单中的 `id` 和 `kind` 确定包的身份和类别，同一个 ID 只能声明一次。每个清单还需登记 `schema_version`、`label` 和 `files`，并按需声明能力、依赖、兼容组合和动作。`support` 类别的包由依赖引入，目录按职责组织。文件写入应用前校验路径及所有权，同一目标路径只能由一个包提供。
+生成器递归查找 `pack.json`。每个包声明唯一的 `id`、对应的 `kind`、`schema_version`、`label` 和 `files`。`files` 的目标路径相对于应用根目录，一个路径只能由骨架或一个包写入。
 
-应用仓的 `fly.project.json` 记录选包及动作默认值，包清单按 ID 安装到 `tool/packs/`。J-Link 和 Renode 的包 ID 分别是 `tool/jlink` 和 `tool/renode`，在生成菜单 **Tools** 各选一次。新增探针或仿真器时，把工具探测、器件映射、启动命令和模型放进它自己的工具包，按需声明 `flash-run`、`log`、`debug` 或 `export`。公共脚本按 `(action, provider)` 分派并逐项检查本机的工具状态，应用中用 `./build.sh capabilities` 查看结果。
+| 要表达的约束 | 清单字段 |
+| --- | --- |
+| 板卡或 APP 提供什么，使用方需要什么 | `provides` 和 `requires` 按能力匹配。指定适用的板卡或 APP 用 `compatibility`。 |
+| 一起引入或互斥的包 | `dependencies` 和 `conflicts` 引用包 ID。共享实现通常作为 `support` 依赖引入。 |
+| 源码必需的 Kconfig 项 | 在使用方的顶层 `config_requires` 列出必须为 `y` 的符号。APP 指定调度器，[共享运行时](apps/shared/nanosig/pack.json)要求 nanosig。 |
+| 用户可调整的初值 | APP 用 `app.config_defaults`，`support` 包用顶层 `config_defaults`。APP 通过 `app.board_bindings` 声明 `@TOKEN@` 对应的板卡字段和类型。 |
 
-J-Link 工具包的 `assets/` 存放 SDK 随附的 Git LFS 二进制。生成应用时只复制清单 `files` 中列出的文件，J-Link 在运行和按需导出离线 ZIP 时从 SDK 读取这些资源。
+生成后，`fly.project.json` 记录显式选包和动作默认值，`tool/packs/<包 ID>/pack.json` 保存清单。生成器把必需项合入 `defconfig`，配置时再校验所选包及其依赖的要求。升级已有应用时，同步受影响的清单和源码，再核对 `defconfig`。切换调度器前先检查[模板约束](../docs/reference/rtos-choice.md)。
 
-生成的 `README.md` 根据编排后的清单、默认提供者以及 SDK 锁定信息写入一次。APP 和宿主板卡可用 `readme.entry` 与 `readme.description` 说明入口文件和工作方式。共享包可用 `readme.example_source`、`readme.example_log` 与 `readme.example_description` 声明日志练习。描述中的 `{source}` 会替换为工程内源码链接，只有所选 APP 声明对应日志、工程同时提供日志传输与读取动作时才展示练习。工具包可用 `readme.name`、`readme.prerequisites` 和 `readme.examples` 提供名称、前置条件与命令示例。每条示例填写已注册的 `action`、`provider`、简短的 `description` 和所需的 `args`。无需文档元数据也可添加工具，生成器会展示清单里注册的动作帮助。
+[MCUboot 功能包](features/mcuboot/pack.json)是可选的 `support` 包（`selectable: true`）。用 `new --mcuboot` 同时选入 `support/mcuboot` 和 `tool/jlink`，该组合与 `tool/renode` 互斥。签名工具的自动安装与密钥选择见[创建工程并准备开发密钥](../docs/guides/mcuboot-workflow.md#创建工程并准备开发密钥)。
 
-工具包可用 `discovery.label` 和有序的 `discovery.candidates` 声明 SDK 的离线工具发现。候选项的 `root` 为 `path`、`home`、`system` 或 `pack`，分别对应 PATH、用户目录、系统根目录和 SDK 工具包目录。填写文件 `path`，可用 `system` 或 `machines` 限定平台。诊断只检查本地文件与执行权限，包内的 Git LFS 指针不算已安装的程序。
+### 生成应用 README
 
-动作可声明 `offline_check`。只有经过审定并登记在 SDK `tool/python/doctor-audited-packs.json` 的工具包才会执行限时的本机检查。其他扩展仍可声明用于 SDK 总览的文件候选项。运行提示来自 `flash-run` 动作的 `run_hint`。日志包可声明 `log_sink.symbol`，供烧写后检查相应归档是否包含日志实现。
+[生成器](../tool/python/project_readme.py)在创建工程时根据所选包、默认提供者和 SDK 锁定信息写入一次 `README.md`。改生成内容时，检查对应包的 `readme` 字段和[骨架](scaffold/README.md)。在 SDK 根目录运行 `python3 -m unittest discover -s tool/test -p 'test_project_readme.py'`，验证生成的说明与实际选包一致。
 
-板卡与 APP 通过 `provides` 和 `requires` 声明能力，工具包可声明器件表和仿真模型的适用范围。多个工具提供同一动作时，**Default providers by action** 才为该动作显示默认项，初始保留 **Automatic**。
+- APP 和宿主板卡用 `entry` 和 `description` 说明入口和工作方式。
+- 共享包用 `example_source`、`example_log` 和 `example_description` 声明练习。`example_description` 必须包含 `{source}`，生成时替换为工程内源码链接。只有 APP 声明对应日志且工程同时提供日志传输和读取动作时才展示练习。
+- 工具包用 `name`、`prerequisites` 和 `examples` 说明工具和用法。每条示例填写本包已注册的 `action`、`provider` 和说明 `description`，参数 `args` 可选。缺少文档元数据时，生成器展示已注册动作的帮助。
 
-在使用组件的包清单顶层，用 `config_requires` 列出源码要求为 `y` 的 Kconfig 布尔符号或互斥选项。APP 包声明调度器要求，共享运行时包声明 nanosig 要求。生成器将要求合入 `defconfig`，配置入口汇总所有选中包及其依赖的要求，在构建前校验。用 `config_defaults` 设置可调整的初始值，例如堆大小和日志等级。组件的 Kconfig 可根据配置要求限制菜单选择，仍需检查平台依赖。 [共享运行时清单](apps/shared/nanosig/pack.json)
-
-升级已有工程时，将变更过的配置要求同步到应用的 `tool/packs/<包 ID>/pack.json`，并核对应用的 `defconfig`。如果需要切换调度器或移除组件，先调整使用该组件的应用源码和对应清单，再保存配置。
+## 架构与板卡
 
 板卡的 `board.arch` 引用 SDK 中的 `arch.json` ID。架构清单声明 ISA、工具链和 CPU 构建配置。单配置在清单顶层填写 `cpu` 及适用的 `fpu`、`float_abi`、`march`、`abi`。例如 STM32H7 用 `profiles` 分开声明 `cm7` 和 `cm4`，板卡再用 `board.arch_profile` 选择其中一项。Kconfig 和 CMake 共用这个选择，`.config` 保存架构 ID 和配置名，CMake 使用注册表解析出的目录。
 
@@ -38,13 +44,29 @@ J-Link 工具包的 `assets/` 存放 SDK 随附的 Git LFS 二进制。生成应
 
 每个板卡包绑定实际焊装的芯片型号和对应的构建目标。运行 `fly.sh new` 时，用户选择板卡，生成的工程沿用该绑定。GD32F10x 系列提供 `arch-gd32f10x-md`、`arch-gd32f10x-hd`、`arch-gd32f10x-xd` 和 `arch-gd32f10x-cl`。例如 GD32F103RC 板卡包绑定 `GD32F103RCT6` 和 `arch-gd32f10x-hd`，该目标同时提供 `GD32F10X_HD` 和对应启动文件。定义自有 CL 板卡包时，可在对应目标上用 `HXTAL_VALUE` 声明板载晶振，厂商默认的 108 MHz 初始化支持 8 MHz 和 25 MHz 晶振。
 
-板级接口和头文件位于 `board/`、`board/include/`。根 CMake 创建固件目标，按板卡、依赖、APP 和工具包的顺序装配。APP 配置可用 `board_bindings` 将 `@TOKEN@` 绑定到板卡数据，请声明所需类型。日志通过 `fly_log_write` 输出。依赖 `support/rtt` 的工具包会启用 RTT 日志，用户可以在应用 Kconfig 中关掉日志实现。
+## 工程装配
 
-`fly_add_firmware_image()` 是应用根 `CMakeLists.txt` 声明通用固件包的入口。本工程构建的分区使用 `FIRMWARE_TARGETS`，每项写为 `NAME:VERSION:ADDRESS:CAPACITY:CMAKE_TARGET`。在定义可执行目标的 CMake 目录调用 `fly_add_target_bin(<目标>)` 后，打包声明会自动建立构建依赖，收集对应的 BIN、ELF 和 `.debug`。外部 BIN 使用 `FIRMWARE_LIST`，每项写为 `NAME:VERSION:ADDRESS:CAPACITY:BIN`，可用 `EXTERNAL_SYMBOLS` 添加配套符号。已有 `SYMBOLS` 与 `DEPENDS` 写法仍可使用。 [Bootloader 分区示例](../docs/guides/application-workflow.md#配置固件分区)
+按[骨架 CMake 入口](scaffold/CMakeLists.txt)排查配置、链接或打包问题。
 
-公共包位于 `image/<target>/<build-type>/<artifact-id>/`，包含原样保存的各分区 BIN、配套符号和 `manifest.json`。第 3 版清单在每个分区的 `bin` 中记录文件路径、字节数和 SHA-256。各工具包在自己的清单中声明 `export`，并复用其中的文件。
+1. **配置**　`tool/cmake/app-sdk.cmake` 解析 SDK。`cmake/fly-configure.cmake` 在 `project()` 前准备 Kconfig 和工具链。检查应用 `build/config/` 下的 `.config`、`.config.cmake` 和 `autoconf.h`。随后 `cmake/fly-sdk.cmake` 加载架构和组件。
+2. **链接**　根 CMake 创建 `fly_app`，先由 `board/board.cmake` 按板级顺序链接芯片目标及依赖，再加载共享实现和日志。`app/CMakeLists.txt` 登记应用源码，根 CMake 调用 `fly_link_package_libraries()` 链接[已启用的组件](../docs/contributing/add-sdk-package.md)。
+3. **打包**　嵌入式工程默认用 `fly_add_firmware_image(default …)` 声明 APP。若功能包定义了 `app_configure_firmware()`，则由它声明发布包，如 [MCUboot 的工厂包和 app-only 包](features/mcuboot/project.cmake)。内建目标、外部 BIN 和配套符号的写法见[配置固件分区](../docs/guides/application-workflow.md#配置固件分区)。
 
-烧写与仿真共用 `flash-run` 动作。用 `./build.sh flash-run --list` 查看提供者，指定 `--via jlink` 或 `--via renode` 后加载并启动固件。两边都可传入同一 `--artifact`，按清单校验最终固件。
+## 工具与动作
+
+用 `--pack tool/jlink` 或 `--pack tool/renode` 选工具。新增探针或仿真器时，把工具探测、器件映射、启动命令和模型放进自己的工具包，按需声明 `flash-run`、`log`、`debug` 或 `export`。多个工具提供同一动作时，生成菜单才显示该动作的 **Default providers by action** 选项，初始值为 **Automatic**。
+
+在生成的应用中用 `./build.sh capabilities` 核对动作、提供者和本机工具状态。烧写与仿真共用 `flash-run`，可用 `--artifact` 指向同一归档。导出工具复用清单中的 BIN 和符号。配置 VS Code 时，`./build.sh vscode --artifact /path/to/manifest.json` 可绑定指定归档。[固件动作参数](../docs/reference/cli.md#固件动作参数)
+
+固件通过 `fly_log_write` 输出。工具依赖的 [RTT 日志包](logging/rtt/pack.json)默认启用 `CONFIG_PACKAGE_SEGGER_RTT`。普通工程可关闭 RTT。MCUboot 将它列为必需项，关闭后配置校验会报错。
+
+J-Link 工具包的 `assets/` 存放 SDK 随附的 Git LFS 二进制。生成应用时只复制清单 `files` 中列出的文件，J-Link 在运行和按需导出离线 ZIP 时从 SDK 读取这些资源。
+
+### 离线诊断与运行提示
+
+工具包可用 `discovery.label` 和有序的 `discovery.candidates` 声明 SDK 的离线工具发现。候选项的 `root` 为 `path`、`home`、`system` 或 `pack`，分别对应 PATH、用户目录、系统根目录和 SDK 工具包目录。填写文件 `path`，可用 `system` 或 `machines` 限定平台。诊断只检查本地文件与执行权限，包内的 Git LFS 指针不算已安装的程序。
+
+动作可声明 `offline_check`。只有经过审定并登记在 SDK `tool/python/doctor-audited-packs.json` 的工具包才会执行限时的本机检查。其他扩展仍可声明用于 SDK 总览的文件候选项。运行提示来自 `flash-run` 动作的 `run_hint`。日志包可声明 `log_sink.symbol`，供烧写后检查相应归档是否包含日志实现。
 
 ### Renode 验证
 
@@ -53,8 +75,6 @@ J-Link 工具包的 `assets/` 存放 SDK 随附的 Git LFS 二进制。生成应
 `startup-smoke` 覆盖 BIN 加载、固件启动和 RTT。两个 nanosig 模板还验证至少 3 次间隔约 1 秒的心跳。运行整个仿真回归可使用 `python3 tool/test/check_standalone_projects.py --matrix renode --build-type Release`。
 
 Renode 默认持续运行并实时输出 RTT，按 `Ctrl+C` 停止。`--duration-ms` 可指定结束时的虚拟时间。运行中的 `./build.sh log --via renode` 会跟随同一份 RTT，结束后可用同一命令回看 `image/logs/renode/` 中的记录。
-
-配置应用时按已选工具包声明的调试配置生成 VS Code 配置。运行 `./build.sh vscode --artifact /path/to/manifest.json` 可绑定已发布的第 3 版归档。
 
 ## 板卡与宿主平台
 
@@ -82,9 +102,15 @@ Renode 默认持续运行并实时输出 RTT，按 `Ctrl+C` 停止。`--duration
 
 ## 新增板卡或模板
 
-1. **板卡。** 参考 [FRDM-MCXN947 清单](boards/frdm-mcxn947-core0/pack.json) 和 [板级 CMake](boards/frdm-mcxn947-core0/board.cmake)，在 `boards/<板卡>/` 登记 `pack.json`、板级初始化、头文件和链接脚本。`board.arch` 引用已有架构 ID，架构含多个配置时选定 `board.arch_profile`。核对芯片型号、时钟、内存区域、链接布局及 APP 分区边界，并在 `provides` 声明板级实现实际提供的能力。
-2. **APP 模板。** 参考 [裸机清单](apps/baremetal/pack.json) 和 [FreeRTOS + nanosig 清单](apps/freertos-nanosig/pack.json)，在 `apps/<模板>/` 登记 `app/main.c`、`app.config_defaults` 和 `app.expected_log`。用 `config_requires` 声明源码依赖的配置，用 `requires` 声明所需的板卡能力，用 `dependencies` 引入共享实现，需要读取板卡数据时添加 `app.board_bindings`。`files` 中的目标路径相对于生成工程根目录。
-3. **验证组合。** 在 SDK 根目录用 `./fly.sh packs --board <板卡ID> --template <模板ID>` 核对兼容组合和工具包，再用 `./fly.sh new` 在 SDK 目录之外生成应用，核对 `defconfig` 和 `fly.project.json`。运行 `python3 tool/test/check_standalone_projects.py --matrix config`，再做适用的构建、打包和运行验证。新增工具支持时，在 [J-Link 清单](tools/jlink/pack.json) 或 [Renode 清单](tools/renode/pack.json) 中登记适用的器件或模型。 [回归命令](../tool/test/README.md)
+按改动选择对应的包，再验证生成结果。
+
+- **板卡**　参考 [FRDM-MCXN947 清单](boards/frdm-mcxn947-core0/pack.json)和[板级 CMake](boards/frdm-mcxn947-core0/board.cmake)，在 `boards/<板卡>/` 登记清单、板级初始化、头文件和链接脚本。按[架构与板卡](#架构与板卡)选择芯片和 CPU 配置，核对时钟、内存范围和 APP 分区边界。用 `provides` 声明已实现的能力。
+- **APP 模板**　参考[裸机清单](apps/baremetal/pack.json)和 [FreeRTOS + nanosig 清单](apps/freertos-nanosig/pack.json)，在 `apps/<模板>/` 登记入口源码，填写 `app.firmware_target`、`app.config_defaults` 和 `app.expected_log`。按[包清单](#包清单与生成结果)声明板卡能力要求、共享依赖和必需配置。
+- **工具支持**　在 [J-Link 清单](tools/jlink/pack.json)或 [Renode 清单](tools/renode/pack.json)登记适用的器件或模型。新增工具见[工具与动作](#工具与动作)。
+
+1. 在 SDK 根目录用 `./fly.sh packs --board <板卡ID> --template <模板ID>` 检查板卡、APP 和可选工具。
+2. 用 `./fly.sh new` 在 SDK 目录外生成应用，核对 `fly.project.json` 的选包、`defconfig` 的配置和生成的文件。进入应用运行 `./build.sh capabilities`，确认列出的动作与选包一致。
+3. 返回 SDK 根目录跑[配置和构建矩阵](../tool/test/README.md#选择检查)。确认新增组合被实际检查，跳过原因与能力声明一致。涉及打包或运行时，继续核对分区字节和启动日志。
 
 ## Git 源码与补丁
 
@@ -149,7 +175,7 @@ J-Link 使用 `HC32F460xE` 和 SWD。Renode 的 `startup-smoke` 验证启动、R
 
 提供 `board/timebase` 的板卡实现 `fly_add_board_timebase(target)`，并通过 `board_time.h` 提供 `board_time_start()` 和 `board_time_us()`。当前 ARM 板卡复用同一份 SysTick 实现，根据清单中的 `clock_hz` 提供 1 ms 时基。FreeRTOS 模板由内核接管 SysTick。
 
-FreeRTOS 示例默认使用 4352 字节堆、256 字的应用任务栈、1024 字节的 nanosig broker 栈和 256 字节的事件环，适合模板的心跳业务。新增业务时，可以在 `menuconfig` 调整堆与 broker 栈，在应用中调整任务栈和事件环。32 KiB 及以下的 APP 分区在 Debug 和 Release 均采用 `-Os`，减小固件体积。
+普通 FreeRTOS 示例默认使用 4352 字节堆、256 字的应用任务栈、1024 字节的 nanosig broker 栈和 256 字节的事件环。启用 MCUboot 时，[生成器](../tool/python/project_new.py)将堆初值设为 16384 字节，[功能包](features/mcuboot/project.cmake)将应用任务栈设为 2048 字。新增业务时，可以在 `menuconfig` 调整堆与 broker 栈，在应用中调整任务栈和事件环。32 KiB 及以下的 APP 分区在 Debug 和 Release 均采用 `-Os`，减小固件体积。
 
 事件循环运行期间，`app/biz/heartbeat.c` 用 nanosig 周期定时器每秒调用一次 `ns_sysln("heartbeat")`。模板通过 `app/mid/nanosig_log.c` 将 nanosig 的原生日志接到所选日志实现，默认日志等级为 System，可在 `menuconfig` 的 nanosig 菜单调整。
 

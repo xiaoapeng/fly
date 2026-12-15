@@ -11,7 +11,7 @@ git clone https://github.com/xiaoapeng/fly.git
 cd fly
 ```
 
-将 Python 加入 `PATH`，或用 `FLY_PYTHON` 为启动脚本指定初始解释器。带齐参数的创建命令和 `setup` 只需要 Python 标准库。
+将 Python 加入 `PATH`，或用 `FLY_PYTHON` 为启动脚本指定初始解释器。带齐参数创建普通应用和运行 `setup` 时，Python 只需标准库。生成 [MCUboot 工程](mcuboot-workflow.md#创建工程并准备开发密钥)还需 imgtool 2.5.0，默认可自动安装。
 
 首次打开生成菜单或配置、构建应用时，FLY 会在所选 SDK 目录的 `.venv` 中准备 `kconfiglib` 和 `requests`。指向同一个 SDK 目录的多个应用共用这份环境，应用执行 `distclean` 后仍可复用。各自安装 SDK 的应用使用各自的 `.venv`。
 
@@ -218,7 +218,7 @@ fly_add_firmware_image(default
 ./build.sh flash-run --via renode --duration-ms 6000
 ```
 
-两种方式共用同一个包。J-Link 烧录实板，复位并启动。Renode 将最终 BIN 加载到仿真 Flash，实时输出 RTT，并将日志保存在 `image/logs/renode/`。按 `Ctrl+C` 结束仿真，或用 `--duration-ms` 在指定虚拟时间后结束，取值范围为 1 至 60000 毫秒。
+两种方式共用同一个包。J-Link 烧录实板，复位并启动。Renode 按清单地址将最终 BIN 加载到仿真内存，实时输出 RTT，并将日志保存在 `image/logs/renode/`。按 `Ctrl+C` 结束仿真，或用 `--duration-ms` 在指定虚拟时间后结束，取值范围为 1 至 60000 毫秒。
 
 在另一个终端运行 `./build.sh log --via renode` 可跟随实时日志，仿真结束后也可用它回看保存的日志。日志终端里的 `Ctrl+C` 只结束查看。如果为 `log` 设置了 Renode 默认提供者，可以直接运行 `./build.sh log`。
 
@@ -232,12 +232,12 @@ fly_add_firmware_image(default
 | `baremetal-nanosig` | 裸机事件循环每秒在 RTT 通道 0 输出 `heartbeat` |
 | `freertos-nanosig` | FreeRTOS 应用任务每秒在 RTT 通道 0 输出 `heartbeat` |
 
-参见 [nanosig 应用运行时](../../templates/README.md#nanosig-应用运行时)和 [VS Code 调试](vscode-debugging.md)。
+参见 [nanosig 模块生命周期](../../templates/README.md#nanosig-模块生命周期)和 [VS Code 调试](vscode-debugging.md)。
 
 ## 使用 SDK 依赖
 
 Git 依赖在首次构建时解析到完整提交。构建后，用 `./build.sh package_update -l` 查看实际使用的提交与源码目录。若依赖选择的是分支或标签，执行 `./build.sh package_update <依赖名>` 可刷新当前应用的选择。用完整提交可以固定依赖版本。
 
-FLY 为 EventHub、ehshell、ehip、ehip-tools 和 argparse 固定了默认提交。更新 SDK 时可以获得新版默认依赖。
+在应用目录运行 `./build.sh package_mirror -l` 查看镜像。FLY 用 SDK 的 [resource/git.mirror-source.json](../../resource/git.mirror-source.json) 初始化应用的 `build/.git.mirror-source.json`。`distclean` 清理该目录后，镜像选择也会重置。
 
 应用补丁可放在 `patches/<依赖名>/<完整提交>/`，例如 `patches/nanosig/<完整提交>/010-local.patch`。同一目录下的补丁按文件名顺序应用。不同补丁集在 SDK 的 `dl/` 中有各自的缓存目录，使用相同 SDK 的应用可以复用缓存。 [补丁和 Git 缓存](../../templates/README.md#git-源码与补丁)
