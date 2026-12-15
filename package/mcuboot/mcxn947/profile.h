@@ -7,7 +7,6 @@
 
 /* One vendor TLV in the authenticated area. The image is always linked for
  * the primary slot, including when inspected in slot 1 before an offset swap. */
-#define LAYOUT_ID "fly:frdm-mcxn947-core0:offset-v1"
 struct profile_tlv {
     struct image_tlv_info info;
     struct image_tlv tlv;

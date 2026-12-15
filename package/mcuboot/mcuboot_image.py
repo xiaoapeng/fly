@@ -13,10 +13,6 @@ import sys
 from tempfile import TemporaryDirectory
 
 
-# Signed target discriminator for the MCXN947 offset-swap template.
-_MCX_LAYOUT = "fly:frdm-mcxn947-core0:offset-v1"
-_MCX_TLVS = struct.pack("<HHHH", 0x6908, 8 + len(_MCX_LAYOUT), 0xA0, len(_MCX_LAYOUT)) + _MCX_LAYOUT.encode("ascii")
-
 # Unprotected TLVs emitted by imgtool 2.5.0 in the supported profile:
 # area header, SHA256, KEYHASH, ECDSASIG header and variable DER signature.
 _SIGNED_TLVS = struct.Struct("<HH HH32s HH32s HH")
@@ -97,6 +93,21 @@ def public_key_der(pem):
     return der
 
 
+def _layout_value(metadata):
+    layout = metadata["layout"]
+    if not isinstance(layout, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:+-]{0,127}", layout):
+        raise ValueError("Invalid MCUboot layout ID")
+    fields = ("header_size", "slot_size", "align", "trailer_size")
+    for path in sorted(Path(__file__).parent.glob("*/legacy-layout.json")):
+        legacy = json.loads(path.read_text(encoding="ascii"))
+        if layout == legacy["id"]:
+            # Existing BOOTs compare the literal ID and assume fixed geometry.
+            if any(metadata[key] != legacy[key] for key in fields):
+                raise ValueError("Incompatible MCUboot offset-swap layout")
+            return layout
+    return "v1|" + layout + "|" + "|".join(str(metadata[key]) for key in fields)
+
+
 def verify_image(binary, metadata):
     """Validate the complete signed file and return just the ELF-derived payload."""
     fields = {"version", "header_size", "slot_size", "align", "public_key"}
@@ -114,10 +125,8 @@ def verify_image(binary, metadata):
     reserved = 128 * 3 * align + 4 * max_align + max(16, max_align)
     protected_tlvs = b""
     if "boot_size" in metadata:
-        if (metadata["layout"] != _MCX_LAYOUT or (header, slot, align, metadata["trailer_size"])
-                != (0x400, 0x30000, 16, 0x2000)):
-            raise ValueError("Incompatible MCUboot offset-swap layout")
-        protected_tlvs = _MCX_TLVS
+        value = _layout_value(metadata).encode("ascii")
+        protected_tlvs = struct.pack("<HHHH", 0x6908, 8 + len(value), 0xA0, len(value)) + value
         trailer = metadata["trailer_size"]
         if (type(metadata["boot_size"]) is not int or metadata["boot_size"] <= 0
                 or not isinstance(metadata["boot_sha256"], str)
@@ -169,6 +178,9 @@ def export_public_key(key):
 
 
 def sign(args):
+    binding = (args.trusted_public_key, args.boot_bin, args.trailer_size, args.layout)
+    if any(value is not None for value in binding) and not all(binding):
+        raise ValueError("Specify trusted public key, BOOT binary, trailer size and layout together")
     _settings(args.version, args.header_size, args.slot_size, args.align)
     key = os.environ.get("FLY_MCUBOOT_SIGNING_KEY")
     if args.trusted_public_key and key is None:
@@ -187,10 +199,10 @@ def sign(args):
                     align=args.align, public_key=public)
     custom = []
     if args.boot_bin:
-        custom = ["--custom-tlv", "0xA0", _MCX_LAYOUT]
         boot = args.boot_bin.read_bytes()
         metadata.update(boot_size=len(boot), boot_sha256=hashlib.sha256(boot).hexdigest(),
-                        trailer_size=args.trailer_size, layout=_MCX_LAYOUT)
+                        trailer_size=args.trailer_size, layout=args.layout)
+        custom = ["--custom-tlv", "0xA0", _layout_value(metadata)]
     description = (json.dumps(metadata, indent=2) + "\n").encode("ascii")
     raw = args.input.read_bytes()
     if not raw or len(raw) + args.header_size >= args.slot_size:
@@ -219,6 +231,7 @@ def main():
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--version", required=True)
     parser.add_argument("--trusted-public-key", type=Path)
+    parser.add_argument("--layout")
     parser.add_argument("--boot-bin", type=Path)
     parser.add_argument("--trailer-size", type=lambda value: int(value, 0))
     for name in ("header-size", "slot-size", "align"):

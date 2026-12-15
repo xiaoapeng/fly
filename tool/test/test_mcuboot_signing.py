@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
 import struct
 import subprocess
@@ -121,6 +122,46 @@ class SignedFirmwareTests(ArmFixture):
         self.assertEqual(self.invoke(IMGTOOL, "version").strip(), "2.5.0")
         self.key, self.public = self.make_key("test only")
         self.env.update(FLY_MCUBOOT_SIGNING_KEY=str(self.key), FLY_MCUBOOT_IMGTOOL=IMGTOOL)
+
+    def test_bound_layout_tlv_and_boot_target_fallback(self):
+        verify = runpy.run_path(str(SDK / "package/mcuboot/mcuboot_image.py"))["verify_image"]
+        legacy = "fly:frdm-mcxn947-core0:offset-v1"
+        fixture = CMAKE.split("fly_add_mcuboot_image(")[0] + """
+add_custom_target(boot)
+set_target_properties(boot PROPERTIES FLY_FIRMWARE_IMAGES_TARGET boot
+    FLY_FIRMWARE_BIN_FILE "${CMAKE_SOURCE_DIR}/boot.bin")
+if(BOOT_LAYOUT)
+    set_property(TARGET boot PROPERTY FLY_MCUBOOT_LAYOUT "${BOOT_LAYOUT}")
+endif()
+fly_add_mcuboot_image(signed_app TARGET fly_app VERSION 1.2.3+4
+    HEADER_SIZE 0x400 SLOT_SIZE ${SLOT_SIZE} ALIGN 16 TRAILER_SIZE 8192
+    TRUSTED_PUBLIC_KEY "${PUBLIC_KEY}" BOOT_TARGET boot ${LAYOUT_ARGS})
+"""
+        (self.project / "CMakeLists.txt").write_text(fixture)
+        for layout, slot, expected in (
+            (legacy, 196608, legacy.encode("ascii")),
+            ("test:second", 262144, b"v1|test:second|1024|262144|16|8192"),
+        ):
+            with self.subTest(layout=layout):
+                self.configure(f"-DPUBLIC_KEY={self.public}", f"-DSLOT_SIZE={slot}",
+                               f"-DBOOT_LAYOUT={legacy}" if layout == legacy else "-DBOOT_LAYOUT=",
+                               "-DLAYOUT_ARGS=" if layout == legacy else f"-DLAYOUT_ARGS=LAYOUT;{layout}")
+                self.invoke("cmake", "--build", self.build, "--target", "signed_app")
+                data = (self.build / "signed_app.signed.bin").read_bytes()
+                metadata = json.loads((self.build / "signed_app.mcuboot.json").read_text())
+                raw = (self.build / "fly_app.bin").read_bytes()
+                start = 1024 + len(raw)
+                tlv = struct.pack("<HHHH", 0x6908, 8 + len(expected), 0xA0, len(expected)) + expected
+                self.assertEqual(data[start:start + len(tlv)], tlv)
+                with patch.dict(os.environ, FLY_MCUBOOT_IMGTOOL=IMGTOOL):
+                    self.assertEqual(verify(data, metadata), raw)
+                    for change in (dict(layout="test:other"), dict(slot_size=slot + 16),
+                                   dict(trailer_size=8208), dict(align=8), dict(layout="bad|id")):
+                        with self.assertRaisesRegex(ValueError, "layout"):
+                            verify(data, {**metadata, **change})
+        result = self.invoke("cmake", "-S", self.project, "-B", self.build,
+                             f"-DBOOT_LAYOUT={legacy}", failed=True)
+        self.assertIn("LAYOUT conflicts", result)
 
     def publish(self):
         self.configure()
