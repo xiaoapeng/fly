@@ -48,6 +48,9 @@ function Confirm-McxState([int]$Size, $Expected) {
         "SaveBin `"$(Join-Path $burnWork mailbox)`", 0x20054000, 0x24"
         "SaveBin `"$(Join-Path $burnWork primary)`", 0x3ffd0, 0x30"
         "SaveBin `"$(Join-Path $burnWork secondary)`", 0x131ff0, 0x10"
+        "SaveBin `"$(Join-Path $burnWork vectors)`", 0x0, 0x8"
+        "SaveBin `"$(Join-Path $burnWork header)`", 0x10000, 0x4"
+        "SaveBin `"$(Join-Path $burnWork phase)`", 0x2005fff0, 0x4"
     )
     if ($Size -gt 0) {
         $reads += "SaveBin `"$(Join-Path $burnWork boot)`", 0x0, 0x$($Size.ToString('x'))"
@@ -64,16 +67,25 @@ function Confirm-McxState([int]$Size, $Expected) {
     $mailbox = Read-McxState mailbox 36
     $primary = Read-McxState primary 48
     $secondary = Read-McxState secondary 16
+    $vectors = Read-McxState vectors 8
+    $signed = (Read-McxState header 4) -eq '3DB8F396'
+    $phase = Read-McxState phase 4
     $running = $mailbox.StartsWith('464C5931')
-    $confirmed = $running -and $primary -match '^01.{30}01.{30}10002de15d29410b8d77679c110f1f8a$'
-    if ($secondary -ne ('F' * 32) -or ($running -and
-        (-not $mailbox.EndsWith('00000000') -or $mailbox.Substring(8, 8) -ne $mailbox.Substring(16, 8))) -or
-        ($primary -ne ('F' * 96) -and -not $confirmed)) {
+    $magic = '10002DE15D29410B8D77679C110F1F8A'
+    $blank = $primary -eq ('F' * 96)
+    $confirmed = $primary -match "^01.{30}01.{30}$magic$"
+    $plain = $vectors -match '^00[CE]00420.[13579BDF]..0[0-9AB]00$' -and $vectors -notmatch '^.{10}0[0-3]0000$' -and
+        -not $running -and -not $signed -and -not $primary.EndsWith($magic)
+    $factory = $vectors -eq ('F' * 16) -and -not $signed -and -not $running -and $blank
+    $idle = $vectors.StartsWith('E0FF0520') -and $signed -and $phase -eq '03000000' -and $running -and
+        $mailbox.EndsWith('00000000') -and $mailbox.Substring(8, 8) -eq $mailbox.Substring(16, 8) -and
+        ($blank -or $confirmed)
+    if ($secondary -ne ('F' * 32) -or -not ($plain -or $factory -or $idle)) {
         throw 'MCUboot update active or state unknown. Check mcuboot.py status, confirm the trial or reset to revert.'
     }
     if ($Size -gt 0) {
         $boot = Join-Path $burnWork boot
-        if (-not $running -or ([IO.FileInfo]::new($boot)).Length -ne $Size -or
+        if (-not $idle -or ([IO.FileInfo]::new($boot)).Length -ne $Size -or
             (Get-BytesDigest ([IO.File]::ReadAllBytes($boot))) -ne $Expected) {
             throw 'APP-only requires a running confirmed APP and matching BOOT. Use the full package first.'
         }
@@ -215,6 +227,9 @@ try {
             # ExitOnError checks the captured state before reset or halt.
             $checks = @(
                 if ([int]$bootSize -gt 0) { "VerifyBin `"$(Join-Path $burnWork boot)`", 0x0" }
+                "VerifyBin `"$(Join-Path $burnWork phase)`", 0x2005fff0"
+                "VerifyBin `"$(Join-Path $burnWork header)`", 0x10000"
+                "VerifyBin `"$(Join-Path $burnWork vectors)`", 0x0"
                 "VerifyBin `"$(Join-Path $burnWork secondary)`", 0x131ff0"
                 "VerifyBin `"$(Join-Path $burnWork primary)`", 0x3ffd0"
                 "VerifyBin `"$(Join-Path $burnWork mailbox)`", 0x20054000"
