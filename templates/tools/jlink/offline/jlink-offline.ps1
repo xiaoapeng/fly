@@ -193,8 +193,16 @@ try {
         if ($commands.StartsWith("qc`n")) {
             $stage = 'checking MCUboot update state'
             if ($commands -notmatch '^qc\n// MCUboot ([0-9]+) (-|[0-9a-f]{64})\n') { throw 'Invalid MCUboot guard.' }
+            $bootSize, $bootHash = $Matches[1], $Matches[2]
             $commands = $commands.Substring($Matches[0].Length)
-            $serial = Confirm-McxState $Matches[1] $Matches[2]
+            while ($commands -match '^// SHA256 ([0-9a-f]{64}) ([A-Za-z0-9_.-]+)\n') {
+                $file = Require-File $Matches[2]
+                if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $Matches[1]) {
+                    throw "Changed $file. Extract a fresh copy of this package."
+                }
+                $commands = $commands.Substring($Matches[0].Length)
+            }
+            $serial = Confirm-McxState $bootSize $bootHash
             $nativeArgs = @('-SelectEmuBySN', $serial) + $nativeArgs
         }
         [IO.File]::WriteAllText($scriptPath, $commands, [Text.UTF8Encoding]::new($false))

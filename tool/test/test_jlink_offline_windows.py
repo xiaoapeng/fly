@@ -202,7 +202,11 @@ class OfflineWindowsLauncherTests(unittest.TestCase):
 
     def test_mcx_preflight_without_sdk(self):
         settings = ("MCXN947_M33_0", "SWD", "4000", "-1,-1")
-        commands = "qc\n// MCUboot 0 -\nr\nh\nloadfile \"APP.signed.bin\" 0x10000\nr\ng\nqc\n"
+        binary = (self.root / "APP.signed.bin")
+        binary.write_bytes(b"test")
+        commands = ("qc\n// MCUboot 0 -\n"
+                    "// SHA256 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 APP.signed.bin\n"
+                    "r\nh\nloadfile \"APP.signed.bin\" 0x10000\nr\ng\nqc\n")
         (self.root / "download.jlink").write_bytes(commands.encode("ascii"))
         (self.root / "jlink-settings.tsv").write_bytes(provider._settings_table(settings, commands).encode("ascii"))
         for mode in ("trial", "pending", "swap", "busy", "ok"):
@@ -217,6 +221,11 @@ class OfflineWindowsLauncherTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn("MCUboot update active", result.stderr)
                     self.assertNotIn("J-Link>loadfile", result.stdout)
+        binary.write_bytes(b"changed")
+        result = self.invoke("burn", "--nowait")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("APP.signed.bin", result.stderr)
+        self.assertNotIn("SaveBin", result.stdout)
 
     def test_incomplete_command_file_cannot_reuse_a_previous_success(self):
         self.assertEqual(self.invoke("burn", "--nowait").returncode, 0)

@@ -295,7 +295,9 @@ def _stage_zip(staged, path, manifest, settings, assets, launchers):
     commands = _command_body(partitions, [part["bin"]["path"] for part in partitions])
     if guard:
         # Running the raw command file must never bypass the preflight.
-        commands = f"qc\n// MCUboot {guard}\n" + commands
+        checksums = "".join(f'// SHA256 {part["bin"]["sha256"]} {part["bin"]["path"]}\n'
+                            for part in partitions)
+        commands = f"qc\n// MCUboot {guard}\n" + checksums + commands
     scripts = {**launchers,
                "download.jlink": commands,
                "jlink-settings.tsv": _settings_table(settings, commands),
