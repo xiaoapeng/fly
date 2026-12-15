@@ -72,10 +72,9 @@ build.bat make_img && build.bat flash-run --via renode --duration-ms 6000
 ```
 <!-- /quick-start:run -->
 
-`make_img` 会自动编译和打包。打包成功后，Renode 运行 6 秒**虚拟时间**并退出，实际等待时间取决于电脑性能。CRC 的十六进制数随固件变化，`(OK)` 表示校验通过。
+`make_img` 会自动编译和打包。打包成功后，Renode 运行 6 秒**虚拟时间**并退出，实际等待时间取决于电脑性能。看到连续的 `heartbeat`，相邻时间戳相差约 1 秒，说明示例已启动并在持续运行。
 
 ```text
-CRC32 0x04330DBF (OK)
 [    1.000000] [ SYS] heartbeat
 [    2.000000] [ SYS] heartbeat
 [    3.000000] [ SYS] heartbeat
@@ -94,7 +93,7 @@ CRC32 0x04330DBF (OK)
 ```
 <!-- /quick-start:edit -->
 
-在同一终端**重新执行第二步的整条命令**。单独执行 `flash-run` 会加载上一次成功打包的固件，可能仍显示 1 秒的间隔和 CRC `(OK)`。
+在同一终端**重新执行第二步的整条命令**。单独执行 `flash-run` 会加载上一次成功打包的固件，心跳间隔可能仍是 1 秒。
 
 <!-- quick-start:rerun -->
 Linux / macOS
@@ -111,7 +110,6 @@ build.bat make_img && build.bat flash-run --via renode --duration-ms 6000
 <!-- /quick-start:rerun -->
 
 ```text
-CRC32 0x373526BB (OK)
 [    0.500000] [ SYS] heartbeat
 [    1.000000] [ SYS] heartbeat
 [    1.500000] [ SYS] heartbeat
@@ -154,6 +152,8 @@ build.bat flash-run --via jlink
 用 `./build.sh log --via jlink`（Windows 用 `build.bat log --via jlink`）读取实板实时 RTT。默认示例成功启动时会输出 `boot ok`。
 
 ## 构建已有应用
+
+**升级提示**　当前 SDK 按原样打包 BIN，只接受第 3 版固件清单。已有应用若引用 `factory-data` 或使用第 1、2 版归档，请先[更新工程并重新打包](docs/guides/sdk-setup-upgrade.md#更新固件包声明)。
 
 准备 Git、Python、CMake、构建工具和应用对应的编译器。从已有应用的根目录开始。若本机已有匹配的 SDK，直接执行 `build`。若缺 SDK 且 `fly.lock` 指定了可获取的版本，先运行 `setup`。
 

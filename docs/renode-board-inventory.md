@@ -13,7 +13,7 @@
 | NUCLEO-H753ZI | STM32H753ZI | `arch-stm32h753xx`，CM7 | [ST 产品页](https://www.st.com/en/evaluation-tools/nucleo-h753zi.html) · [STM32CubeH7 板卡示例](https://github.com/STMicroelectronics/STM32CubeH7/tree/master/Projects/NUCLEO-H753ZI) |
 | STM32H747I-DISCO | STM32H747XI | `arch-stm32h747xx-cm7` 或 `arch-stm32h747xx-cm4`，按启动核绑定 | [ST 产品页](https://www.st.com/en/evaluation-tools/stm32h747i-disco.html) · [厂商 BSP](https://github.com/STMicroelectronics/stm32h747i-disco-bsp) |
 
-上表四块板均通过了 Renode 裸机启动、固件 CRC 和 RTT 验证。H747 的验证覆盖 Cortex-M7。全表按上游目录和文件名排列，包含 12 个依赖基板的扩展片段。标为「系统」的条目还需要对应的 SoC 工具链、引导和镜像流程。「扩展」和「组合」沿用基板及芯片目标。
+上表四块板均通过了 Renode 裸机启动和 RTT 验证。H747 的验证覆盖 Cortex-M7。全表按上游目录和文件名排列，包含 12 个依赖基板的扩展片段。标为「系统」的条目还需要对应的 SoC 工具链、引导和镜像流程。「扩展」和「组合」沿用基板及芯片目标。
 
 ## 全部板级描述
 
@@ -115,4 +115,4 @@ git ls-tree -r --name-only ab721d88e135a1bcb8ed2ecc5a38f51cbe61fdd2 -- platforms
     sed -n 's|^platforms/boards/\(.*\.repl\)$|\1|p'
 ```
 
-复核时逐项保留上游相对路径。实测记录应保存板卡与模板 ID、Renode 版本、固件包 ID、启动与 CRC 日志。外设验证范围随模型实际能力记录。 [Renode 平台描述文档](https://renode.readthedocs.io/en/latest/advanced/platform_description_format.html)
+复核时逐项保留上游相对路径。实测记录应保存板卡与模板 ID、Renode 版本、固件包 ID、BIN 的 SHA-256 和启动日志。外设验证范围随模型实际能力记录。 [Renode 平台描述文档](https://renode.readthedocs.io/en/latest/advanced/platform_description_format.html)
