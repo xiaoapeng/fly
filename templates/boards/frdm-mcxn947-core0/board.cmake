@@ -15,6 +15,8 @@ function(fly_configure_board target)
     )
     target_include_directories(${target} PRIVATE "${FLY_BOARD_DIR}/include")
     target_link_libraries(${target} arch-mcxn947-core0 c rdimon m gcc)
+    set_property(TARGET ${target} PROPERTY FLY_BOARD_MCUBOOT_PORT
+        "${FLY_TOP_DIR}/templates/boards/frdm-mcxn947-core0/mcuboot/port.cmake")
     set(linker_script "${FLY_BOARD_DIR}/MCXN947_cm33_core0_flash.ld")
     target_link_options(${target} PRIVATE
         "-T${linker_script}"

@@ -5,12 +5,11 @@
   "selectable": true,
   "label": "MCUboot (BOOT + signed APP, J-Link)",
   "compatibility": {
-    "boards": ["board/frdm-mcxn947-core0"],
     "apps": ["app/baremetal-nanosig", "app/freertos-nanosig"],
     "tools": ["tool/jlink"]
   },
   "dependencies": ["support/rtt", "tool/jlink"],
-  "requires": ["app/nanosig"],
+  "requires": ["board/mcuboot", "app/nanosig"],
   "config_requires": ["CONFIG_PACKAGE_SEGGER_RTT"],
   "config_default_overrides": ["CONFIG_PACKAGE_FREERTOS_TOTAL_HEAP_SIZE=16384"],
   "cmake": "mcuboot/project.cmake",

@@ -4,7 +4,7 @@
 
 ## 准备工程和公钥
 
-在 macOS 或 Linux 上准备 Git、Python 3.8+、含 Newlib 的 Arm GNU Toolchain、CMake、Ninja 或 Make，以及 Renode。确保 PATH 中可用 `arm-none-eabi-gcc` 和 `arm-none-eabi-objcopy`。先按[准备开发密钥](../README.md#准备开发密钥)生成或复用开发密钥对，并设置签名密钥路径。保留同一终端，以下命令从 FLY 仓库根目录执行。
+在 macOS 或 Linux 上准备 Git、Python 3.8+、含 Newlib 的 Arm GNU Toolchain、CMake、Ninja 或 Make，以及 Renode。确保 PATH 中可用 `arm-none-eabi-gcc` 和 `arm-none-eabi-objcopy`。先按[准备开发密钥](../../../../../package/mcuboot/README.md#准备开发密钥)生成或复用开发密钥对，并设置签名密钥路径。保留同一终端，以下命令从 FLY 仓库根目录执行。
 
 ```sh
 export TRUSTED_PUBLIC_KEY="$HOME/fly-dev-keys/public.pem"
@@ -23,7 +23,7 @@ export TRUSTED_PUBLIC_KEY="$HOME/fly-dev-keys/public.pem"
 ```sh
 git clone --depth 1 --branch v2.5.0 https://github.com/mcu-tools/mcuboot.git ../mcuboot-2.5.0
 git -C ../mcuboot-2.5.0 submodule update --init --depth 1 -- ext/mbedtls-3.6.0
-python3 package/mcuboot/renode_mcxn947/build.py \
+python3 templates/boards/frdm-mcxn947-core0/mcuboot/renode/build.py \
     --mcuboot ../mcuboot-2.5.0 \
     --rtt dl/segger-rtt-*/package/segger-rtt \
     --public-key "$TRUSTED_PUBLIC_KEY" \
@@ -51,7 +51,7 @@ fly_add_firmware_image(default IMAGE_NAME "${FLY_FIRMWARE_NAME}" CHIP "${FLY_BOA
 
 ```sh
 cd ../fly-project/mcx-signed
-./build.sh make_img --no-export
+./build.sh make-img --no-export
 ./build.sh flash-run --via renode --duration-ms 6000
 ```
 

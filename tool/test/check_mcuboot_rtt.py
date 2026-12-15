@@ -16,7 +16,7 @@ from zipfile import ZipFile
 
 SDK = Path(__file__).resolve().parents[2]
 MODEL = SDK / "templates/tools/renode/models/frdm-mcxn947-core0.repl"
-BUILDER = SDK / "package/mcuboot/renode_mcxn947/build.py"
+BUILDER = SDK / "templates/boards/frdm-mcxn947-core0/mcuboot/renode/build.py"
 RAM = 0x20000000
 REASONS = {
     "bad-header": "invalid image header",

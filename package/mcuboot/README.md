@@ -58,7 +58,7 @@ set "FLY_MCUBOOT_SIGNING_KEY=%USERPROFILE%\fly-dev-keys\private.pem"
 
 若使用 PowerShell，请用 `$env:FLY_MCUBOOT_SIGNING_KEY = "$HOME\fly-dev-keys\private.pem"` 选择已有私钥。首次生成时使用 `.\fly.bat keygen --output "$HOME\fly-dev-keys"`。若工具未在 PATH 中，请先设置 `$env:FLY_MCUBOOT_IMGTOOL = "$HOME\fly-imgtool\Scripts\imgtool.exe"`。
 
-要观察 Renode 启动日志，请保留当前终端，继续阅读 [MCXN947 Core 0 只读启动示例](renode_mcxn947/README.md)。该示例将 `public.pem` 传给 BOOT 构建命令的 `--public-key`，并将 BOOT 和 APP 的符号一起归档。
+要观察 Renode 启动日志，请保留当前终端，继续阅读 [MCXN947 Core 0 只读启动示例](../../templates/boards/frdm-mcxn947-core0/mcuboot/renode/README.md)。该示例将 `public.pem` 传给 BOOT 构建命令的 `--public-key`，并将 BOOT 和 APP 的符号一起归档。
 
 ## 声明签名目标
 
@@ -90,6 +90,6 @@ fly_add_firmware_image(app-release IMAGE_NAME "${FLY_FIRMWARE_NAME}" CHIP "${FLY
 
 ID 以 ASCII 字母或数字开头，后续可含字母、数字和 `_.:+-`，总长最多 128 字节。更改槽地址或其他不兼容的布局参数时应分配新 ID。新移植的 BOOT 需核对受签名保护的 TLV `0xA0`，其值为 ASCII 文本 `v1|ID|HEADER_SIZE|SLOT_SIZE|ALIGN|TRAILER_SIZE`，各数值以十进制字节数表示，无前导零，末尾无 NUL。生成签名文件后仍需在目标 BOOT 验证升级流程。
 
-为兼容已部署的 `fly:frdm-mcxn947-core0:offset-v1`，此 ID 的 TLV 仅含 ID 原文，参数固定为 [旧版布局](mcxn947/legacy-layout.json) 中的值。
+为兼容已部署的 `fly:frdm-mcxn947-core0:offset-v1`，此 ID 的 TLV 仅含 ID 原文，参数固定为 [旧版布局](../../templates/boards/frdm-mcxn947-core0/mcuboot/legacy-layout.json) 中的值。
 
-使用 J-Link 写入绑定 BOOT 的镜像时，SDK 根据芯片和板卡选择已登记的烧录适配。新增适配时，在 [J-Link 适配清单](../../templates/tools/jlink/programming-adapters.json) 中登记板卡，随适配提供在线预检和独立离线脚本片段。归档中的布局 ID 用于校验兼容性。没有对应适配时仍可生成通用归档，并用产品本身的升级通道交付 APP。
+板卡适配可通过 `LAYOUT_PROFILE` 参数或 BOOT 目标的 `FLY_MCUBOOT_LAYOUT_PROFILE` 属性向签名工具传入布局描述。板卡在 `templates/boards/<板卡>/mcuboot/layout.json` 登记新布局，用 `tlv_format: "geometry-v1"` 选择上述格式。部署了旧格式 BOOT 的板卡用 `legacy-layout.json` 登记 `legacy-id`。SDK 按布局 ID 提供板卡声明的参数。J-Link 单独写入签名 APP 时，使用已登记的 BOOT 地址核对板上的 BOOT 摘要。没有对应布局时，使用带 BOOT 的完整包或产品自己的升级通道。

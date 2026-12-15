@@ -119,7 +119,7 @@ Renode 未加入 PATH 时，追加 `--renode /path/to/renode`。检查会在临�
 
 从输出的 `Evidence` 目录查看每种场景的 `boot-rtt.log`、`app-rtt.log`、`sram.bin` 和 `observed.json`。仿真从 0 冷启动，6 秒内无人读取，暂停后直接从内存解析两个 SEGGER RTT 控制块。除了正常交接，还覆盖头、载荷、签名损坏，缺签名、TLV 长度错误、不受信任的签名密钥以及签名有效但栈指针越界。两份自洽归档另用 `flash-run` 和 `log` 验证终端、保存日志与回放，见 `app/*-terminal.log`、`app/image/logs/` 和 `app/*-replay.log`。
 
-此检查仅验证[只读启动模型](../../package/mcuboot/renode_mcxn947/README.md)，不连接硬件，也不覆盖升级与掉电恢复。请勿将测试镜像写入实板。
+此检查仅验证[只读启动模型](../../templates/boards/frdm-mcxn947-core0/mcuboot/renode/README.md)，不连接硬件，也不覆盖升级与掉电恢复。请勿将测试镜像写入实板。
 
 ## GD32E535 官方外设库
 

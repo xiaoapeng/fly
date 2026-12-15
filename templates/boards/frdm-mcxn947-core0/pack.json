@@ -21,6 +21,10 @@
       "destination": "board/clock_config.c"
     },
     {
+      "source": "mcuboot/legacy-layout.json",
+      "destination": "board/mcuboot-layout.json"
+    },
+    {
       "source": "include/board.h",
       "destination": "board/include/board.h"
     },
@@ -34,6 +38,7 @@
   ],
   "provides": [
     "cpu/arm-cortex-m33",
+    "board/mcuboot",
     "board/log-hook",
     "board/timebase",
     "board/freertos-clock"
