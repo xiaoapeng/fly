@@ -53,7 +53,8 @@ def _mcx_guard(manifest):
 
 def _check_mcx_state(commander, settings, folder, guard):
     size, digest = guard.split()
-    reads = {"mailbox": (0x20054000, 36), "primary": (0x3ffd0, 48), "secondary": (0x131ff0, 16)}
+    reads = {"mailbox": (0x20054000, 36), "primary": (0x3ffd0, 48), "secondary": (0x131ff0, 16),
+             "vectors": (0, 8), "header": (0x10000, 4), "phase": (0x2005fff0, 4)}
     if int(size):
         reads["boot"] = (0, int(size))
     commands = [f'SaveBin "{tool_path(commander, folder / name)}", {address:#x}, {length:#x}'
@@ -78,16 +79,29 @@ def _check_mcx_state(commander, settings, folder, guard):
             raise ProviderError("TOOL_FAILED", f"Cannot read MCUboot {name}. No firmware programmed.")
         state[name] = file.read_bytes()
     mailbox = state["mailbox"]
+    # Identify the installed firmware independently of the incoming package.
+    # BOOT uses a separate stack and remains present while slot 0 is erased.
+    vectors = state["vectors"]
+    sp = int.from_bytes(vectors[:4], "little")
+    pc = int.from_bytes(vectors[4:], "little")
+    native = sp in (0x2004e000, 0x2004c000) and 0x400 < pc < 0xc0000 and pc & 1
+    erased = vectors == b"\xff" * 8
     running = mailbox[:4] == b"FLY1"
+    signed = state["header"] == bytes.fromhex("3db8f396")
     primary = state["primary"]
+    magic = bytes.fromhex("10002de15d29410b8d77679c110f1f8a")
     blank = primary == b"\xff" * 48
-    confirmed = primary[0] == primary[16] == 1 and primary[32:] == bytes.fromhex("10002de15d29410b8d77679c110f1f8a")
-    if (state["secondary"] != b"\xff" * 16
-            or (running and (mailbox[32:] != bytes(4) or mailbox[4:8] != mailbox[8:12]))
-            or not (blank or (running and confirmed))):
+    confirmed = primary[0] == primary[16] == 1 and primary[32:] == magic
+    # Only a positively identified plain APP may use the primary trailer
+    # address as program space. A pending secondary slot always wins.
+    plain = native and not signed and not running and primary[32:] != magic
+    factory = erased and not signed and not running and blank
+    idle = (sp == 0x2005ffe0 and signed and state["phase"] == b"\x03\0\0\0" and running
+            and mailbox[32:] == bytes(4) and mailbox[4:8] == mailbox[8:12] and (blank or confirmed))
+    if state["secondary"] != b"\xff" * 16 or not (plain or factory or idle):
         raise ProviderError("TOOL_FAILED", "MCUboot update active or state unknown. Check mcuboot.py status; "
                             "confirm the trial or reset to revert before programming.")
-    if int(size) and (not running or hashlib.sha256(state["boot"]).hexdigest() != digest):
+    if int(size) and (not idle or hashlib.sha256(state["boot"]).hexdigest() != digest):
         raise ProviderError("TOOL_FAILED", "APP-only requires the matching BOOT and a running confirmed APP. "
                             "For initial installation use flash-run default.")
     # Re-read the approved snapshot in the exclusive programming session.

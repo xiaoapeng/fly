@@ -257,7 +257,7 @@ exit 0
         (extracted / "download.jlink").write_text(commands)
         (extracted / "jlink-settings.tsv").write_text(provider._settings_table(self.settings, commands))
         env = dict(os.environ, TMPDIR=str(self.project) + "/", JLINK_EXE=str(commander))
-        for mode in ("trial", "pending", "swap", "busy", "race", "ok", "replace"):
+        for mode in ("trial", "pending", "swap", "busy", "race", "installing", "plain", "factory", "ok", "replace"):
             with self.subTest(mode=mode):
                 env["FLY_TEST_STOP"] = mode
                 result = subprocess.run(["sh", extracted / "burn.sh"], cwd=self.project, env=env,
@@ -266,10 +266,10 @@ exit 0
                 self.assertNotIn("//fly-jlink", result.stdout)
                 if mode == "race":
                     self.assertNotEqual(result.returncode, 0)
-                    self.assertEqual(result.stdout.count("J-Link>VerifyBin"), 3)
+                    self.assertEqual(result.stdout.count("J-Link>VerifyBin"), 6)
                     self.assertNotRegex(result.stdout, r"J-Link>(r\s|h\s|loadfile)")
-                elif mode in ("ok", "replace"):
-                    self.assertEqual(result.stdout.count("J-Link>VerifyBin"), 3)
+                elif mode in ("ok", "plain", "factory", "replace"):
+                    self.assertEqual(result.stdout.count("J-Link>VerifyBin"), 6)
                     if mode == "replace":
                         self.assertEqual(binary.read_bytes(), b"swap")
                         path = result.stdout.split('J-Link>loadfile "')[1].split('"')[0]
@@ -315,8 +315,13 @@ exit 0
                 mailbox[:4] = b"FLY1"
                 mailbox[32] = 4 if mode == "trial" else 0
                 mailbox[4] = 1 if mode == "busy" else 0
-                (folder / "mailbox").write_bytes(mailbox)
-                primary = bytearray(b"\xff" * 48)
+                plain = mode == "plain"
+                swapping = mode == "installing"
+                (folder / "vectors").write_bytes(struct.pack("<II", 0x2004e000 if plain else 0x2005ffe0, 0x47d))
+                (folder / "header").write_bytes(bytes(4) if plain or swapping else bytes.fromhex("3db8f396"))
+                (folder / "phase").write_bytes(struct.pack("<I", 2 if swapping else 3))
+                (folder / "mailbox").write_bytes(bytes(36) if plain or swapping else mailbox)
+                primary = bytearray(b"\xab" * 48 if plain else b"\xff" * 48)
                 if mode in ("swap", "confirmed"):
                     primary[32:] = bytes.fromhex("10002de15d29410b8d77679c110f1f8a")
                     if mode == "confirmed":
@@ -328,16 +333,17 @@ exit 0
             with patch.object(provider, "run_child", side_effect=save):
                 serial, checks = provider._check_mcx_state(Path("JLinkExe"), self.settings, self.project, guard)
                 self.assertEqual(serial, "1234")
-                expected = ["0x131ff0", "0x3ffd0", "0x20054000"]
+                expected = ["0x2005fff0", "0x10000", "0x0", "0x131ff0", "0x3ffd0", "0x20054000"]
                 if guard.startswith("4 "):
                     expected.insert(0, "0x0")
                 self.assertEqual([line.split(", ")[1] for line in checks.splitlines()], expected)
                 self.assertTrue(all(line.startswith("VerifyBin ") for line in checks.splitlines()))
-        for mode in ("pending", "trial", "swap", "busy"):
+        for mode in ("pending", "trial", "swap", "busy", "installing"):
             with self.assertRaisesRegex(ProviderError, "update active"):
                 check(mode, "0 -")
         check("confirmed", f"4 {digest}")
         check("idle", "0 -")
+        check("plain", "0 -")
         with self.assertRaisesRegex(ProviderError, "matching BOOT"):
             check("confirmed", "4 " + "0" * 64)
 
@@ -352,15 +358,18 @@ exit 0
             if stdout is not None:
                 stdout.write(b"S/N: 1234\n")
                 (self.manifest_path.parent / "APP.bin").write_bytes(b"replaced")
+                (script.parent / "vectors").write_bytes(b"\xff" * 8)
+                (script.parent / "phase").write_bytes(bytes(4))
+                (script.parent / "header").write_bytes(b"\xff" * 4)
                 (script.parent / "mailbox").write_bytes(bytes(36))
                 (script.parent / "primary").write_bytes(b"\xff" * 48)
                 (script.parent / "secondary").write_bytes(b"\xff" * 16)
                 return 0
             self.assertEqual(args[args.index("-SelectEmuBySN") + 1], "1234")
-            self.assertTrue(all(line.startswith("VerifyBin ") for line in lines[:3]))
-            self.assertTrue(lines[2].endswith('mailbox", 0x20054000'))
-            self.assertEqual(lines[3:5], ["r", "h"])
-            image = Path(lines[5].split('"')[1])
+            self.assertTrue(all(line.startswith("VerifyBin ") for line in lines[:6]))
+            self.assertTrue(lines[5].endswith('mailbox", 0x20054000'))
+            self.assertEqual(lines[6:8], ["r", "h"])
+            image = Path(lines[8].split('"')[1])
             self.assertEqual(image.parent, script.parent)
             self.assertEqual(image.read_bytes(), b"integration fixture")
             return 99  # Mailbox changed after the read-only connection.

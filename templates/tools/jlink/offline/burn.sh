@@ -53,7 +53,7 @@ fail() {
 # Check a private copy before inserting a per-run receipt after the final Go.
 base=${TMPDIR:-/tmp}
 work=$(mktemp -d "${base%/}/fly-jlink.XXXXXXXX") || fail 'Check writable temporary storage.'
-trap 'rm -f "$work"/*.bin "$work/source" "$work/download.jlink" "$work/completed.log" "$work/check.jlink" "$work/preflight.log" "$work/mailbox" "$work/primary" "$work/secondary" "$work/boot"; rmdir "$work"' EXIT
+trap 'rm -f "$work"/*.bin "$work/source" "$work/download.jlink" "$work/completed.log" "$work/check.jlink" "$work/preflight.log" "$work/mailbox" "$work/primary" "$work/secondary" "$work/vectors" "$work/header" "$work/phase" "$work/boot"; rmdir "$work"' EXIT
 trap 'printf "J-Link programming interrupted. Check the target before retrying.\n" >&2; exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
@@ -85,6 +85,9 @@ check_mcuboot() {
         printf 'SaveBin "%s/mailbox", 0x20054000, 0x24\n' "$work"
         printf 'SaveBin "%s/primary", 0x3ffd0, 0x30\n' "$work"
         printf 'SaveBin "%s/secondary", 0x131ff0, 0x10\n' "$work"
+        printf 'SaveBin "%s/vectors", 0x0, 0x8\n' "$work"
+        printf 'SaveBin "%s/header", 0x10000, 0x4\n' "$work"
+        printf 'SaveBin "%s/phase", 0x2005fff0, 0x4\n' "$work"
         if [ "$size" -gt 0 ]; then printf 'SaveBin "%s/boot", 0x0, 0x%x\n' "$work" "$size"; fi
         printf 'qc\n'
     } > "$work/check.jlink" || fail 'Cannot prepare MCUboot preflight.'
@@ -95,23 +98,28 @@ check_mcuboot() {
     [ "$code" = 0 ] || fail 'Could not check MCUboot state.'
     serial=$(awk '/^S\/N:[[:space:]]*[1-9][0-9]*[[:space:]]*$/ { print $2 }' "$work/preflight.log")
     case "$serial" in ''|*[!0-9]*) fail 'Cannot identify one J-Link probe. No firmware programmed.' ;; esac
-    mailbox=$(read_hex mailbox 36) && primary=$(read_hex primary 48) && secondary=$(read_hex secondary 16) ||
+    mailbox=$(read_hex mailbox 36) && primary=$(read_hex primary 48) && secondary=$(read_hex secondary 16) &&
+        vectors=$(read_hex vectors 8) && header=$(read_hex header 4) && phase=$(read_hex phase 4) ||
         fail 'Could not read MCUboot state. No firmware programmed.'
     busy='MCUboot update active or state unknown. Check mcuboot.py status, confirm the trial or reset to revert.'
     [ "$secondary" = ffffffffffffffffffffffffffffffff ] || fail "$busy"
-    running=no
-    case "$mailbox" in
-        464c5931*00000000)
+    magic=10002de15d29410b8d77679c110f1f8a
+    idle=no
+    case "$vectors:$header:$mailbox" in
+        e0ff0520*:3db8f396:464c5931*00000000)
+            [ "$phase" = 03000000 ] || fail "$busy"
             [ "$(printf '%s' "$mailbox" | cut -c9-16)" = "$(printf '%s' "$mailbox" | cut -c17-24)" ] || fail "$busy"
-            running=yes ;;
-        464c5931*) fail "$busy" ;;
+            printf '%s\n' "$primary" | grep -Eq "^(f{96}|01.{30}01.{30}$magic)$" || fail "$busy"
+            idle=yes ;;
+        *:3db8f396:*|*:*:464c5931*) fail "$busy" ;;
+        ffffffffffffffff:*) printf '%s\n' "$primary" | grep -Eq '^f{96}$' || fail "$busy" ;;
+        00[ce]00420?[13579bdf]??0[0-9ab]00:*)
+            case "$vectors" in ??????????0[0-3]0000) fail "$busy" ;; esac
+            case "$primary" in *"$magic") fail "$busy" ;; esac ;;
+        *) fail "$busy" ;;
     esac
-    if ! printf '%s\n' "$primary" | grep -Eq '^f{96}$'; then
-        [ "$running" = yes ] && printf '%s\n' "$primary" | grep -Eq '^01.{30}01.{30}10002de15d29410b8d77679c110f1f8a$' ||
-            fail "$busy"
-    fi
     if [ "$size" -gt 0 ]; then
-        [ "$running" = yes ] && [ -f "$work/boot" ] && [ "$(wc -c < "$work/boot")" -eq "$size" ] ||
+        [ "$idle" = yes ] && [ -f "$work/boot" ] && [ "$(wc -c < "$work/boot")" -eq "$size" ] ||
             fail 'APP-only requires a running confirmed APP and matching BOOT. Use the full package first.'
         actual=$(file_sha "$work/boot") || fail 'Cannot verify BOOT.'
         [ "$actual" = "$expected" ] || fail 'APP-only requires a matching BOOT. Use the full package first.'
@@ -139,6 +147,9 @@ receipt="$work/completed.log"
     # Check again in the programming session before any reset or halt.
     if [ "$first" -gt 1 ]; then
         if [ "$size" -gt 0 ]; then printf 'VerifyBin "%s/boot", 0x0\n' "$work" || exit 1; fi
+        printf 'VerifyBin "%s/phase", 0x2005fff0\n' "$work" || exit 1
+        printf 'VerifyBin "%s/header", 0x10000\n' "$work" || exit 1
+        printf 'VerifyBin "%s/vectors", 0x0\n' "$work" || exit 1
         printf 'VerifyBin "%s/secondary", 0x131ff0\n' "$work" || exit 1
         printf 'VerifyBin "%s/primary", 0x3ffd0\n' "$work" || exit 1
         printf 'VerifyBin "%s/mailbox", 0x20054000\n' "$work" || exit 1

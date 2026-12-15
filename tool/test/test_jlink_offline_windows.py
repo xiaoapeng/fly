@@ -109,7 +109,18 @@ int main(int argc, char **argv)
                 *last = '\0';
                 unsigned char data[48];
                 memset(data, 0xff, sizeof data);
-                if (addr == 0x20054000) {
+                int plain = mode && !strcmp(mode, "plain");
+                int factory = mode && !strcmp(mode, "factory");
+                int installing = mode && !strcmp(mode, "installing");
+                if (addr == 0 && length == 8 && !factory) {
+                    if (plain) memcpy(data, "\x00\xe0\x04\x20\x7d\x04\0\0", 8);
+                    else memcpy(data, "\xe0\xff\x05\x20\x99\0\0\0", 8);
+                }
+                if (addr == 0x10000 && !plain && !factory && !installing)
+                    memcpy(data, "\x3d\xb8\xf3\x96", 4);
+                if (addr == 0x2005fff0) memcpy(data, installing ? "\x02\0\0\0" : "\x03\0\0\0", 4);
+                if (addr == 0x3ffd0 && plain) memset(data, 0xab, sizeof data);
+                if (addr == 0x20054000 && !plain && !factory && !installing) {
                     memset(data, 0, sizeof data);
                     memcpy(data, "FLY1", 4);
                     if (mode && !strcmp(mode, "trial")) data[32] = 4;
@@ -230,16 +241,16 @@ class OfflineWindowsLauncherTests(unittest.TestCase):
                     "r\nh\nloadfile \"APP.signed.bin\" 0x10000\nr\ng\nqc\n")
         (self.root / "download.jlink").write_bytes(commands.encode("ascii"))
         (self.root / "jlink-settings.tsv").write_bytes(provider._settings_table(settings, commands).encode("ascii"))
-        for mode in ("trial", "pending", "swap", "busy", "race", "ok", "replace"):
+        for mode in ("trial", "pending", "swap", "busy", "race", "installing", "plain", "factory", "ok", "replace"):
             with self.subTest(mode=mode):
                 result = self.invoke("burn", "--nowait", stop=mode)
                 self.assertIn("SaveBin", result.stdout, result.stderr)
                 if mode == "race":
                     self.assertNotEqual(result.returncode, 0)
-                    self.assertEqual(result.stdout.count("J-Link>VerifyBin"), 3)
+                    self.assertEqual(result.stdout.count("J-Link>VerifyBin"), 6)
                     self.assertNotRegex(result.stdout, r"J-Link>(r\s|h\s|loadfile)")
-                elif mode in ("ok", "replace"):
-                    self.assertEqual(result.stdout.count("J-Link>VerifyBin"), 3)
+                elif mode in ("ok", "plain", "factory", "replace"):
+                    self.assertEqual(result.stdout.count("J-Link>VerifyBin"), 6)
                     if mode == "replace":
                         self.assertEqual(binary.read_bytes(), b"swap")
                         path = result.stdout.split('J-Link>loadfile "')[1].split('"')[0]
@@ -274,7 +285,7 @@ class OfflineWindowsLauncherTests(unittest.TestCase):
                     self.assertNotIn("J-Link>loadfile", result.stdout)
                 else:
                     self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertEqual(result.stdout.count("J-Link>VerifyBin"), 4)
+                    self.assertEqual(result.stdout.count("J-Link>VerifyBin"), 7)
                     self.assertIn("J-Link>loadfile", result.stdout)
 
     def test_incomplete_command_file_cannot_reuse_a_previous_success(self):
