@@ -11,7 +11,7 @@
 cd ../fly-project/board-smoke
 ./build.sh loadconfig defconfig
 ./build.sh build Debug -j 2
-./build.sh make_img --build-type Debug
+./build.sh make-img --build-type Debug
 ./build.sh capabilities --build-type Debug
 ```
 

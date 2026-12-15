@@ -102,8 +102,8 @@ class BuildOutput:
 def describe_failure(command, args, started, error):
     if not enabled() or getattr(error, 'exit_code', None) == 130:
         return
-    if command == 'make_img':
-        recovery = build_command('make_img', *args)
+    if command == 'make-img':
+        recovery = build_command('make-img', *args)
         emit(f'\nPackaging or export did not complete ({monotonic() - started:.1f}s). '
              f'Check the diagnostic above. To retry\n  {recovery}')
     elif command == 'build':

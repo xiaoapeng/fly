@@ -93,7 +93,7 @@ cd ../fly-project/test-add-demo
 检查 `build/config/autoconf.h` 已定义 `CONFIG_PACKAGE_TEST_ADD`。装有 Renode 时，在应用目录运行以下命令，确认 RTT 同时输出 `add ok` 和 `boot ok`。
 
 ```sh
-./build.sh make_img && ./build.sh flash-run --via renode --duration-ms 2000
+./build.sh make-img && ./build.sh flash-run --via renode --duration-ms 2000
 ```
 
 从 `defconfig` 移除 `CONFIG_PACKAGE_TEST_ADD=y`，保留同一个 `build/`，重新执行 `./build.sh loadconfig defconfig` 和 `./build.sh build Debug`。确认配置头中该宏已取消定义，编译和链接仍通过。再次打包并仿真时，应只看到原有的 `boot ok`。

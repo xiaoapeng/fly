@@ -63,17 +63,17 @@ fly.bat new quick-demo --board frdm-mcxn947-core0 --template baremetal-nanosig -
 Linux / macOS
 
 ```sh
-./build.sh make_img && ./build.sh flash-run --via renode --duration-ms 6000
+./build.sh make-img && ./build.sh flash-run --via renode --duration-ms 6000
 ```
 
 Windows 命令提示符
 
 ```bat
-build.bat make_img && build.bat flash-run --via renode --duration-ms 6000
+build.bat make-img && build.bat flash-run --via renode --duration-ms 6000
 ```
 <!-- /quick-start:run -->
 
-`make_img` 会自动编译和打包。打包成功后，Renode 运行 6 秒**虚拟时间**并退出，实际等待时间取决于电脑性能。看到连续的 `heartbeat`，相邻时间戳相差约 1 秒，说明示例已启动并在持续运行。
+`make-img` 会自动编译和打包。打包成功后，Renode 运行 6 秒**虚拟时间**并退出，实际等待时间取决于电脑性能。看到连续的 `heartbeat`，相邻时间戳相差约 1 秒，说明示例已启动并在持续运行。
 
 ```text
 [    1.000000] [ SYS] heartbeat
@@ -100,13 +100,13 @@ build.bat make_img && build.bat flash-run --via renode --duration-ms 6000
 Linux / macOS
 
 ```sh
-./build.sh make_img && ./build.sh flash-run --via renode --duration-ms 6000
+./build.sh make-img && ./build.sh flash-run --via renode --duration-ms 6000
 ```
 
 Windows 命令提示符
 
 ```bat
-build.bat make_img && build.bat flash-run --via renode --duration-ms 6000
+build.bat make-img && build.bat flash-run --via renode --duration-ms 6000
 ```
 <!-- /quick-start:rerun -->
 
@@ -140,7 +140,7 @@ git clone --depth 1 https://github.com/xiaoapeng/fly.git && cd fly
 fly.bat new board-demo --board frdm-mcxn947-core0 --template baremetal --pack tool/jlink && cd ..\fly-project\board-demo
 ```
 
-在应用目录运行 `./build.sh make_img` 或 `build.bat make_img`，把固件打包到 `image/`。确认探针、板卡、供电和连接正确后再执行下一条。**这条命令会写入连接的目标板，并复位启动。**
+在应用目录运行 `./build.sh make-img` 或 `build.bat make-img`，把固件打包到 `image/`。确认探针、板卡、供电和连接正确后再执行下一条。**这条命令会写入连接的目标板，并复位启动。**
 
 ```sh
 ./build.sh flash-run --via jlink
@@ -154,7 +154,7 @@ build.bat flash-run --via jlink
 
 ## 使用 MCUboot
 
-新建 FRDM-MCXN947 Core 0 的 `baremetal-nanosig` 或 `freertos-nanosig` 工程时，可加 `--mcuboot` 自动选择 J-Link 并生成 BOOT、签名 APP 和升级示例。用 `make_img` 构建和发布，再用示例验证首次烧录、试启动确认和回退。 [创建和验证步骤](docs/guides/mcuboot-workflow.md)
+新建 FRDM-MCXN947 Core 0 的 `baremetal-nanosig` 或 `freertos-nanosig` 工程时，可加 `--mcuboot` 自动选择 J-Link 并生成 BOOT、签名 APP 和升级示例。用 `make-img` 构建和发布，再用示例验证首次烧录、试启动确认和回退。 [创建和验证步骤](docs/guides/mcuboot-workflow.md)
 
 ## 构建已有应用
 
@@ -178,7 +178,7 @@ build.bat build
 build.bat capabilities
 ```
 
-编译产物位于 `build/cmake/`。`capabilities` 显示工程启用的动作及工具状态。可打包的嵌入式应用运行 `./build.sh make_img`（Windows 用 `build.bat make_img`）后，固件包位于 `image/`。
+编译产物位于 `build/cmake/`。`capabilities` 显示工程启用的动作及工具状态。可打包的嵌入式应用运行 `./build.sh make-img`（Windows 用 `build.bat make-img`）后，固件包位于 `image/`。
 
 [解决 SDK 缺失或版本不符](docs/guides/sdk-setup-upgrade.md) · [编译环境](docs/guides/first-run-environment.md)
 

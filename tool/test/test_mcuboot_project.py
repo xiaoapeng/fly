@@ -151,7 +151,7 @@ class ProjectTests(unittest.TestCase):
             self.assertTrue((first / path).is_file(), path)
         for guide in (first / "README.md", first / "mcuboot/README.md"):
             text = guide.read_text(encoding="utf-8")
-            for command in ("python3 mcuboot.py upgrade", "./build.sh make_img --via jlink --artifact",
+            for command in ("python3 mcuboot.py upgrade", "./build.sh make-img --via jlink --artifact",
                             "./log.sh --partition BOOT", "./log.sh --partition APP"):
                 self.assertIn(command, text)
             self.assertNotIn("./build.sh export", text)

@@ -83,7 +83,7 @@ cmake --build build/cmake
 
 ## 打包固件
 
-在应用根目录运行 `./build.sh make_img` 即可构建并打包模板预设的 `default` 固件包。发布其他包时，把包名作为位置参数传入，例如 `./build.sh make_img app-release`。Windows 使用 `build.bat` 和相同的参数。
+在应用根目录运行 `./build.sh make-img` 即可构建并打包模板预设的 `default` 固件包。发布其他包时，把包名作为位置参数传入，例如 `./build.sh make-img app-release`。Windows 使用 `build.bat` 和相同的参数。
 
 FLY 原样归档每个分区的 BIN，包括供应商提供的文件。打包、导出和加载都使用相同的字节。固件名、分区版本、Git 提交和打包时间保存在 `manifest.json` 中。每个分区的 `bin` 记录文件路径、字节数和 SHA-256，可用来核对交付文件。
 
@@ -91,9 +91,9 @@ FLY 原样归档每个分区的 BIN，包括供应商提供的文件。打包、
 
 通用固件目录和 ZIP 位于 `image/<包名>/<构建类型>/`，每次发布的目录名为 `<artifact-id>`，包含 `manifest.json`、各分区的 BIN 和已提供的符号文件。相同包名和构建类型下的 `CURRENT.json` 指向最近发布的归档。输入和归档校验一致时复用已有包。ZIP 缺失或损坏时，只要归档目录及内容仍通过校验，就可用原工件 ID 重建 ZIP。
 
-应用只选择了 J-Link 或同时选择 J-Link 和 Renode 时，`./build.sh make_img` 同时生成通用 ZIP 和 J-Link 离线 ZIP。Renode 提供仿真动作。只需要通用包时可用 `./build.sh make_img --no-export`，需要明确选择时用 `./build.sh make_img --via jlink`。对于多个导出工具，生成应用时可以用 `--default export=jlink` 设定默认值。直接构建 CMake 的 `default_make_img` 生成通用包。
+应用只选择了 J-Link 或同时选择 J-Link 和 Renode 时，`./build.sh make-img` 同时生成通用 ZIP 和 J-Link 离线 ZIP。Renode 提供仿真动作。只需要通用包时可用 `./build.sh make-img --no-export`，需要明确选择时用 `./build.sh make-img --via jlink`。对于多个导出工具，生成应用时可以用 `--default export=jlink` 设定默认值。直接构建 CMake 的 `default_make_img` 生成通用包。
 
-`./build.sh distclean` 清理 `build/` 后，已发布的固件包仍可用 `make_img --artifact /path/to/manifest.json` 校验。追加 `--via jlink` 从这份归档导出离线 ZIP。当前 SDK 只接受 `schema_version` 为 `3` 的归档。遇到旧版清单时，请[更新工程并重新打包](sdk-setup-upgrade.md#更新固件包声明)。
+`./build.sh distclean` 清理 `build/` 后，已发布的固件包仍可用 `make-img --artifact /path/to/manifest.json` 校验。追加 `--via jlink` 从这份归档导出离线 ZIP。当前 SDK 只接受 `schema_version` 为 `3` 的归档。遇到旧版清单时，请[更新工程并重新打包](sdk-setup-upgrade.md#更新固件包声明)。
 
 ### ZIP 文件名
 
@@ -129,7 +129,7 @@ quick-demo_firmware_Release_default_APP-v1.2.3_BOOT-v1.0.0_499fe71408e1.zip
 
 | 名称 | 示例 | 用途 |
 | --- | --- | --- |
-| 包名 | `boot-release` | `fly_add_firmware_image()` 的第一个参数。用于 `make_img boot-release`、CMake 目标 `boot-release_make_img` 和发布目录 `image/boot-release/`。 |
+| 包名 | `boot-release` | `fly_add_firmware_image()` 的第一个参数。用于 `make-img boot-release`、CMake 目标 `boot-release_make_img` 和发布目录 `image/boot-release/`。 |
 | `IMAGE_NAME` | `${FLY_FIRMWARE_NAME}` | 用于清单和 ZIP 文件名的固件名称。多个包可以共用这个名称。 |
 | 分区名和版本 | `BOOT`、`1.2.3` | 分区记录的前两个字段。清单将示例版本记为 `v1.2.3`。 |
 | 分区起始地址和容量 | `${BOOT_FLASH_ADDRESS}`、`${BOOT_FLASH_SIZE}` | 分区记录的第三、四个字段。容量按字节计，BIN 大小可以等于分区容量。 |
@@ -145,9 +145,9 @@ fly_add_target_bin(bootloader)
 
 | 发布方式 | 命令 | 产物位置 |
 | --- | --- | --- |
-| APP 和 BOOT 同包 | `./build.sh make_img` | `image/default/<构建类型>/` 下的一份 ZIP |
-| APP 和 BOOT 独立发布 | `./build.sh make_img app-release`、`./build.sh make_img boot-release` | `image/app-release/<构建类型>/` 和 `image/boot-release/<构建类型>/` 各有归档和 `CURRENT.json` |
-| 内建 APP 加外部 BOOT 同包 | `./build.sh make_img` | `image/default/<构建类型>/` 下的一份 ZIP，包含两个分区 |
+| APP 和 BOOT 同包 | `./build.sh make-img` | `image/default/<构建类型>/` 下的一份 ZIP |
+| APP 和 BOOT 独立发布 | `./build.sh make-img app-release`、`./build.sh make-img boot-release` | `image/app-release/<构建类型>/` 和 `image/boot-release/<构建类型>/` 各有归档和 `CURRENT.json` |
+| 内建 APP 加外部 BOOT 同包 | `./build.sh make-img` | `image/default/<构建类型>/` 下的一份 ZIP，包含两个分区 |
 
 #### 同包发布 APP 和 BOOT
 
@@ -163,7 +163,7 @@ fly_add_firmware_image(default
 
 #### 独立发布 APP 和 BOOT
 
-每个包各声明一个分区。两个命令分别构建对应分区，并更新各自的当前指针。此方案只注册两个命名包，执行 `make_img` 时请选其一。
+每个包各声明一个分区。两个命令分别构建对应分区，并更新各自的当前指针。此方案只注册两个命名包，执行 `make-img` 时请选其一。
 
 ```cmake
 fly_add_firmware_image(app-release
@@ -181,8 +181,8 @@ fly_add_firmware_image(boot-release
 ```
 
 ```sh
-./build.sh make_img app-release
-./build.sh make_img boot-release
+./build.sh make-img app-release
+./build.sh make-img boot-release
 ```
 
 #### 同包发布内建 APP 和外部 BOOT

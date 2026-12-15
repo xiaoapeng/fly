@@ -44,9 +44,9 @@ def built(paths, composition, output, cache, started):
         else:
             targets = (cache(paths.cmake, 'FLY_FIRMWARE_IMAGE_TARGETS') or '').split(';')
             if 'default' in targets:
-                _show_command('Next · package the firmware', 'make_img')
+                _show_command('Next · package the firmware', 'make-img')
             elif len(targets) == 1 and targets[0]:
-                _show_command('Next · package the firmware', 'make_img', targets[0])
+                _show_command('Next · package the firmware', 'make-img', targets[0])
     except (OSError, ValueError, TypeError, KeyError):
         emit(f'Build completed · executable path unavailable · {monotonic() - started:.1f}s')
 
@@ -59,7 +59,7 @@ def package_choices(requested, available, explicit_build_type):
     options = ('--build-type', explicit_build_type) if explicit_build_type else ()
     emit('Available firmware packages')
     for name in sorted(available):
-        _show_command(f'  {name}', 'make_img', name, *options)
+        _show_command(f'  {name}', 'make-img', name, *options)
 
 
 def archive_file(label, path):
@@ -141,7 +141,7 @@ def _example_hint(dispatcher, logfile, target, build_type):
         pattern = re.compile(rb'\][ \t]+' + re.escape(marker.encode('utf-8')) + rb'[ \t\r]*$')
         with logfile.open('rb') as stream:
             if any(pattern.search(line) for line in stream):
-                args = ['make_img', target]
+                args = ['make-img', target]
                 if build_type:
                     args.extend(('--build-type', build_type))
                 _show_command(f'After editing {source}, package your changes', *args)

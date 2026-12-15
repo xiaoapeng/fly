@@ -13,7 +13,7 @@ Use the full `default` package for the switch. If the installed plain FLY applic
 data in the primary status sector, the project and offline launchers clear and verify only
 that 8 KiB sector `[0x3e000, 0x40000)` before loading BOOT and APP. They skip a blank sector.
 
-To go back, confirm the trial or finish rollback first. Once confirmed, run `make_img` and
+To go back, confirm the trial or finish rollback first. Once confirmed, run `make-img` and
 `flash-run` from the plain project. Its native reset vector identifies the new application
 even if an old image header remains. Use the full package to switch back to MCUboot.
 You can still read and export supported historical archives. The current SDK and its offline
@@ -24,7 +24,7 @@ for that release, or rebuild with the current template.
 From the project directory, run (on Windows use `build.bat` instead of `./build.sh`):
 
 ```sh
-./build.sh make_img
+./build.sh make-img
 ./build.sh flash-run
 ./build.sh log
 ```
@@ -38,17 +38,17 @@ J-Link ZIP under `image/exports/jlink/default/`. In the extracted directory, run
 `./log.sh --partition BOOT` or `./log.sh --partition APP` (Windows: `log.bat --partition BOOT`
 or `log.bat --partition APP`). Each session appends to `log.txt`. The APP-only ZIP has no BOOT symbols.
 
-The initial version is `1.0.0+0`. Use `FLY_MCUBOOT_VERSION=2.0.0+0 ./build.sh make_img`
-to build your next release (Windows CMD: `set FLY_MCUBOOT_VERSION=2.0.0+0` then `build.bat make_img`).
+The initial version is `1.0.0+0`. Use `FLY_MCUBOOT_VERSION=2.0.0+0 ./build.sh make-img`
+to build your next release (Windows CMD: `set FLY_MCUBOOT_VERSION=2.0.0+0` then `build.bat make-img`).
 The version stays selected in this build directory until changed or cleaned.
 
 The `default` package contains BOOT and APP. For a confirmed board with the same BOOT
-binary, use `./build.sh make_img app-only` then `./build.sh flash-run app-only` to replace only APP.
+binary, use `./build.sh make-img app-only` then `./build.sh flash-run app-only` to replace only APP.
 To build the executables separately after configuration use
 `cmake --build build/cmake --target fly_boot` or `cmake --build build/cmake --target fly_app`.
 The OTA payload is the unmodified `APP.signed.bin` from the archive. Keep the corresponding ELF and
 `.debug` files for debugging. To re-export a J-Link ZIP without a private key, use
-`./build.sh make_img --via jlink --artifact <path-to-manifest.json>`. Replace the placeholder
+`./build.sh make-img --via jlink --artifact <path-to-manifest.json>`. Replace the placeholder
 with the path to the original archive's `manifest.json`. Keep its files together. The export
 uses imgtool 2.5.0 and the archived public key to verify the signed image.
 
@@ -64,11 +64,11 @@ When automatic detection fails, point `JLINK_LIBRARY` to the absolute library pa
 
 ```sh
 python3 mcuboot.py status
-FLY_MCUBOOT_VERSION=2.0.0+0 ./build.sh make_img
+FLY_MCUBOOT_VERSION=2.0.0+0 ./build.sh make-img
 python3 mcuboot.py upgrade
 python3 mcuboot.py confirm
 python3 mcuboot.py reset
-FLY_MCUBOOT_VERSION=3.0.0+0 ./build.sh make_img
+FLY_MCUBOOT_VERSION=3.0.0+0 ./build.sh make-img
 python3 mcuboot.py upgrade
 python3 mcuboot.py reset
 python3 mcuboot.py status

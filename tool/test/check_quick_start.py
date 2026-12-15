@@ -25,7 +25,7 @@ SIMULATOR_WALL_LIMIT = 48
 RENODE_COMMAND_WATCHDOG = SIMULATOR_WALL_LIMIT + 15
 BASH_CREATE = ("./fly.sh new quick-demo --board frdm-mcxn947-core0 "
                "--template baremetal-nanosig --pack tool/renode && cd ../fly-project/quick-demo")
-BASH_PACKAGE = "./build.sh make_img"
+BASH_PACKAGE = "./build.sh make-img"
 BASH_RUN = "./build.sh flash-run --via renode --duration-ms 6000"
 SDK_DOWNLOAD = "git clone --depth 1 https://github.com/xiaoapeng/fly.git && cd fly"
 HEARTBEAT = re.compile(r"^\[\s*(\d+\.\d+)\]\s+\[\s*SYS\]\s+heartbeat$", re.MULTILINE)
@@ -163,7 +163,7 @@ def package_evidence(app, output, directory):
     manifest = json_file(path)
     shutil.copy2(path, directory / "manifest.json")
     require(manifest["artifact_id"] == artifact and manifest["chip"] == CHIP,
-            "Manifest does not match the make_img result or expected chip")
+            "Manifest does not match the make-img result or expected chip")
     [partition] = manifest["partitions"]
     require(manifest["schema_version"] == 3
             and not {"board_id", "core_id", "trailer", "raw"} & (manifest.keys() | partition.keys()),
@@ -365,7 +365,7 @@ def run_smoke(args, report):
     shutil.copy2(app / "defconfig", evidence)
     require(set(project["packs"]) == {f"board/{BOARD}", f"app/{TEMPLATE}", "tool/renode"},
             f"Unexpected selected packs: {project['packs']}")
-    require(not (app / "build").exists(), "Build directory exists before the documented first make_img")
+    require(not (app / "build").exists(), "Build directory exists before the documented first make-img")
     print(f"PASS  Create {APP} with tool/renode", flush=True)
 
     original_raw = None
@@ -381,8 +381,8 @@ def run_smoke(args, report):
             source.write_bytes(updated)
             (directory / "edit.diff").write_text(f"{filename}\n-{before}\n+{after}\n", encoding="utf-8")
         report["stage"] = f"{directory.name}/package"
-        result, output, _ = command(args.shell, package, app, directory / "make_img.log", 900, env=env)
-        require_success(result, output, f"{directory.name}/make_img.log", downloads_dependencies=True)
+        result, output, _ = command(args.shell, package, app, directory / "make-img.log", 900, env=env)
+        require_success(result, output, f"{directory.name}/make-img.log", downloads_dependencies=True)
         path, manifest, observed = package_evidence(app, output, directory)
         cache = app / "build/cmake/CMakeCache.txt"
         cache_data = cache.read_text(encoding="utf-8")

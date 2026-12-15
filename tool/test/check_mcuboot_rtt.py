@@ -92,7 +92,7 @@ def build_images(root, mcuboot, imgtool):
         packages = {}
         # Both archives are valid. Only the second signing key is trusted by BOOT.
         for name, signer in (("wrong-key", other), ("valid", key)):
-            run(app, name + "-package.log", ["./build.sh", "make_img", "--no-export"],
+            run(app, name + "-package.log", ["./build.sh", "make-img", "--no-export"],
                 env=dict(os.environ, FLY_MCUBOOT_IMGTOOL=str(imgtool), FLY_MCUBOOT_SIGNING_KEY=str(signer)))
             packages[name] = releases / json.loads((releases / "CURRENT.json").read_text())["artifact_id"]
         secrets = [file.read_bytes().splitlines()[1] for file in (key, other)]
