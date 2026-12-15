@@ -24,7 +24,7 @@
 
 ### 生成 MCUboot 密钥
 
-在 SDK 目录运行 `./fly.sh keygen --output "$HOME/fly-dev-keys"`，Windows 命令提示符运行 `fly.bat keygen --output "%USERPROFILE%\fly-dev-keys"`。父目录须已存在，目标目录须在 SDK、FLY 应用和 Git 工作树之外。若 imgtool 2.5.0 未在 PATH 中，用 `FLY_MCUBOOT_IMGTOOL` 指定其路径。
+在 SDK 目录运行 `./fly.sh keygen --output ./dev-keys`，Windows 命令提示符运行 `fly.bat keygen --output .\dev-keys`。父目录须已存在，目标目录须尚未创建。可以选择 SDK、FLY 应用、Git 工作树内或其他位置。若 imgtool 2.5.0 未在 PATH 中，用 `FLY_MCUBOOT_IMGTOOL` 指定其路径。
 
 **请立即离线备份未加密的 `private.pem`，不要提交或分享。** 设置 `FLY_MCUBOOT_SIGNING_KEY` 后才会使用对应私钥。将可分享的 `public.pem` 交给 BOOT 的 `--public-key`。已有密钥请沿用原文件。生成新密钥无法恢复旧设备的信任。[安装和使用步骤](../../package/mcuboot/README.md#准备开发密钥)
 

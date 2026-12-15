@@ -22,10 +22,6 @@ def destination(path):
     output = parent / path.name
     if os.path.lexists(output):
         raise ValueError("Output already exists. Use the original keys or choose a new directory")
-    sdk = Path(__file__).resolve().parents[2]
-    for folder in output.parents:
-        if folder == sdk or os.path.lexists(folder / ".git") or os.path.lexists(folder / "fly.project.json"):
-            raise ValueError("Choose a new directory outside the SDK, FLY projects and Git repositories")
     return output
 
 
@@ -110,7 +106,7 @@ def generate(output):
 def guidance(output):
     private, public = output / "private.pem", output / "public.pem"
     print("IMPORTANT: Keep a secure offline backup of private.pem now. It is unencrypted.")
-    print("Never commit or share the private key. Keep it out of projects and firmware packages.")
+    print("Check staged files and releases so you do not accidentally commit, publish or share the private key.")
     print("If lost, you cannot sign updates for devices trusting only this key. A new key cannot restore trust.")
     print("If leaked, others can sign firmware. Replace the trusted key according to your device policy.")
     print("Existing signing keys can still be reused. This command does not change your signing configuration.")
@@ -139,7 +135,7 @@ def main(argv):
         epilog="Already have a signing key? Reuse it. Back up private.pem offline and never share it.",
     )
     parser.add_argument("--output", required=True, type=Path, metavar="NEW_DIRECTORY",
-                        help="Create private.pem and public.pem outside projects and Git in a new directory.")
+                        help="Create private.pem and public.pem in a new directory. Project and Git paths are allowed.")
     args = parser.parse_args(argv)
     try:
         output = destination(args.output)

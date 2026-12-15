@@ -30,7 +30,7 @@ set "FLY_MCUBOOT_IMGTOOL=%USERPROFILE%\fly-imgtool\Scripts\imgtool.exe"
 
 ### 首次生成密钥
 
-选一个已有的安全父目录，输出目录必须尚未创建，并位于 SDK、FLY 应用和 Git 工作树之外。macOS 和 Linux 运行以下命令。
+父目录须已存在，输出目录须尚未创建。可以在 SDK、FLY 应用或 Git 工作树中生成，例如 `./fly.sh keygen --output ./dev-keys`。以下示例将密钥保存在用户主目录下。macOS 和 Linux 运行以下命令。
 
 ```sh
 ./fly.sh keygen --output "$HOME/fly-dev-keys"
@@ -42,7 +42,7 @@ Windows 命令提示符运行以下命令。
 fly.bat keygen --output "%USERPROFILE%\fly-dev-keys"
 ```
 
-**立即将未加密的 `private.pem` 安全地离线备份，限制访问。不要将私钥提交到 Git、复制到工程、放进交付包或发给他人。** 丢失全部副本后，无法再为仅信任该密钥的设备签发新固件。泄露后他人可能冒签固件，应按设备策略更换信任密钥。`public.pem` 可以交给 BOOT 维护者，使用前请通过可信渠道确认来源。
+**立即将未加密的 `private.pem` 安全地离线备份，限制访问。** `keygen` 不会修改 `.gitignore`。提交或发布前请检查暂存文件和交付包，防止误提交、公开或分享私钥。丢失全部副本后，无法再为仅信任该密钥的设备签发新固件。泄露后他人可能冒签固件，应按设备策略更换信任密钥。`public.pem` 可以交给 BOOT 维护者，使用前请通过可信渠道确认来源。
 
 ### 在当前终端选择签名密钥
 
