@@ -14,7 +14,15 @@ From the project directory, run (on Windows use `build.bat` instead of `./build.
 ./build.sh log
 ```
 
-Check the running version and confirmation state. Stop the log reader before using the probe.
+`./build.sh log` reads APP RTT. Look for `[APP] MCUboot version 1.0.0+0 state=confirmed`.
+If you missed the startup message, press Ctrl+C and run `python3 mcuboot.py status`.
+Stop each reader before starting another reader, flashing or upgrading.
+
+To see BOOT startup, swap, rollback or rejection messages, extract the matching **default**
+J-Link ZIP under `image/exports/jlink/default/`. In the extracted directory, run
+`./log.sh --partition BOOT` or `./log.sh --partition APP` (Windows: `log.bat --partition BOOT`
+or `log.bat --partition APP`). Each session appends to `log.txt`. The APP-only ZIP has no BOOT symbols.
+
 The initial version is `1.0.0+0`. Use `FLY_MCUBOOT_VERSION=2.0.0+0 ./build.sh make_img`
 to build your next release (Windows CMD: `set FLY_MCUBOOT_VERSION=2.0.0+0` then `build.bat make_img`).
 The version stays selected in this build directory until changed or cleaned.
@@ -23,9 +31,11 @@ The `default` package contains BOOT and APP. For a compatible idle board with th
 key, use `./build.sh make_img app-only` then `./build.sh flash-run app-only` to replace only APP.
 To build the executables separately after configuration use
 `cmake --build build/cmake --target fly_boot` or `cmake --build build/cmake --target fly_app`.
-The OTA payload is the unmodified signed APP BIN from the archive. Keep the corresponding ELF and
-.debug files for debugging. To export without a private key use
-`./build.sh export --via jlink --artifact <path-to-manifest.json>`.
+The OTA payload is the unmodified `APP.signed.bin` from the archive. Keep the corresponding ELF and
+`.debug` files for debugging. To re-export a J-Link ZIP without a private key, use
+`./build.sh make_img --via jlink --artifact <path-to-manifest.json>`. Replace the placeholder
+with the path to the original archive's `manifest.json`. Keep its files together. The export
+uses imgtool 2.5.0 and the archived public key to verify the signed image.
 
 ### Test confirmation and rollback
 
