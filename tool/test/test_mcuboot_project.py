@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import runpy
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -71,6 +72,51 @@ class ProjectTests(unittest.TestCase):
         self.assertIn("J-Link", self.create("bad", "--mcuboot", "--no-tools", success=False))
         self.assertIn("pip install imgtool==2.5.0", self.create("bad", "--mcuboot", success=False))
         self.assertFalse((self.root / "bad").exists())
+
+    @unittest.skipUnless(IMGTOOL, "requires imgtool 2.5.0")
+    def test_authenticated_layout_and_exact_signed_capacity(self):
+        self.env["FLY_MCUBOOT_IMGTOOL"] = IMGTOOL
+        self.create("mcx", "--mcuboot")
+        project = self.root / "mcx"
+        private = project / ".fly-dev-keys/private.pem"
+        public = project / "mcuboot/public.pem"
+        verify = runpy.run_path(str(SDK / "package/mcuboot/mcuboot_image.py"))["verify_image"]
+        layout = "fly:frdm-mcxn947-core0:offset-v1"
+        info = dict(header_size=0x400, slot_size=0x30000, align=16, version="1.0.0+0",
+                    public_key=public.read_text(), boot_size=8, boot_sha256="0" * 64,
+                    trailer_size=0x2000, layout=layout)
+        raw = self.root / "payload.bin"
+        signed = self.root / "app.signed.bin"
+
+        def sign(profile):
+            subprocess.run([IMGTOOL, "sign", "-k", private, "--version", "1.0.0+0", "--pad-header",
+                            "--header-size", "1024", "--align", "16", "--slot-size", "196608",
+                            "--custom-tlv", "0xa0", profile, raw, signed], check=True, capture_output=True)
+            return signed.read_bytes()
+
+        with patch.dict(os.environ, FLY_MCUBOOT_IMGTOOL=IMGTOOL):
+            raw.write_bytes(bytes(256))
+            other = sign("fly:other-board:offset-v1")
+            subprocess.run([IMGTOOL, "verify", "-k", public, signed], check=True, capture_output=True)
+            with self.assertRaisesRegex(ValueError, "protected layout TLV"):
+                verify(other, info)
+            # DER ECDSA signatures vary by a few bytes. Adjust the raw payload
+            # until both complete signed files hit their exact test boundary.
+            for wanted in (0x2e000, 0x2e001):
+                size = wanted - 1024 - (8 + len(layout)) - 80 - 71
+                for _ in range(64):
+                    raw.write_bytes(bytes(size))
+                    data = sign(layout)
+                    if len(data) == wanted:
+                        break
+                    size += wanted - len(data)
+                self.assertEqual(len(data), wanted)
+                subprocess.run([IMGTOOL, "verify", "-k", public, signed], check=True, capture_output=True)
+                if wanted == 0x2e000:
+                    self.assertEqual(verify(data, info), raw.read_bytes())
+                else:
+                    with self.assertRaisesRegex(ValueError, "exceeds slot capacity"):
+                        verify(data, info)
 
     @unittest.skipUnless(IMGTOOL, "requires imgtool 2.5.0")
     def test_keys_and_examples_are_created_once_and_existing_trust_is_reusable(self):
