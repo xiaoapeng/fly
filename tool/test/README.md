@@ -11,7 +11,7 @@
 | `--matrix config` | 校验生成配置、架构与调度器，验证必需配置的冲突处理，以及包清单发现和工具菜单的默认提供者规则 | 无 |
 | `--matrix arm` | 构建 ARM 板卡与 APP 的兼容组合，并对三个 FRDM-MCXN947 模板执行完整检查 | `arm-none-eabi` 工具链，包括 binutils 和 newlib |
 | `--matrix host` | 生成并构建当前宿主平台的最小工程，运行可执行文件并检查启动日志与退出状态 | Linux 用原生 GCC，macOS 用 Apple Clang，Windows 用 MinGW-w64 GCC |
-| `--matrix renode` | 在真实 Renode 进程中验证固件 CRC、RTT 启动日志和连续心跳，并验证两个 FRDM nanosig 模板的初始化失败回滚 | ARM 工具链和 Renode 1.17.0，可用 `--renode /path/to/renode` 指定可执行文件 |
+| `--matrix renode` | 核对编译生成的 BIN 与归档字节、SHA-256，在真实 Renode 进程中验证 RTT 启动日志和连续心跳，并验证两个 FRDM nanosig 模板的初始化失败回滚 | ARM 工具链和 Renode 1.17.0，可用 `--renode /path/to/renode` 指定可执行文件 |
 | 无参数 | 验证三个 FRDM-MCXN947 模板的生成、SDK 锁定安装、CMake 入口、编译、VS Code 配置和固件包 | ARM 工具链 |
 | `--sdk-setup-only` | 验证独立 Git 工程的 SDK 安装、版本更新和应用启动脚本 | 无 |
 | `--image-links-only` | 验证固件包目录的符号链接或 Windows 目录联接 | 无 |
@@ -29,7 +29,7 @@ python3 tool/test/check_standalone_projects.py
 
 新增板卡时，在 `templates/boards/` 中登记板卡包。回归脚本用生成器的包解析器发现兼容的板卡与 APP，并通过架构清单确定 ISA 和宿主平台。配置矩阵逐个校验兼容组合的 `defconfig` 和架构配置，并验证生成器能发现新登记的模板。配置、ARM 和宿主矩阵会报告各板卡的实际覆盖和跳过原因。依赖缺失、依赖环、未知能力名和文件冲突会中止矩阵，每块参测板卡至少要有一个兼容的组合。 [模板和板卡](../../templates/README.md) · [Kconfig 规则](../../docs/reference/kconfig-rules.md)
 
-FRDM-MCXN947 的配置回归覆盖三个默认模板，包括菜单里的可用选项。尝试关闭必需的 nanosig 或切换到另一种调度器时，`loadconfig` 应报出声明约束的包和冲突选项，并保留原配置和生成的配置文件。独立测试包通过自己的清单声明必需项，并用模拟菜单保存检查冲突配置的处理。ARM 回归还会直接运行 CMake 配置和增量构建验证冲突拦截，恢复有效配置后重建，并在同一构建目录关闭可选的 Factory Data 后重新编译。
+FRDM-MCXN947 的配置回归覆盖三个默认模板，包括菜单里的可用选项。尝试关闭必需的 nanosig 或切换到另一种调度器时，`loadconfig` 应报出声明约束的包和冲突选项，并保留原配置和生成的配置文件。独立测试包通过自己的清单声明必需项，并用模拟菜单保存检查冲突配置的处理。ARM 回归还会直接运行 CMake 配置和增量构建验证冲突拦截，恢复有效配置后重建，并验证 APP 与 BOOT 原样归档、容量边界和符号文件。
 
 <a name="quick-start"></a>
 
@@ -41,7 +41,7 @@ FRDM-MCXN947 的配置回归覆盖三个默认模板，包括菜单里的可用�
 python3 fly/tool/test/check_quick_start.py --sdk fly --expected-sha "$(git -C fly rev-parse HEAD)" --evidence quick-start-evidence
 ~~~
 
-脚本按同版首页创建 FRDM-MCXN947 Core 0 的 `quick-demo`，执行两次打包与 6000 毫秒仿真，轮次之间只修改心跳间隔。查看证据目录的 `report.json` 和两轮 `result.json`。失败时按报告中的阶段定位对应日志，第一轮证据仍会保留。退出码 0 表示通过，1 表示行为失败，2 表示环境未验证。 [PR 作业](../../docs/CI.md#首页快速开始)
+脚本按同版首页创建 FRDM-MCXN947 Core 0 的 `quick-demo`，执行两次打包与 6000 毫秒仿真，轮次之间只修改心跳间隔。每轮核对编译生成的 BIN、归档和 Renode 内存读回的长度及 SHA-256。查看证据目录的 `report.json` 和两轮 `result.json`。失败时按报告中的阶段定位对应日志，第一轮证据仍会保留。退出码 0 表示通过，1 表示行为失败，2 表示环境未验证。 [PR 作业](../../docs/CI.md#首页快速开始)
 
 ## GD32E535 官方外设库
 
@@ -54,7 +54,7 @@ python3 tool/test/check_standalone_projects.py --matrix renode --build-type Rele
 
 ## CH582 RV32
 
-CH582 回归使用 WCH RISC-V GCC 15.2.0、CMake 和 Ninja。将工具链的 `bin/` 加入 `PATH` 后运行以下命令。在临时目录中编译和打包 RV32 裸机程序，并检查 ELF、APP 分区地址及固件尾部 CRC。 [CI 工具链来源](../../docs/CI.md#rv32-构建检查)
+CH582 回归使用 WCH RISC-V GCC 15.2.0、CMake 和 Ninja。将工具链的 `bin/` 加入 `PATH` 后运行以下命令。在临时目录中编译和打包 RV32 裸机程序，并检查 ELF、APP 分区地址、BIN 内容和 SHA-256。 [CI 工具链来源](../../docs/CI.md#rv32-构建检查)
 
 ```sh
 python3 tool/test/check_ch582.py
