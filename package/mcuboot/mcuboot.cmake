@@ -2,7 +2,7 @@ include_guard(GLOBAL)
 
 # Publish a transformed BIN while retaining the executable's original symbols.
 function(fly_add_mcuboot_image name)
-    cmake_parse_arguments(PARSE_ARGV 1 image "" "TARGET;VERSION;HEADER_SIZE;SLOT_SIZE;ALIGN;TRUSTED_PUBLIC_KEY;BOOT_TARGET;TRAILER_SIZE" "")
+    cmake_parse_arguments(PARSE_ARGV 1 image "" "TARGET;VERSION;HEADER_SIZE;SLOT_SIZE;ALIGN;TRUSTED_PUBLIC_KEY;BOOT_TARGET;TRAILER_SIZE;LAYOUT" "")
     if(image_UNPARSED_ARGUMENTS OR image_KEYWORDS_MISSING_VALUES OR NOT image_TARGET
        OR NOT image_VERSION OR NOT image_HEADER_SIZE OR NOT image_SLOT_SIZE OR NOT image_ALIGN)
         message(FATAL_ERROR "${name}: MCUboot requires TARGET, VERSION, HEADER_SIZE, SLOT_SIZE and ALIGN")
@@ -19,14 +19,24 @@ function(fly_add_mcuboot_image name)
     # Resolve the signing key at build time. Neither the build rules nor the
     # cache should contain it. The signer reuses a verified, unchanged image.
     set(trust_args)
-    if(image_TRUSTED_PUBLIC_KEY OR image_BOOT_TARGET OR image_TRAILER_SIZE)
+    if(DEFINED image_LAYOUT OR image_TRUSTED_PUBLIC_KEY OR image_BOOT_TARGET OR image_TRAILER_SIZE)
         if(NOT image_TRUSTED_PUBLIC_KEY OR NOT image_BOOT_TARGET OR NOT image_TRAILER_SIZE)
             message(FATAL_ERROR "${name}: specify TRUSTED_PUBLIC_KEY, BOOT_TARGET and TRAILER_SIZE together")
         endif()
         get_target_property(boot_images "${image_BOOT_TARGET}" FLY_FIRMWARE_IMAGES_TARGET)
         get_target_property(boot_bin "${image_BOOT_TARGET}" FLY_FIRMWARE_BIN_FILE)
+        get_property(boot_layout TARGET "${image_BOOT_TARGET}" PROPERTY FLY_MCUBOOT_LAYOUT)
+        if(NOT DEFINED image_LAYOUT)
+            set(image_LAYOUT "${boot_layout}")
+        elseif(DEFINED boot_layout AND NOT image_LAYOUT STREQUAL boot_layout)
+            message(FATAL_ERROR "${name}: LAYOUT conflicts with BOOT target FLY_MCUBOOT_LAYOUT")
+        endif()
+        string(LENGTH "${image_LAYOUT}" layout_length)
+        if(layout_length GREATER 128 OR NOT "${image_LAYOUT}" MATCHES "^[A-Za-z0-9][A-Za-z0-9_.:+-]*$")
+            message(FATAL_ERROR "${name}: specify a valid MCUboot LAYOUT")
+        endif()
         list(APPEND images "${boot_images}")
-        set(trust_args --trusted-public-key "${image_TRUSTED_PUBLIC_KEY}"
+        set(trust_args --layout "${image_LAYOUT}" --trusted-public-key "${image_TRUSTED_PUBLIC_KEY}"
             --boot-bin "${boot_bin}" --trailer-size "${image_TRAILER_SIZE}")
     endif()
     add_custom_target("${name}"

@@ -83,3 +83,13 @@ fly_add_firmware_image(app-release IMAGE_NAME "${FLY_FIRMWARE_NAME}" CHIP "${FLY
 - 再次导出时执行 `./build.sh make_img --via jlink --artifact <manifest.json>`。导出端用 imgtool 和归档内的公钥验签，无须私钥。离线包使用者无须安装 imgtool。归档公钥用于一致性检查，设备仍需使用自己信任的公钥。
 - 报告版本错误时，请使用 `MAJOR.MINOR.REVISION+BUILD`，四段上限依次为 255、255、65535 和 4294967295。容量不足时请核对两槽布局和状态区。不要删去签名或截断镜像。
 - 验签失败时先查明文件或公钥是否被替换。确认构建缓存损坏后，可删除构建目录中对应的 `signed_app.signed.bin` 再打包。已交付的归档请从可信备份恢复。
+
+## 将 APP 绑定到 BOOT 布局
+
+在 `fly_add_mcuboot_image()` 中同时传入 `TRUSTED_PUBLIC_KEY`、`BOOT_TARGET`、`TRAILER_SIZE` 和 `LAYOUT <id>`。也可以由 BOOT 目标的 `FLY_MCUBOOT_LAYOUT` 属性提供 ID。两处都有声明时必须一致。省略整组参数时沿用独立签名流程。
+
+ID 以 ASCII 字母或数字开头，后续可含字母、数字和 `_.:+-`，总长最多 128 字节。更改槽地址或其他不兼容的布局参数时应分配新 ID。新移植的 BOOT 需核对受签名保护的 TLV `0xA0`，其值为 ASCII 文本 `v1|ID|HEADER_SIZE|SLOT_SIZE|ALIGN|TRAILER_SIZE`，各数值以十进制字节数表示，无前导零，末尾无 NUL。生成签名文件后仍需在目标 BOOT 验证升级流程。
+
+为兼容已部署的 `fly:frdm-mcxn947-core0:offset-v1`，此 ID 的 TLV 仅含 ID 原文，参数固定为 [旧版布局](mcxn947/legacy-layout.json) 中的值。
+
+使用 J-Link 写入绑定 BOOT 的镜像时，SDK 根据芯片和板卡选择已登记的烧录适配。新增适配时，在 [J-Link 适配清单](../../templates/tools/jlink/programming-adapters.json) 中登记板卡，随适配提供在线预检和独立离线脚本片段。归档中的布局 ID 用于校验兼容性。没有对应适配时仍可生成通用归档，并用产品本身的升级通道交付 APP。
