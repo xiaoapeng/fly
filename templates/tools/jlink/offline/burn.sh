@@ -51,9 +51,9 @@ fail() {
 }
 
 # Check a private copy before inserting a per-run receipt after the final Go.
-# Keep download.jlink directly usable with Commander.
-work=$(mktemp -d "${TMPDIR:-/tmp}/fly-jlink.XXXXXXXX") || fail 'Check writable temporary storage.'
-trap 'rm -f "$work/source" "$work/download.jlink" "$work/completed.log"; rmdir "$work"' EXIT
+base=${TMPDIR:-/tmp}
+work=$(mktemp -d "${base%/}/fly-jlink.XXXXXXXX") || fail 'Check writable temporary storage.'
+trap 'rm -f "$work/source" "$work/download.jlink" "$work/completed.log" "$work/check.jlink" "$work/mailbox" "$work/primary" "$work/secondary" "$work/boot"; rmdir "$work"' EXIT
 trap 'printf "J-Link programming interrupted. Check the target before retrying.\n" >&2; exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
@@ -61,17 +61,67 @@ case "$work" in
     *'"'*|*[[:cntrl:]]*) fail 'Use a temporary directory without quotes or control characters.' ;;
 esac
 cp download.jlink "$work/source" || fail 'Cannot copy download.jlink. Check temporary storage.'
-if command -v sha256sum >/dev/null 2>&1; then
-    digest=$(sha256sum < "$work/source") || fail 'Cannot verify download.jlink.'
-else
-    digest=$(shasum -a 256 < "$work/source") || fail 'Cannot verify download.jlink. Check shasum.'
-fi
+file_sha() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        result=$(sha256sum < "$1") || return 1
+    else
+        result=$(shasum -a 256 < "$1") || return 1
+    fi
+    printf '%s' "${result%% *}"
+}
+digest=$(file_sha "$work/source") || fail 'Cannot verify download.jlink.'
 [ -n "$download_sha256" ] && [ "${digest%% *}" = "$download_sha256" ] ||
     fail 'Missing or changed download.jlink checksum. Extract a complete, newly exported ZIP.'
+# Only a freshly captured state can authorize a direct MCUboot installation.
+read_hex() {
+    [ -f "$work/$1" ] && [ "$(wc -c < "$work/$1")" -eq "$2" ] || return 1
+    od -An -v -tx1 "$work/$1" | tr -d '[:space:]'
+}
+check_mcuboot() {
+    size=$1 expected=$2
+    case "$size" in ''|*[!0-9]*) fail 'Invalid MCUboot BOOT size.' ;; esac
+    [ "$size" -le 65536 ] || fail 'Invalid MCUboot BOOT size.'
+    {
+        printf 'SaveBin "%s/mailbox", 0x20054000, 0x24\n' "$work"
+        printf 'SaveBin "%s/primary", 0x3ffd0, 0x30\n' "$work"
+        printf 'SaveBin "%s/secondary", 0x131ff0, 0x10\n' "$work"
+        if [ "$size" -gt 0 ]; then printf 'SaveBin "%s/boot", 0x0, 0x%x\n' "$work" "$size"; fi
+        printf 'qc\n'
+    } > "$work/check.jlink" || fail 'Cannot prepare MCUboot preflight.'
+    "$commander" -ExitOnError 1 -NoGui 1 -AutoConnect 1 -Device "$device" -If "$interface" \
+        -Speed "$speed" -JTAGConf "$scan_chain" -CommandFile "$work/check.jlink" ||
+        fail 'Could not check MCUboot state.'
+    mailbox=$(read_hex mailbox 36) && primary=$(read_hex primary 48) && secondary=$(read_hex secondary 16) ||
+        fail 'Could not read MCUboot state. No firmware programmed.'
+    busy='MCUboot update active or state unknown. Check mcuboot.py status, confirm the trial or reset to revert.'
+    [ "$secondary" = ffffffffffffffffffffffffffffffff ] || fail "$busy"
+    running=no
+    case "$mailbox" in
+        464c5931*00000000) running=yes ;;
+        464c5931*) fail "$busy" ;;
+    esac
+    if ! printf '%s\n' "$primary" | grep -Eq '^f{96}$'; then
+        [ "$running" = yes ] && printf '%s\n' "$primary" | grep -Eq '^01.{30}01.{30}10002de15d29410b8d77679c110f1f8a$' ||
+            fail "$busy"
+    fi
+    if [ "$size" -gt 0 ]; then
+        [ "$running" = yes ] && [ -f "$work/boot" ] && [ "$(wc -c < "$work/boot")" -eq "$size" ] ||
+            fail 'APP-only requires a running confirmed APP and matching BOOT. Use the full package first.'
+        actual=$(file_sha "$work/boot") || fail 'Cannot verify BOOT.'
+        [ "$actual" = "$expected" ] || fail 'APP-only requires a matching BOOT. Use the full package first.'
+    fi
+}
+
+first=1
+if [ "$(sed -n '1p' "$work/source")" = qc ]; then
+    guard=$(sed -n '2s|^// MCUboot ||p' "$work/source")
+    check_mcuboot "${guard%% *}" "${guard#* }"
+    first=3
+fi
 script="$work/download.jlink"
 receipt="$work/completed.log"
 {
-    sed '$d' "$work/source" && printf 'Log "%s"\nqc\n' "$receipt"
+    sed -n "${first},\$ { \$!p; }" "$work/source"  && printf 'Log "%s"\nqc\n' "$receipt"
 } > "$script" || fail 'Cannot prepare commands. Check temporary storage.'
 
 printf 'Programming %s using %s at %s kHz.\n' "$device" "$interface" "$speed"

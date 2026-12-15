@@ -236,6 +236,77 @@ exit 0
         self.assertEqual(missing.returncode, 127)
         self.assertIn("install SEGGER J-Link Commander", missing.stderr)
 
+    @unittest.skipIf(os.name == "nt", "POSIX Commander launcher")
+    def test_mcx_guard_posix_with_trailing_tmp_separator(self):
+        if __package__:
+            from .test_jlink_offline_windows import FIXTURE
+        else:
+            from test_jlink_offline_windows import FIXTURE
+        compiler = shutil.which("gcc")
+        if not compiler:
+            self.skipTest("gcc required for Commander stand-in")
+        commander = self.project / "jlink"
+        subprocess.run([compiler, "-std=c11", "-x", "c", "-", "-o", commander],
+                       input=FIXTURE, text=True, check=True)
+        extracted = self._unpack()
+        commands = "qc\n// MCUboot 0 -\nr\nh\nloadfile \"APP.signed.bin\" 0x10000\nr\ng\nqc\n"
+        (extracted / "download.jlink").write_text(commands)
+        (extracted / "jlink-settings.tsv").write_text(provider._settings_table(self.settings, commands))
+        env = dict(os.environ, TMPDIR=str(self.project) + "/", JLINK_EXE=str(commander))
+        for mode in ("trial", "pending", "swap", "ok"):
+            with self.subTest(mode=mode):
+                env["FLY_TEST_STOP"] = mode
+                result = subprocess.run(["sh", extracted / "burn.sh"], cwd=self.project, env=env,
+                                        capture_output=True, text=True, timeout=10)
+                self.assertIn("SaveBin", result.stdout)
+                self.assertNotIn("//fly-jlink", result.stdout)
+                if mode == "ok":
+                    self.assertEqual(result.returncode, 0, (result.stderr, result.stdout))
+                    self.assertIn('J-Link>loadfile', result.stdout)
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("MCUboot update active", result.stderr)
+                    self.assertNotIn("J-Link>loadfile", result.stdout)
+
+    def test_mcx_project_protects_confirmation_and_boot_binding(self):
+        digest = sha256(b"BOOT").hexdigest()
+        app = dict(name="APP", address="0x10000", bin=dict(size=4000),
+                   mcuboot=dict(boot_size=4, boot_sha256=digest))
+        manifest = dict(chip="MCXN947", partitions=[app])
+        self.assertEqual(provider._mcx_guard(manifest), f"4 {digest}")
+        boot = dict(name="BOOT", address="0x0", bin=dict(size=4, sha256=digest))
+        manifest["partitions"].append(boot)
+        self.assertEqual(provider._mcx_guard(manifest), "0 -")
+        boot["bin"]["size"] += 1
+        with self.assertRaisesRegex(ProviderError, "different BOOT"):
+            provider._mcx_guard(manifest)
+
+        def check(mode, guard):
+            def save(args):
+                folder = Path(args[-1]).parent
+                mailbox = bytearray(36)
+                mailbox[:4] = b"FLY1"
+                mailbox[32] = 4 if mode == "trial" else 0
+                (folder / "mailbox").write_bytes(mailbox)
+                primary = bytearray(b"\xff" * 48)
+                if mode in ("swap", "confirmed"):
+                    primary[32:] = bytes.fromhex("10002de15d29410b8d77679c110f1f8a")
+                    if mode == "confirmed":
+                        primary[0] = primary[16] = 1
+                (folder / "primary").write_bytes(primary)
+                (folder / "secondary").write_bytes((b"\x00" if mode == "pending" else b"\xff") * 16)
+                (folder / "boot").write_bytes(b"BOOT")
+                return 0
+            with patch.object(provider, "run_child", side_effect=save):
+                provider._check_mcx_state(Path("JLinkExe"), self.settings, self.project, guard)
+        for mode in ("pending", "trial", "swap"):
+            with self.assertRaisesRegex(ProviderError, "update active"):
+                check(mode, "0 -")
+        check("confirmed", f"4 {digest}")
+        check("idle", "0 -")
+        with self.assertRaisesRegex(ProviderError, "matching BOOT"):
+            check("confirmed", "4 " + "0" * 64)
+
     def _build_rtt_elf(self, name, flash, rtt, *, strip_all=False, section_flags="aw"):
         build = self.project / "build"
         build.mkdir(exist_ok=True)

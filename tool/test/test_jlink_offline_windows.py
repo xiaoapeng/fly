@@ -79,6 +79,26 @@ int main(int argc, char **argv)
             printf("J-Link>%s", line);
             if (mode && strcmp(mode, "early") == 0) break;
             if (mode && strcmp(mode, "partial") == 0 && !strncmp(line, "loadfile ", 9)) break;
+            if (!strncmp(line, "SaveBin ", 8)) {
+                char *first = strchr(line, '"'), *last = strrchr(line, '"');
+                if (!first || first == last) return 96;
+                unsigned int addr, length;
+                if (sscanf(last + 1, ", %x, %x", &addr, &length) != 2 || length > 48) return 97;
+                *last = '\0';
+                unsigned char data[48];
+                memset(data, 0xff, sizeof data);
+                if (addr == 0x20054000) {
+                    memset(data, 0, sizeof data);
+                    memcpy(data, "FLY1", 4);
+                    if (mode && !strcmp(mode, "trial")) data[32] = 4;
+                }
+                if (addr == 0x131ff0 && mode && !strcmp(mode, "pending")) data[0] = 0x10;
+                if (addr == 0x3ffd0 && mode && !strcmp(mode, "swap")) data[32] = 0x10;
+                FILE *state = fopen(first + 1, "wb");
+                if (!state) return 98;
+                fwrite(data, 1, length, state);
+                fclose(state);
+            }
             if (!strncmp(line, "Log ", 4) || !strncmp(line, "log ", 4)) {
                 char *first = strchr(line, '"'), *last = strrchr(line, '"');
                 if (!first || first == last) return 94;
@@ -177,6 +197,23 @@ class OfflineWindowsLauncherTests(unittest.TestCase):
         self.assertIn("original native error", failure.stderr)
         self.assertIn("programming and verifying firmware", failure.stderr)
         self.assertNotIn("Press Enter", failure.stdout)
+
+    def test_mcx_preflight_without_sdk(self):
+        settings = ("MCXN947_M33_0", "SWD", "4000", "-1,-1")
+        commands = "qc\n// MCUboot 0 -\nr\nh\nloadfile \"APP.signed.bin\" 0x10000\nr\ng\nqc\n"
+        (self.root / "download.jlink").write_bytes(commands.encode("ascii"))
+        (self.root / "jlink-settings.tsv").write_bytes(provider._settings_table(settings, commands).encode("ascii"))
+        for mode in ("trial", "pending", "swap", "ok"):
+            with self.subTest(mode=mode):
+                result = self.invoke("burn", "--nowait", stop=mode)
+                self.assertIn("SaveBin", result.stdout)
+                if mode == "ok":
+                    self.assertEqual(result.returncode, 0, (result.stderr, result.stdout))
+                    self.assertIn('J-Link>loadfile', result.stdout)
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("MCUboot update active", result.stderr)
+                    self.assertNotIn("J-Link>loadfile", result.stdout)
 
     def test_incomplete_command_file_cannot_reuse_a_previous_success(self):
         self.assertEqual(self.invoke("burn", "--nowait").returncode, 0)
