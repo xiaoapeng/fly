@@ -207,7 +207,7 @@ exit 0
                     if code:
                         with self.assertRaises(ProviderError) as failure:
                             provider.flash_run(*args)
-                        self.assertEqual(failure.exception.code, "TOOL_FAILED")
+                        self.assertEqual(failure.exception.code, "TOOL_FAILED" if mode == "error" else "EXECUTION_ERROR")
                         self.assertEqual(failure.exception.exit_code, code)
                     else:
                         result = provider.flash_run(*args)

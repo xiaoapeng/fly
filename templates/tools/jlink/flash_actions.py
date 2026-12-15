@@ -77,12 +77,12 @@ def _check_mcx_state(commander, settings, folder, guard):
         raise tool_failed("J-Link MCUboot state check", status)
     serials = re.findall(r"^S/N:[ \t]*([1-9][0-9]*)[ \t]*$", report, re.MULTILINE)
     if len(serials) != 1:
-        raise ProviderError("TOOL_FAILED", "Cannot identify one J-Link probe. No firmware programmed.")
+        raise ProviderError("EXECUTION_ERROR", "Cannot identify one J-Link probe. No firmware programmed.")
     state = {}
     for name, (_, length) in reads.items():
         file = folder / name
         if not file.is_file() or file.stat().st_size != length:
-            raise ProviderError("TOOL_FAILED", f"Cannot read MCUboot {name}. No firmware programmed.")
+            raise ProviderError("EXECUTION_ERROR", f"Cannot read MCUboot {name}. No firmware programmed.")
         state[name] = file.read_bytes()
     mailbox = state["mailbox"]
     # Identify the installed firmware independently of the incoming package.
@@ -105,10 +105,15 @@ def _check_mcx_state(commander, settings, folder, guard):
     idle = (sp == 0x2005ffe0 and signed and state["phase"] == b"\x03\0\0\0" and running
             and mailbox[32:] == bytes(4) and mailbox[4:8] == mailbox[8:12] and (blank or confirmed))
     if state["secondary"] != b"\xff" * 16 or not (plain or factory or idle):
-        raise ProviderError("TOOL_FAILED", "MCUboot update active or state unknown. Check mcuboot.py status; "
-                            "confirm the trial or reset to revert before programming.")
+        reason = "MCUboot update active or state unknown"
+        if running and mailbox[32:] == b"\x04\0\0\0":
+            reason = "MCUboot update active (trial)"
+        raise ProviderError("INCOMPATIBLE_TARGET", f"{reason}. No firmware programmed. "
+                            "Run python3 mcuboot.py status from the MCUboot project. "
+                            "For a trial, run python3 mcuboot.py confirm to keep it or "
+                            "python3 mcuboot.py reset to roll back before programming.")
     if int(size) and (not idle or hashlib.sha256(state["boot"]).hexdigest() != digest):
-        raise ProviderError("TOOL_FAILED", "APP-only requires the matching BOOT and a running confirmed APP. "
+        raise ProviderError("INCOMPATIBLE_TARGET", "APP-only requires the matching BOOT and a running confirmed APP. "
                             "For initial installation use flash-run default.")
     # Re-read the approved snapshot in the exclusive programming session.
     # With ExitOnError=1 a mismatch exits before the first reset/halt. Check
@@ -190,7 +195,7 @@ def flash_run(request, path, manifest, settings):
         if status:
             raise tool_failed("J-Link Commander", status)
         if not completion.is_file() or not completion.stat().st_size:
-            raise ProviderError("TOOL_FAILED", "J-Link programming and verification not confirmed. "
+            raise ProviderError("EXECUTION_ERROR", "J-Link programming and verification not confirmed. "
                                 "Check for interruption, probe connection, target power and writable "
                                 "temporary storage before retrying.")
     return {
