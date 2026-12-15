@@ -80,6 +80,11 @@ int main(int argc, char **argv)
             printf("J-Link>%s", line);
             if (mode && strcmp(mode, "early") == 0) break;
             if (mode && strcmp(mode, "partial") == 0 && !strncmp(line, "loadfile ", 9)) break;
+            if (!strncmp(line, "VerifyBin ", 10) && mode && !strcmp(mode, "race")
+                && strstr(line, "0x20054000")) {
+                fclose(script);
+                return 99;
+            }
             if (!strncmp(line, "SaveBin ", 8)) {
                 char *first = strchr(line, '"'), *last = strrchr(line, '"');
                 if (!first || first == last) return 96;
@@ -209,11 +214,16 @@ class OfflineWindowsLauncherTests(unittest.TestCase):
                     "r\nh\nloadfile \"APP.signed.bin\" 0x10000\nr\ng\nqc\n")
         (self.root / "download.jlink").write_bytes(commands.encode("ascii"))
         (self.root / "jlink-settings.tsv").write_bytes(provider._settings_table(settings, commands).encode("ascii"))
-        for mode in ("trial", "pending", "swap", "busy", "ok"):
+        for mode in ("trial", "pending", "swap", "busy", "race", "ok"):
             with self.subTest(mode=mode):
                 result = self.invoke("burn", "--nowait", stop=mode)
                 self.assertIn("SaveBin", result.stdout)
-                if mode == "ok":
+                if mode == "race":
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout.count("J-Link>VerifyBin"), 3)
+                    self.assertNotRegex(result.stdout, r"J-Link>(r\s|h\s|loadfile)")
+                elif mode == "ok":
+                    self.assertEqual(result.stdout.count("J-Link>VerifyBin"), 3)
                     self.assertEqual(result.returncode, 0, (result.stderr, result.stdout))
                     self.assertIn('J-Link>loadfile', result.stdout)
                     self.assertEqual(self.arguments()[:2], ["-SelectEmuBySN", "1234"])

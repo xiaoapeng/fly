@@ -135,6 +135,13 @@ fi
 script="$work/download.jlink"
 receipt="$work/completed.log"
 {
+    # Check again in the programming session before any reset or halt.
+    if [ "$first" -gt 1 ]; then
+        if [ "$size" -gt 0 ]; then printf 'VerifyBin "%s/boot", 0x0\n' "$work" || exit 1; fi
+        printf 'VerifyBin "%s/secondary", 0x131ff0\n' "$work" || exit 1
+        printf 'VerifyBin "%s/primary", 0x3ffd0\n' "$work" || exit 1
+        printf 'VerifyBin "%s/mailbox", 0x20054000\n' "$work" || exit 1
+    fi
     sed -n "${first},\$ { \$!p; }" "$work/source" && printf 'Log "%s"\nqc\n' "$receipt"
 } > "$script" || fail 'Cannot prepare commands. Check temporary storage.'
 

@@ -204,6 +204,14 @@ try {
             }
             $serial = Confirm-McxState $bootSize $bootHash
             $nativeArgs = @('-SelectEmuBySN', $serial) + $nativeArgs
+            # ExitOnError checks the captured state before reset or halt.
+            $checks = @(
+                if ([int]$bootSize -gt 0) { "VerifyBin `"$(Join-Path $burnWork boot)`", 0x0" }
+                "VerifyBin `"$(Join-Path $burnWork secondary)`", 0x131ff0"
+                "VerifyBin `"$(Join-Path $burnWork primary)`", 0x3ffd0"
+                "VerifyBin `"$(Join-Path $burnWork mailbox)`", 0x20054000"
+            )
+            $commands = ($checks -join "`n") + "`n" + $commands
         }
         [IO.File]::WriteAllText($scriptPath, $commands, [Text.UTF8Encoding]::new($false))
         $stage = 'programming and verifying firmware'
