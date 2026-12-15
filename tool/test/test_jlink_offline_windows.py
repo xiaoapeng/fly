@@ -255,10 +255,10 @@ class OfflineWindowsLauncherTests(unittest.TestCase):
         self.assertFalse(self.argv.exists())
 
     def test_rtt_ambiguous_selected_shared_and_scanning(self):
-        self.addresses.write_text("APP\tv1.2.3\t0x20001000\nBOOT\tv1.0.0\t0x20002000\n", encoding="ascii")
+        self.addresses.write_text("APP\tv1.2.3+4\t0x20001000\nBOOT\tv1.0.0\t0x20002000\n", encoding="ascii")
         ambiguous = self.invoke("log", "--nowait")
         self.assertEqual(ambiguous.returncode, 2, (ambiguous.stdout, ambiguous.stderr))
-        self.assertIn("APP v1.2.3 at 0x20001000", ambiguous.stderr)
+        self.assertIn("APP v1.2.3+4 at 0x20001000", ambiguous.stderr)
         self.assertIn("BOOT v1.0.0 at 0x20002000", ambiguous.stderr)
         self.assertFalse(self.argv.exists())
 
