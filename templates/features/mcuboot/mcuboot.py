@@ -77,6 +77,10 @@ def connect(serial):
         lib.JLINKARM_Close()
 
 
+class MailboxReadError(RuntimeError):
+    """SWD memory reads may be unavailable briefly during target reset."""
+
+
 class Probe:
     def __init__(self, lib):
         self.lib = lib
@@ -84,7 +88,7 @@ class Probe:
     def read(self):
         data = ctypes.create_string_buffer(HEADER.size)
         if self.lib.JLINKARM_ReadMemEx(MAILBOX, len(data), data, 4) != len(data):
-            raise RuntimeError("Cannot read MCUboot application mailbox")
+            raise MailboxReadError("Cannot read MCUboot application mailbox")
         return HEADER.unpack(data.raw)
 
     def write(self, offset, data):
@@ -99,8 +103,40 @@ def describe(header):
     return f"version={version} state={state} received={header[9]} flash_error={header[14]:#x}"
 
 
+def check_result(header):
+    result = header[7]
+    if result:
+        reason = ERRORS[result] if result < len(ERRORS) else f"device error {result}"
+        raise RuntimeError(f"{reason}: {describe(header)}")
+
+
+def wait_for_app(probe, reset_sequence=None):
+    # Boot publishes MAGIC last. After RESET the previous APP can disappear
+    # before its ACK is readable. Wait for a fresh mailbox, never replay RESET.
+    deadline = time.monotonic() + (5 if reset_sequence is None else 60)
+    last_error = None
+    while time.monotonic() < deadline:
+        try:
+            header = probe.read()
+            last_error = None
+        except MailboxReadError as error:
+            last_error = error
+        else:
+            if header[0] == MAGIC:
+                if reset_sequence is None or header[1] == header[2] == 0:
+                    return header
+                if header[2] == reset_sequence:
+                    check_result(header)
+        time.sleep(0.1)
+    if last_error:
+        raise last_error
+    if reset_sequence is not None:
+        raise RuntimeError("APP did not restart. Check BOOT RTT for image rejection or recovery.")
+    raise RuntimeError("MCUboot APP not ready. Check BOOT RTT or run flash-run for initial installation.")
+
+
 def command(probe, code, data=b"", offset=0, total=0):
-    before = probe.read()
+    before = wait_for_app(probe) if code == STATUS else probe.read()
     if before[0] != MAGIC:
         raise RuntimeError("MCUboot APP not ready. Check BOOT RTT or run flash-run for initial installation.")
     if before[1] != before[2]:
@@ -110,33 +146,21 @@ def command(probe, code, data=b"", offset=0, total=0):
         probe.write(HEADER.size, data)
     probe.write(12, struct.pack("<4I", code, offset, len(data), total))
     probe.write(4, struct.pack("<I", sequence))
+    if code == RESET:
+        return wait_for_app(probe, sequence)
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         header = probe.read()
         if header[0] == MAGIC and header[2] == sequence:
-            result = header[7]
-            if result:
-                reason = ERRORS[result] if result < len(ERRORS) else f"device error {result}"
-                raise RuntimeError(f"{reason}: {describe(header)}")
+            check_result(header)
             return header
-        if code == RESET and (header[0] != MAGIC or header[1] != sequence):
-            return None
         time.sleep(0.005)
     raise RuntimeError(f"Timeout waiting for command {code}. Check BOOT RTT and query status.")
 
 
 def restart(probe):
     command(probe, RESET)
-    deadline = time.monotonic() + 60
-    while time.monotonic() < deadline:
-        time.sleep(0.1)
-        try:
-            header = probe.read()
-        except RuntimeError:
-            continue  # SWD reads can fail during reset.
-        if header[0] == MAGIC and header[1] == header[2] == 0:
-            return command(probe, STATUS)
-    raise RuntimeError("APP did not restart. Check BOOT RTT for image rejection or recovery.")
+    return command(probe, STATUS)
 
 
 def read_image(path):
