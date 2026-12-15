@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import runpy
 import signal
 import subprocess
 import sys
@@ -9,6 +10,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'python'))
 
@@ -138,6 +140,46 @@ class RenodeRunTests(unittest.TestCase):
         records = list((self.root / 'image' / 'logs').rglob('record.json'))
         self.assertEqual(len(records), 1)
         return records[0], read_json(records[0])
+
+    def test_rtt_registration_uses_each_partition_and_falls_back_to_debug(self):
+        renode = SDK / 'templates/tools/renode'
+        boot = self.partition('BOOT', '0x0', b'boot')
+        self.app['address'] = '0x10000'
+        for part in (boot, self.app):
+            part['symbols'] = {}
+            for role in ('elf', 'debug_file'):
+                path = self.root / f"{part['name']}.{role}"
+                path.write_bytes(path.name.encode())
+                part['symbols'][role] = {'path': path.name}
+        with patch.dict(os.environ, FLY_SDK_DIR=str(SDK)), patch.object(sys, 'path', [str(renode), *sys.path]):
+            actions = runpy.run_path(str(renode / 'actions.py'))
+        elf = Mock()
+        with patch.dict(actions['_base_script'].__globals__, ElfImage=elf):
+            lookup = elf.return_value.writable_symbol_addresses
+            lookup.side_effect = [[], [0x20050000], [0x20000100, 0x20050000]]
+            script = actions['_base_script'](self.root / 'manifest.json', {'partitions': [self.app, boot]},
+                                             self.root / 'model.repl')
+        self.assertEqual(elf.call_args_list, [call(b'BOOT.elf'), call(b'BOOT.debug_file'), call(b'APP.elf')])
+        self.assertEqual(lookup.call_args_list, [call('_SEGGER_RTT')] * 3)
+        self.assertEqual([cmd for cmd in script if cmd.startswith('fly_register_rtt ')],
+                         ['fly_register_rtt 0x20050000', 'fly_register_rtt 0x20000100'])
+
+    def test_uninitialized_first_rtt_block_does_not_hide_next_channel(self):
+        modules = {name: Mock() for name in ('clr', 'System', 'System.IO', 'System.Security.Cryptography',
+                                            'System.Threading')}
+        monitor = Mock()
+        bus = monitor.Machine.SystemBus
+        bus.ReadBytes.side_effect = [bytes(10), b'SEGGER RTT', b'hello']
+        bus.ReadDoubleWord.side_effect = [0x3000, 1024, 5, 0]
+        modules['System'].Convert.ToBase64String.return_value = 'aGVsbG8='
+        with patch.dict(sys.modules, modules):
+            helpers = runpy.run_path(str(SDK / 'templates/tools/renode/rtt_monitor.py'), {'monitor': monitor})
+            helpers['mc_fly_register_rtt'](0x1000)
+            helpers['mc_fly_register_rtt'](0x2000)
+            helpers['mc_fly_drain_rtt']()
+        self.assertEqual(bus.ReadBytes.call_args_list, [call(0x1000, 10), call(0x2000, 10), call(0x3000, 5)])
+        bus.WriteDoubleWord.assert_called_once_with(0x2000 + 40, 5)
+        modules['System'].Console.WriteLine.assert_called_once_with('FLY_RTT64 aGVsbG8=')
 
     def test_streams_and_follows_until_timed_run_finishes(self):
         runner, run_output = self.start('175', 'run')
