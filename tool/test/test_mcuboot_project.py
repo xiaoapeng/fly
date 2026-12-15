@@ -127,7 +127,12 @@ class ProjectTests(unittest.TestCase):
         self.assertIn(BOOT, json.loads((first / "fly.project.json").read_text())["packs"])
         for path in ("mcuboot.py", "mcuboot/project.cmake", "app/biz/update.c", "mcuboot/public.pem"):
             self.assertTrue((first / path).is_file(), path)
-        self.assertIn("python3 mcuboot.py upgrade", (first / "README.md").read_text(encoding="utf-8"))
+        for guide in (first / "README.md", first / "mcuboot/README.md"):
+            text = guide.read_text(encoding="utf-8")
+            for command in ("python3 mcuboot.py upgrade", "./build.sh make_img --via jlink --artifact",
+                            "./log.sh --partition BOOT", "./log.sh --partition APP"):
+                self.assertIn(command, text)
+            self.assertNotIn("./build.sh export", text)
         private = first / ".fly-dev-keys/private.pem"
         digest = sha256(private.read_bytes()).digest()
         self.create("first", "--mcuboot", success=False)

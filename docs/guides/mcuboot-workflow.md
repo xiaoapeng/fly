@@ -35,7 +35,11 @@ cd ..\fly-project\signed-demo
 ./build.sh log
 ```
 
-用 RTT 查看 BOOT 验证的版本和 APP 的运行状态。烧录和升级前先退出日志读取工具，释放探针。生产或其他离线工位可解压 J-Link ZIP，按原包直接烧录。该工位无须配置 FLY、imgtool 或签名私钥。 [J-Link 离线包](application-workflow.md#使用-j-link-离线包)
+`./build.sh log` 默认读取 APP 的 RTT。首次启动时可看到 `[APP] MCUboot version 1.0.0+0 state=confirmed`。如果错过了启动消息，按 Ctrl+C 退出，然后用 `python3 mcuboot.py status` 查询运行版本和确认状态。切换日志、烧录或升级前都要先退出当前读取工具，释放探针。
+
+要查看 BOOT 的启动、安装、回退或拒绝原因，请解压 `image/exports/jlink/default/` 下与板上固件匹配的 J-Link ZIP。在解压目录运行 `./log.sh --partition BOOT`，查看 APP 时改用 `./log.sh --partition APP`。Windows 使用 `log.bat --partition BOOT` 或 `log.bat --partition APP`。每次读取都会追加到解压目录的 `log.txt`。仅含 APP 的包没有 BOOT 符号。
+
+生产或其他离线工位可解压 J-Link ZIP，按原包直接烧录。该工位无须配置 FLY、imgtool 或签名私钥。 [J-Link 离线包](application-workflow.md#使用-j-link-离线包)
 
 ## 同一次发布的交付方式
 
