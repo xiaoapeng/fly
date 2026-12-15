@@ -2,47 +2,33 @@
 
 ## 1. Scheduler 选择器
 
-```
-choice PACKAGE_SCHEDULER
-    default PACKAGE_SCHEDULER_FREERTOS if PACKAGE_SCHEDULER_REQUIRE_FREERTOS
-    default PACKAGE_SCHEDULER_EVENTHUB_OS if PACKAGE_SCHEDULER_REQUIRE_EVENTHUB_OS
-    default PACKAGE_SCHEDULER_NONE
-    PACKAGE_SCHEDULER_NONE          → 无 scheduler（bare-metal main loop）
-    PACKAGE_SCHEDULER_EVENTHUB_OS   → eventhub-os（cooperative signal/slot framework）
-    PACKAGE_SCHEDULER_FREERTOS      → depends on ARCH_CPU_FAMILY_CORTEX_M
-                                       FreeRTOS（preemptive kernel）
-```
+[调度器 Kconfig](../../package/scheduler/Kconfig) 用 `choice PACKAGE_SCHEDULER` 在裸机循环（`NONE`）、协作式 eventhub-os（`EVENTHUB_OS`）和抢占式 FreeRTOS（`FREERTOS`）中选择一项。
 
-- `PACKAGE_SCHEDULER` 负责互斥选择。没有显式选择或请求时，默认使用 `NONE`。
-- 自定义应用在 Kconfig 中可 `select PACKAGE_SCHEDULER_REQUIRE_<leg>`，由条件 `default` 选择对应支路。显式写入 `defconfig` 的选择优先于请求位。 [Kconfig 规则](kconfig-rules.md)
-- 手工 dual-pin 时（`CONFIG_PACKAGE_SCHEDULER_EVENTHUB_OS=y` + `CONFIG_PACKAGE_SCHEDULER_FREERTOS=y`），kconfiglib 归一为 `scheduler/Kconfig` 中声明顺序靠后的 leg（FreeRTOS）。
+- **模板指定了调度器**时，先查[所选包的要求](#2-生成模板的配置)。显式关闭必需成员或同时请求另一个成员，配置会报错并指出声明要求的包。
+- **模板允许选择**时，显式选择的可用成员优先。没有显式选择时，依次检查 `PACKAGE_SCHEDULER_REQUIRE_FREERTOS` 和 `PACKAGE_SCHEDULER_REQUIRE_EVENTHUB_OS` 请求位，取首个满足条件且可用的成员，最后回退到 `NONE`。自定义应用设置默认值见 [Kconfig 规则 R2](kconfig-rules.md#r2-用请求位表达跨模块的默认选择)。
+- **FreeRTOS 不可选**时，核对所选架构的内核类型和 NVIC 优先级位数。Cortex-M4/M7 还要核对硬件 FPU 和浮点 ABI，Cortex-M33 要核对 TrustZone 模式。支持的组合见 [FreeRTOS 端口映射](../../package/scheduler/freertos/README.md#generic-fact--port-mapping)。
 
 ## 2. 生成模板的配置
 
-工程生成器从包清单的默认配置和板卡数据生成应用的 `defconfig`。应用根目录的 `Kconfig` 引入 SDK 的架构和组件配置。构建从应用的 `CMakeLists.txt` 进入，生成的 Kconfig 文件位于 `build/config/`。
+下表列出 APP 及其依赖通过 `config_requires` 指定的必需项。两个 nanosig 模板通过[共享运行时包](../../templates/apps/shared/nanosig/pack.json)引入 `CONFIG_PACKAGE_NANOSIG=y`。
 
-| 模板 | 调度器 | 组件 |
-|---|---|---|
-| `baremetal` | `CONFIG_PACKAGE_SCHEDULER_NONE=y` | 依板卡配置 |
-| `baremetal-nanosig` | `CONFIG_PACKAGE_SCHEDULER_NONE=y` | `CONFIG_PACKAGE_NANOSIG=y` |
-| `freertos-nanosig` | `CONFIG_PACKAGE_SCHEDULER_FREERTOS=y` | `CONFIG_PACKAGE_NANOSIG=y` |
+| APP 清单 | 必需调度器 | nanosig |
+| --- | --- | --- |
+| [baremetal](../../templates/apps/baremetal/pack.json) | `CONFIG_PACKAGE_SCHEDULER_NONE=y` | 可选 |
+| [baremetal-nanosig](../../templates/apps/baremetal-nanosig/pack.json) | `CONFIG_PACKAGE_SCHEDULER_NONE=y` | 必需 |
+| [freertos-nanosig](../../templates/apps/freertos-nanosig/pack.json) | `CONFIG_PACKAGE_SCHEDULER_FREERTOS=y` | 必需 |
 
-从 SDK 根目录执行 `python3 tool/test/check_standalone_projects.py --matrix config`，可验证 CI 覆盖的板卡模板组合均选中对应架构和调度器，并且没有 Kconfig 警告。 [模板说明](../../templates/README.md) · [CI 流程](../CI.md)
+切换调度器前，先调整依赖原调度器的源码及所属包清单。已有工程读取应用内的 `tool/packs/<包 ID>/pack.json`。首次配置加载 `defconfig`，后续构建优先读取 `build/config/.config`。修改 `defconfig` 后，按 [Kconfig 规则 R6](kconfig-rules.md#r6-新增应用配置) 重新加载并检查实际选中项。
 
 ## 3. 子包 Kconfig 与 CMake
 
-调度器 Kconfig 按以下条件加载子包，子包内部也用所选调度器限制选项可见性。
-
-- `package/scheduler/eventhub-os/Kconfig` → `if PACKAGE_SCHEDULER_EVENTHUB_OS`
-- `package/scheduler/freertos/Kconfig` → `if PACKAGE_SCHEDULER_FREERTOS`
-
-组件的 `CMakeLists.txt` 按 `CONFIG_PACKAGE_SCHEDULER_*` 决定拉取源码和注册目标。裸机应用使用 `NONE` 时，这两种调度器组件均保持禁用。
+调度器 Kconfig 用 `if` 控制两个子包的菜单可见性。[上层 CMake](../../package/scheduler/CMakeLists.txt) 始终进入两个子目录，各子包再根据对应的 `CONFIG_PACKAGE_SCHEDULER_*` 开关拉取源码和注册目标。选中 `NONE` 时，两者均跳过拉取和注册。
 
 ## 4. FreeRTOS 链接与中断
 
-应用通过 `fly_link_package_libraries()` 链接 FreeRTOS 对象库，并沿 `PUBLIC` 依赖获得配置头文件和编译定义。构建目标、端口选择和断言处理见包内说明。 [FreeRTOS 包说明](../../package/scheduler/freertos/README.md)
+应用通过 `fly_link_package_libraries()` 链接 FreeRTOS 对象库，沿 `PUBLIC` 依赖获得配置头文件和编译定义。排查目标注册或断言处理见 [FreeRTOS 包说明](../../package/scheduler/freertos/README.md)。
 
-FRDM-MCXN947 的裸机 nanosig 模板把板卡的 SysTick 时基加入构建。FreeRTOS 模板由 FreeRTOS port 接管 SysTick。 [裸机时基配置](../../templates/apps/baremetal-nanosig/app/configure.cmake)
+FRDM-MCXN947 的[裸机 nanosig 模板](../../templates/apps/baremetal-nanosig/app/configure.cmake)使用板卡的 SysTick 时基。FreeRTOS 模板由内核端口接管 SysTick。切换时确认只有所选实现提供 `SysTick_Handler` 强符号。
 
 ## 5. 历史迁移名册
 
@@ -51,10 +37,8 @@ FRDM-MCXN947 的裸机 nanosig 模板把板卡的 SysTick 时基加入构建。F
 <a name="当时新增的-freertos-示例"></a>
 <a name="当时的中断及组件边界"></a>
 
-早期 `project/` 工程的 defconfig 和 Kconfig 变更见 [迁移名册](../plans/scheduler-os-merge.md#历史迁移名册)。
+早期 `project/` 工程的配置变更见[迁移名册](../plans/scheduler-os-merge.md#历史迁移名册)，最初的 MCXN947 适配见 [FreeRTOS 首次移植设计](../design/freertos-port.md)。
 
 ## 6. 相关文档
 
-- [Kconfig 硬性规则](kconfig-rules.md)
-- [FreeRTOS 首次移植设计](../design/freertos-port.md)
-- [FreeRTOS queue-set 后端](../design/queueset-backend.md)
+排查 watcher 生命周期、队列容量或 ISR 通知时，查阅 [FreeRTOS queue-set 后端](../design/queueset-backend.md)。
