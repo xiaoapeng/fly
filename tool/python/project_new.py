@@ -26,6 +26,7 @@ from vscode_project import write_vscode_scaffold
 import user_guidance
 
 
+MCUBOOT_PACK = "support/mcuboot"
 PROJECT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 GIT_COMMIT = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 SSH_ORIGIN = re.compile(r"[\w.-]+@([\w.-]+):([^\s]+)")
@@ -43,10 +44,9 @@ def add_parser(subparsers, registry):
     add_target_options(parser, registry)
     parser.add_argument("--mcuboot", action="store_true",
                         help="Enable MCUboot with J-Link. Use FLY_MCUBOOT_SIGNING_KEY or create a new test key.")
-    tools = parser.add_mutually_exclusive_group()
-    tools.add_argument("--pack", action="append", choices=[p.id for p in registry.values() if p.kind == "tool"],
-                       help="Choose a tool pack. Repeat to select more.")
-    tools.add_argument("--no-tools", action="store_true", help="Generate without any tool packs.")
+    parser.add_argument("--pack", action="append", choices=[p.id for p in registry.values() if p.selectable],
+                        help="Choose a tool or selectable support pack. Repeat to select more.")
+    parser.add_argument("--no-tools", action="store_true", help="Require the selection to include no tool packs.")
     parser.add_argument("--default", metavar="ACTION=PROVIDER", action="append", default=[],
                         help="Set an explicit provider default. Repeat for different actions.")
     parser.add_argument("--output", type=Path,
@@ -81,15 +81,18 @@ def list_packs(registry, args, scaffold):
             return 1
         ids = {item for pair in pairs for item in pair}
         ids.update(
-            tool for tool in available.tools if any(available.is_available(*pair, tool) for pair in pairs)
+            pack_id for pack_id in available.options if any(available.is_available(*pair, pack_id) for pair in pairs)
         )
         ids.update(pack.id for pack in dependency_order(registry.__getitem__, sorted(ids)))
         packs = (pack for pack in packs if pack.id in ids)
     for pack in packs:
         print(f"{pack.id} — {pack.label}")
-        for key in ("provides", "requires", "dependencies"):
+        for key in ("provides", "requires", "dependencies", "conflicts"):
             if pack.data.get(key):
                 print(f"  {key}: {', '.join(pack.data[key])}")
+        allowed_tools = pack.data.get("compatibility", {}).get("tools")
+        if allowed_tools is not None:
+            print(f"  compatible tools: {', '.join(allowed_tools)}")
         for action in pack.data.get("actions", ()):
             print(f"  {action['name']} --via {action['provider']}: {action['help']}")
     return 0
@@ -123,7 +126,7 @@ def write_menu(path, registry, scaffold):
              '    option env="FLY_NEW_INITIAL_PATH"', '', 'config NEW_PATH', '    string "Project path"',
              '    default FLY_NEW_INITIAL_PATH', '    help',
              "      Use an absolute path, a path relative to the current directory, or ~/path.", ""]
-    choices = [key for key, pack in registry.items() if pack.kind != "support" or pack.data.get("selectable")]
+    choices = [key for key, pack in registry.items() if pack.kind in ("board", "app") or pack.selectable]
     symbols = {key: f"FLY_NEW_PACK_{index}" for index, key in enumerate(choices)}
     boards = [pack for pack in registry.values() if pack.kind == "board"]
     apps = [pack for pack in registry.values() if pack.kind == "app"]
@@ -134,7 +137,7 @@ def write_menu(path, registry, scaffold):
     def add_help(pack, actions=()):
         details = [
             f"{label}: {', '.join(pack.data[key])}"
-            for key, label in (("provides", "Provides"), ("requires", "Requires"))
+            for key, label in (("provides", "Provides"), ("requires", "Requires"), ("dependencies", "Includes"))
             if pack.data.get(key)
         ]
         details.extend(action["help"] for action in actions)
@@ -168,46 +171,33 @@ def write_menu(path, registry, scaffold):
         symbols[board] for board in valid_applications.get(app.id, ())
     ) or "n")
 
-    feature = "support/mcuboot"
-    if feature in symbols and "tool/jlink" in symbols:
-        pairs = [(board, app) for app, compatible in valid_applications.items()
-                 for board in compatible if available.is_available(board, app, feature, "tool/jlink")]
-        lines.extend((f"config {symbols[feature]}", f"    bool {quote(registry[feature].label)}",
-                      f"    depends on {condition(pairs)}",
-                      "    help", "      Includes J-Link. Installs missing imgtool 2.5.0 in the SDK environment.",
-                      "      Uses FLY_MCUBOOT_SIGNING_KEY or creates a test key. Back it up.",
-                      'comment "MCUboot requires FRDM-MCXN947 Core 0 and a nanosig application"',
-                      f"    depends on !({condition(pairs)})", ""))
-
     providers = {}
-    prior_tools = {}
-    tool_options = []
-    for pack in (pack for pack in registry.values() if pack.kind == "tool"):
-        valid_pairs = [
-            (board, app) for app, compatible_boards in valid_applications.items()
-            for board in compatible_boards if available.is_available(board, app, pack.id)
-        ]
-        depends = f"({condition(valid_pairs)})"
-        for earlier, earlier_pairs in prior_tools.items():
-            invalid = [
-                pair for pair in valid_pairs
-                if pair in earlier_pairs and not available.is_available(*pair, earlier, pack.id)
-            ]
-            if invalid:
-                depends += f" && !({symbols[earlier]} && ({condition(invalid)}))"
-        if feature in symbols and pack.id in registry[feature].data.get("conflicts", []):
-            depends += f" && !{symbols[feature]}"
-        prior_tools[pack.id] = set(valid_pairs)
-        tool_options.append((pack, depends))
-    if tool_options:
-        tool_pairs = sorted(set().union(*prior_tools.values()))
-        lines.extend(('menu "Tools"', f"    visible if {condition(tool_pairs)}"))
-        for pack, depends in tool_options:
+    prior_options = {}
+    for kind, title in (("support", "Features"), ("tool", "Tools")):
+        option_lines = []
+        option_pairs = set()
+        for pack in (pack for pack in registry.values() if pack.kind == kind and pack.selectable):
+            valid_pairs = {
+                (board, app) for app, compatible_boards in valid_applications.items()
+                for board in compatible_boards if available.is_available(board, app, pack.id)
+            }
+            option_pairs.update(valid_pairs)
+            depends = f"({condition(sorted(valid_pairs))})"
+            for earlier, earlier_pairs in prior_options.items():
+                includes_pack = any(item.id == pack.id for item in available.options.get(earlier, ()))
+                blocked = [pair for pair in sorted(valid_pairs & earlier_pairs)
+                           if includes_pack or not available.is_available(*pair, earlier, pack.id)]
+                if blocked:
+                    depends += f" && !({symbols[earlier]} && ({condition(blocked)}))"
+            prior_options[pack.id] = valid_pairs
+            option_lines.append((pack, depends))
+        if not option_lines:
+            continue
+        lines.extend((f"menu {quote(title)}", f"    visible if {condition(sorted(option_pairs))}"))
+        for pack, depends in option_lines:
             lines.extend((f"config {symbols[pack.id]}", f"    bool {quote(pack.label)}", f"    depends on {depends}"))
-            if feature in symbols and pack.id == "tool/jlink":
-                lines.append(f"    default y if {symbols[feature]}")
-            actions = [action for dependency in dependency_order(registry.__getitem__, [pack.id])
-                       for action in dependency.data.get("actions", ())] if prior_tools[pack.id] else []
+            actions = [action for dependency in available.options.get(pack.id, ())
+                       for action in dependency.data.get("actions", ())] if prior_options[pack.id] else []
             add_help(pack, actions)
             for action in actions:
                 providers.setdefault(action["name"], {}).setdefault(action["provider"], []).append(symbols[pack.id])
@@ -268,8 +258,6 @@ def select_interactively(registry, scaffold, default_path=None):
                 selected = kconfiglib.Kconfig(str(config), suppress_traceback=True)
                 selected.load_config(str(saved))
                 packs = [pack_id for pack_id, symbol in symbols.items() if selected.syms[symbol].tri_value == 2]
-                if feature_selected(packs) and "tool/jlink" not in packs:
-                    packs.append("tool/jlink")
                 defaults = {action: provider for symbol, (action, provider) in available_defaults.items()
                             if selected.syms[symbol].tri_value == 2}
                 try:
@@ -290,8 +278,8 @@ def select_interactively(registry, scaffold, default_path=None):
                     os.environ[key] = value
 
 
-def feature_selected(selection):
-    return "support/mcuboot" in selection
+def mcuboot_selected(composition):
+    return any(pack.id == MCUBOOT_PACK for pack in composition.packs)
 
 
 def shareable_origin(origin):
@@ -344,6 +332,8 @@ def pack_files(scaffold, composition):
         ".vscode/settings.json", ".vscode/tasks.json",
         *(project_pack_path(pack.id) for pack in composition.packs),
     }
+    if mcuboot_selected(composition):
+        reserved.update(("mcuboot/public.pem", ".fly-dev-keys"))
     destination_names.update(reserved)
     for item in files:
         local_path(scaffold, item.relative_to(scaffold).as_posix(), scaffold)
@@ -361,20 +351,24 @@ def pack_files(scaffold, composition):
             yield relative, source
 
 
+def support_config(composition, field):
+    values = {}
+    description = field[len("config_"):].replace("_", " ")
+    for pack in composition.packs:
+        for line in pack.data.get(field, ()):
+            symbol = assignment(line)
+            require(values.get(symbol, line) == line, pack.path, f"Conflicting support {description} for {symbol}")
+            values[symbol] = line
+    return values
+
+
 def render_defconfig(composition, files):
     template = composition.app.data["app"]
     lines = []
     if "board/defconfig" in files:
         lines.extend(files["board/defconfig"].read_text(encoding="utf-8").splitlines())
 
-    support_defaults = {}
-    for pack in composition.packs:
-        for line in pack.data.get("config_defaults", []):
-            symbol = assignment(line)
-            require(symbol not in support_defaults or line == support_defaults[symbol], pack.path,
-                    f"Conflicting support defaults for {symbol}")
-            support_defaults[symbol] = line
-    lines.extend(support_defaults.values())
+    lines.extend(support_config(composition, "config_defaults").values())
     template_config = "\n".join(template["config_defaults"])
     values = board_values(composition.board, composition.app)
     lines.extend(DEFCONFIG_TOKEN.sub(lambda match: values[match[1]], template_config).splitlines())
@@ -385,15 +379,14 @@ def render_defconfig(composition, files):
             resolved[symbol] = line
         elif line.strip() and not line.startswith("#"):
             raise ValueError(f"Invalid board defconfig entry: {line}")
+    for symbol, line in support_config(composition, "config_default_overrides").items():
+        if symbol in resolved:
+            resolved[symbol] = line
     for symbol, owners in composition.config_requirements.items():
         required = f"{symbol}=y"
         require(resolved.get(symbol, required) == required, ", ".join(owners),
                 f"Required {required} conflicts with the default {resolved.get(symbol)}")
         resolved[symbol] = required
-    if any(pack.id == "support/mcuboot" for pack in composition.packs):
-        heap = "CONFIG_PACKAGE_FREERTOS_TOTAL_HEAP_SIZE"
-        if heap in resolved:
-            resolved[heap] = f"{heap}=16384"
     return "\n".join(resolved.values()) + "\n"
 
 
@@ -406,13 +399,13 @@ def write_json(path, content):
     path.write_text(json.dumps(content, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def creation_guidance(destination, composition, selection):
+def creation_guidance(destination, composition):
     windows = os.name == "nt"
     command = "build" if composition.board.data["board"]["target_kind"] == "host" else "make_img"
     label = "build the native program" if command == "build" else "package your firmware"
     launcher = "build.bat" if windows else "./build.sh"
     cd = ("cd", "/d") if windows else ("cd", "--")
-    tools = [tool_name(pack) for pack in composition.packs if pack.kind == "tool" and pack.id in selection]
+    tools = [tool_name(pack) for pack in composition.packs if pack.kind == "tool"]
     try:
         enter = user_guidance.command_line((*cd, destination), windows=windows)
     except ValueError:
@@ -486,10 +479,10 @@ def generate(sdk_dir, destination, name, composition, selection, defaults, copie
         host_system = None
         if board.data["board"]["target_kind"] == "host":
             host_system = for_board(sdk_dir / "arch", board.id, board.data["board"]).host_system
-        content = render(readme.read_text(encoding="utf-8"), destination, name, composition, selection, host_system, lock)
+        content = render(readme.read_text(encoding="utf-8"), destination, name, composition, host_system, lock)
         readme.write_text(content, encoding="utf-8")
 
-        if feature_selected(selection):
+        if mcuboot_selected(composition):
             prepare_mcuboot_keys(sdk_dir, destination)
         write_json(destination / "fly.lock", lock)
         if os.name == "nt":
@@ -533,20 +526,18 @@ def run(sdk_dir, registry, args):
             destination = project_destination(output)
             board, app = f"board/{args.board}", f"app/{args.template}"
             selection = [board, app, *(args.pack or [])]
-            if mcuboot:
-                if args.no_tools or set(args.pack or []) - {"tool/jlink"}:
-                    raise ValueError("MCUboot requires J-Link alone. Remove --no-tools or other tool packs.")
-                if not AvailablePacks(registry).is_available(board, app, "support/mcuboot", "tool/jlink"):
-                    raise ValueError("MCUboot requires FRDM-MCXN947 Core 0 and baremetal-nanosig or freertos-nanosig.")
-                if "tool/jlink" not in selection:
-                    selection.append("tool/jlink")
-                selection.append("support/mcuboot")
+            if mcuboot and MCUBOOT_PACK not in selection:
+                selection.append(MCUBOOT_PACK)
             defaults = parse_defaults(args.default)
         composition = from_registry(registry, selection, defaults)
+        if args.no_tools:
+            tools = [pack.id for pack in composition.packs if pack.kind == "tool"]
+            if tools:
+                raise ValueError(f"--no-tools conflicts with selected or required tool packs: {', '.join(tools)}")
         if interactive:
             name = project_name_from_path(destination)
         copies, config = project_inputs(scaffold, composition)
-        if feature_selected(selection):
+        if mcuboot_selected(composition):
             if "FLY_MCUBOOT_SIGNING_KEY" in os.environ:
                 print("MCUboot: use the existing FLY_MCUBOOT_SIGNING_KEY and pin its public key.")
             else:
@@ -569,7 +560,7 @@ def run(sdk_dir, registry, args):
         return 130
 
     print(f"Created {destination}")
-    if feature_selected(selection):
+    if mcuboot_selected(composition):
         print("Back up the unencrypted private key securely offline now. Do not publish it. "
               "A new key cannot restore trust. See mcuboot/README.md.")
     print(f"{composition.board.label} | {composition.app.label}")
@@ -578,7 +569,7 @@ def run(sdk_dir, registry, args):
     if lock["url"] is None:
         print("Set a shareable FLY repository URL in fly.lock before sharing this project.", file=sys.stderr)
     if user_guidance.enabled():
-        user_guidance.emit(creation_guidance(destination, composition, selection))
+        user_guidance.emit(creation_guidance(destination, composition))
     else:
         print("To build, run ./build.sh (or build.bat on Windows) from the new project.")
     return 0

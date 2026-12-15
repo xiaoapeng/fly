@@ -1,6 +1,6 @@
 """Regression tests for template composition and project generation."""
 
-from argparse import Namespace
+from argparse import ArgumentParser, Namespace
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 import json
@@ -17,7 +17,7 @@ sys.path.insert(0, str(SDK / "tool/python"))
 sys.path.insert(0, str(SDK / "tool/test"))
 
 import check_standalone_projects as standalone
-from project_new import project_inputs, run
+from project_new import add_parser, creation_guidance, list_packs, project_inputs, run, write_menu
 from template_packs import AvailablePacks, IncompatiblePacks, Pack, discover, from_registry, load_project, read_pack
 
 
@@ -112,6 +112,71 @@ class TemplateCompositionTests(unittest.TestCase):
         composition = from_registry(self.registry, self.selection, {})
         with self.assertRaisesRegex(ValueError, "Conflicting support defaults for CONFIG_FIXTURE"):
             project_inputs(SCAFFOLD, composition)
+
+    def test_support_overrides_only_explicit_defaults_and_still_validates_requirements(self):
+        feature, other = "support/feature", "support/other"
+        app = {**self.app, "config_defaults": ["CONFIG_FIXTURE=4", "CONFIG_REQUIRED=y"]}
+        self.make_pack("app/fixture", app=app, config_requires=["CONFIG_REQUIRED"])
+        self.make_pack(feature, selectable=True,
+                       config_default_overrides=["CONFIG_FIXTURE=8", "CONFIG_ABSENT=8"])
+        self.make_pack(other, selectable=True, config_default_overrides=["CONFIG_FIXTURE=16"])
+
+        composition = from_registry(self.registry, [*self.selection, feature], {})
+        _, defconfig = project_inputs(SCAFFOLD, composition)
+        self.assertEqual(defconfig.splitlines(), ["CONFIG_FIXTURE=8", "CONFIG_REQUIRED=y"])
+
+        composition = from_registry(self.registry, [*self.selection, feature, other], {})
+        with self.assertRaisesRegex(ValueError, "Conflicting support default overrides for CONFIG_FIXTURE"):
+            project_inputs(SCAFFOLD, composition)
+
+        self.make_pack(other, selectable=True, config_default_overrides=["# CONFIG_REQUIRED is not set"])
+        composition = from_registry(self.registry, [*self.selection, other], {})
+        with self.assertRaisesRegex(ValueError, "Required CONFIG_REQUIRED=y conflicts with the default"):
+            project_inputs(SCAFFOLD, composition)
+
+    def test_selectable_support_and_its_tool_dependency_use_the_shared_pack_rules(self):
+        import kconfiglib
+
+        feature, transport, other, hidden = "support/feature", "tool/transport", "tool/other", "support/hidden"
+        self.make_pack(transport)
+        self.make_pack(other)
+        self.make_pack(hidden)
+        self.make_pack(feature, ["app/feature.c"], selectable=True, dependencies=[transport, hidden],
+                       compatibility={"tools": [transport]})
+        parser = ArgumentParser()
+        add_parser(parser.add_subparsers(dest="command", required=True), self.registry)
+        output = self.root / "generated"
+        args = parser.parse_args(["new", "fixture", "--board", "fixture", "--template", "fixture",
+                                  "--pack", feature, "--output", str(output)])
+
+        menu = self.root / "menu.Kconfig"
+        names, _ = write_menu(menu, self.registry, SCAFFOLD)
+        with patch.dict("os.environ", FLY_NEW_INITIAL_PATH=str(output)):
+            config = kconfiglib.Kconfig(str(menu))
+        self.assertNotIn(hidden, names)
+        config.syms[names[feature]].set_value(2)
+        self.assertEqual(config.syms[names[transport]].visibility, 0)
+        self.assertEqual(config.syms[names[other]].visibility, 0)
+        selected = [pack for pack, symbol in names.items() if config.syms[symbol].tri_value == 2]
+        self.assertEqual(selected, [*self.selection, feature])
+
+        with redirect_stdout(StringIO()) as catalogue:
+            self.assertEqual(list_packs(self.registry, args, SCAFFOLD), 0)
+        self.assertIn(f"{feature} —", catalogue.getvalue())
+        self.assertIn(f"{transport} —", catalogue.getvalue())
+
+        with redirect_stdout(StringIO()), redirect_stderr(StringIO()) as errors:
+            args.no_tools = True
+            self.assertEqual(run(SDK, self.registry, args), 1)
+            self.assertIn(transport, errors.getvalue())
+            self.assertFalse(output.exists())
+            args.no_tools = False
+            self.assertEqual(run(SDK, self.registry, args), 0)
+        self.assertTrue((output / "app/feature.c").is_file())
+        composition = load_project(output)
+        self.assertCountEqual([pack.id for pack in composition.packs], [*selected, transport, hidden])
+        self.assertIn("Selected tools: transport", creation_guidance(output, composition))
+        self.assertIn("**Selected tools:** transport", (output / "README.md").read_text(encoding="utf-8"))
 
     def test_file_destination_collisions_leave_no_project(self):
         collisions = (

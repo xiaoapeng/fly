@@ -268,9 +268,9 @@ def maintenance(composition, shells, host):
     return result
 
 
-def render(template, project, name, composition, selection, host_system, lock):
+def render(template, project, name, composition, host_system, lock):
     shells = ("bat",) if host_system == "Windows" else ("sh",) if host_system else ("sh", "bat")
-    tools = [pack for pack in composition.packs if pack.kind == "tool" and pack.id in selection]
+    tools = [pack for pack in composition.packs if pack.kind == "tool"]
     sections = {
         "@PROJECT_TITLE@": f"# {name}",
         "@IDENTITY@": "\n\n".join(introduction(composition, tools, bool(host_system))),
@@ -279,7 +279,7 @@ def render(template, project, name, composition, selection, host_system, lock):
         "@TOOLS@": "\n\n".join(tool_sections(composition, shells)),
         "@MAINTENANCE@": "\n\n".join(maintenance(composition, shells, bool(host_system))),
     }
-    if "support/mcuboot" in selection:
+    if any(pack.id == "support/mcuboot" for pack in composition.packs):
         guide = (project / "mcuboot/README.md").read_text(encoding="utf-8")
         sections["@QUICK_START@"] = guide + "\n" + sections["@QUICK_START@"]
     return "\n\n".join(sections.get(line, line) for line in template.splitlines() if sections.get(line, line)) + "\n"
