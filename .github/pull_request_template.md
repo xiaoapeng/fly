@@ -1,30 +1,33 @@
 ## 变更内容
 
-<!-- 一句话说明改了什么、为什么 -->
+<!-- 说明要解决的问题、改动及影响范围。 -->
 
 ## 目标板 / 工程
 
-- 应用或模板
-- 应用使用的 `defconfig`
-- 影响的 package：`package/<name>`（如有）
+- 板卡、应用或模板
+- 使用的 `defconfig` 及自定义选项
+- 受影响的组件或模板包（如有）
 
 ## 验证
 
-- [ ] 在应用目录运行 `./build.sh loadconfig defconfig` 无 Kconfig warning
-- [ ] 在应用目录运行 `./build.sh build` 通过
-- [ ] `python3 tool/test/check_standalone_projects.py --matrix config`
-- [ ] 运行时证据（RTT 日志 / 串口输出截图，shell、网络、timer 类改动必填）：
+<!-- 纯文档改动记录链接、示例及适用的专项检查即可。其他改动按影响范围列出实际命令和结果。删除不适用的项，注明未验证的原因。 -->
 
-```
-粘贴关键日志
-```
+- [ ] SDK 根目录运行 `python3 tool/test/check_standalone_projects.py --matrix config`，目标组合已覆盖
+- [ ] SDK 仓库外新建应用，运行 `./build.sh loadconfig defconfig` 无 Kconfig 警告
+- [ ] 应用目录运行 `./build.sh build`，编译链接通过
+- [ ] 已运行适用的构建矩阵和专项测试
+
+### 打包与运行证据
+
+<!-- 改打包或布局时，逐分区记录地址、容量、BIN 字节和 SHA-256 核对结果。 -->
+<!-- 分开记录宿主、仿真、实板烧录与运行的环境和观察结果。命令行交互或网络改动附 RTT 日志截图，定时器改动附 RTT 或串口输出截图。 -->
 
 ## 影响面
 
-- [ ] Kconfig 改动与 defconfig 同步（含 `saveconfig` 重新生成的文件）
-- [ ] 新增模板或板卡已加入生成与构建回归
-- [ ] 新增工程所需的宿主依赖和工具链已在 `tool/test/README.md` 说明
+- [ ] Kconfig 和 defconfig 已同步，含 `saveconfig` 重新生成的文件
+- [ ] 新增模板或板卡已纳入生成与构建回归
+- [ ] 新增工程的宿主依赖和工具链已在 `tool/test/README.md` 说明
 
 ## 备注
 
-<!-- 未验证的点、已知限制、需要 reviewer 特别关注的地方 -->
+<!-- 列出未验证的行为、已知限制和需要审阅者关注的地方。 -->
