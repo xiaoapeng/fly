@@ -4,10 +4,10 @@
 
 ## 准备工程和公钥
 
-在 macOS 或 Linux 上准备 Git、Python 3.8+、含 Newlib 的 Arm GNU Toolchain、CMake、Ninja 或 Make，以及 Renode。确保 PATH 中可用 `arm-none-eabi-gcc` 和 `arm-none-eabi-objcopy`。先按[准备开发密钥](../README.md#准备开发密钥)创建一次性开发密钥并导出公钥。保留同一终端，以下命令从 FLY 仓库根目录执行。
+在 macOS 或 Linux 上准备 Git、Python 3.8+、含 Newlib 的 Arm GNU Toolchain、CMake、Ninja 或 Make，以及 Renode。确保 PATH 中可用 `arm-none-eabi-gcc` 和 `arm-none-eabi-objcopy`。先按[准备开发密钥](../README.md#准备开发密钥)生成或复用开发密钥对，并设置签名密钥路径。保留同一终端，以下命令从 FLY 仓库根目录执行。
 
 ```sh
-export TRUSTED_PUBLIC_KEY="$dev/public.pem"
+export TRUSTED_PUBLIC_KEY="$HOME/fly-dev-keys/public.pem"
 ./fly.sh new mcx-signed --board frdm-mcxn947-core0 --template baremetal-nanosig --pack tool/renode
 (cd ../fly-project/mcx-signed && ./build.sh build Release)
 ```

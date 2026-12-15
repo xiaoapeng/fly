@@ -43,6 +43,7 @@ def _imgtool(*args):
         if args[0] == "version" or (args[0] == "verify" and result.returncode != 1):
             raise ImgtoolError(f"imgtool {args[0]} exited with status {result.returncode}")
         hint = {
+            "keygen": "check write access to the new key directory",
             "keyinfo": "set FLY_MCUBOOT_SIGNING_KEY to an unencrypted private PEM",
             "getpub": "check FLY_MCUBOOT_SIGNING_KEY (unencrypted ECDSA-P256 PEM required)",
             "sign": "check the private key and slot capacity including swap status space",
@@ -132,15 +133,23 @@ def verify_image(binary, metadata):
     return binary[header:end]
 
 
+def export_public_key(key):
+    _imgtool("keyinfo", "-k", key, "--require", "private")
+    public = _imgtool("getpub", "-k", key, "-e", "pem").decode("ascii").replace("\r\n", "\n")
+    public_key_der(public)
+    return public
+
+
 def sign(args):
     _settings(args.version, args.header_size, args.slot_size, args.align)
     key = os.environ.get("FLY_MCUBOOT_SIGNING_KEY")
     if not key or not Path(key).is_absolute() or not Path(key).is_file():
-        raise ValueError("Set FLY_MCUBOOT_SIGNING_KEY to an absolute path to a private ECDSA-P256 PEM")
+        launcher = "fly.bat" if os.name == "nt" else "./fly.sh"
+        raise ValueError("Set FLY_MCUBOOT_SIGNING_KEY to the absolute path of the existing private "
+                         "ECDSA-P256 PEM. Restore it from backup if missing. Only for a new trust pair, "
+                         f"run {launcher} keygen --output <new-directory> in the SDK.")
     _check_imgtool_version()
-    _imgtool("keyinfo", "-k", key, "--require", "private")
-    public = _imgtool("getpub", "-k", key, "-e", "pem").decode("ascii").replace("\r\n", "\n")
-    public_key_der(public)
+    public = export_public_key(key)
     metadata = dict(version=args.version, header_size=args.header_size, slot_size=args.slot_size,
                     align=args.align, public_key=public)
     description = (json.dumps(metadata, indent=2) + "\n").encode("ascii")
