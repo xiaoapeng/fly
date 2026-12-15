@@ -93,8 +93,10 @@ class JLinkExportTests(unittest.TestCase):
                 self.assertEqual(sha256(zipped.read(member["path"])).hexdigest(), member["sha256"])
             self.assertEqual(zipped.read("manifest.json"), self.manifest_path.read_bytes())
             self.assertEqual(zipped.read("rtt-addresses.tsv"), b"")
+            digest = sha256(zipped.read("download.jlink")).hexdigest()
             self.assertEqual(zipped.read("jlink-settings.tsv"),
-                             b"device\tMCXN947\ninterface\tSWD\nspeed\t4000\nscan_chain\t-1,-1\n")
+                             b"device\tMCXN947\ninterface\tSWD\nspeed\t4000\nscan_chain\t-1,-1\n"
+                             + f"download_sha256\t{digest}\n".encode())
             self.assertIn(b"\r\n", zipped.read("burn.bat"))
             self.assertEqual((zipped.getinfo("burn.sh").external_attr >> 16) & 0o777, 0o755)
             self.assertEqual((zipped.getinfo("burn.bat").external_attr >> 16) & 0o777, 0o644)
@@ -106,27 +108,124 @@ class JLinkExportTests(unittest.TestCase):
         self.assertEqual(other.name, archive.name)
         self.assertEqual(other.read_bytes(), archive.read_bytes())
 
+    def _commander(self):
+        fake = self.project / "探针 替身"
+        fake.write_text(r"""#!/bin/sh
+set -eu
+printf '%s\n' "$PWD" "$@" > "$TRACE/args"
+printf 'Commander diagnostic\n' >&2
+for file do :; done
+cp "$file" "$TRACE/commands"
+# Commander 8.96 after Ctrl+C during USB connect still reported completion.
+echo 'J-Link Command File read successfully.'
+echo 'Processing script file...'
+echo 'J-Link>r'
+echo 'Connecting to J-Link via USB...O.K.'
+echo 'Cortex-M33 identified.'
+if [ "$MODE" != early ]; then
+    while IFS= read -r line; do
+        case "$line" in
+            loadfile*)
+                echo "J-Link>$line"
+                echo 'Contents already match'
+                if [ "$MODE" = partial ]; then break; fi ;;
+            [Ll][Oo][Gg]\ *)
+                path=${line#*\"}
+                path=${path%\"}
+                : > "$path"
+                if [ "$MODE" != empty ]; then echo 'log opened' > "$path"; fi ;;
+        esac
+    done < "$file"
+fi
+echo 'Script processing completed.'
+if [ "$MODE" = interrupt ]; then kill -INT "$PPID"; fi
+if [ "$MODE" = error ]; then exit 23; fi
+exit 0
+""", encoding="ascii")
+        fake.chmod(0o755)
+        return fake
+
+    def _unpack(self):
+        extracted = self.project / "解包 目录"
+        with ZipFile(self.assert_archive(self.export())) as zipped:
+            zipped.extractall(extracted)
+        return extracted
+
+    def _burn(self, extracted, mode):
+        env = dict(os.environ, JLINK_EXE=str(self._commander()), TRACE=str(self.project), MODE=mode)
+        return subprocess.run(["sh", extracted / "burn.sh"], cwd=self.project, env=env,
+                              capture_output=True, text=True, timeout=10)
+
+    def _assert_commands(self, base):
+        lines = (self.project / "commands").read_text().splitlines()
+        expected = [f'loadfile "{base / part["bin"]["path"]}" {part["address"]}'
+                    for part in self.manifest["partitions"]]
+        self.assertEqual(lines[:-2], ["r", "h", *expected, "r", "g"])
+        self.assertRegex(lines[-2], r'(?i)^log ".+"$')
+        self.assertEqual(lines[-1], "qc")
+
+    @unittest.skipIf(os.name == "nt", "POSIX Commander launcher")
+    def test_burn_rejects_zero_after_identification_without_loading_firmware(self):
+        result = self._burn(self._unpack(), "early")
+        self.assertIn("Script processing completed.", result.stdout)
+        self.assertNotEqual(result.returncode, 0, (result.stdout, result.stderr))
+        self.assertNotIn("verification completed", result.stdout)
+        self.assertIn("not confirmed", result.stderr)
+
+    @unittest.skipIf(os.name == "nt", "POSIX Commander launcher")
+    def test_partial_empty_and_interrupted_burn_cannot_reuse_prior_success(self):
+        extracted = self._unpack()
+        self.assertEqual(self._burn(extracted, "ok").returncode, 0)
+        (extracted / "completed.log").write_text("old success")
+        for mode in ("partial", "empty", "interrupt"):
+            with self.subTest(mode=mode):
+                result = self._burn(extracted, mode)
+                self.assertNotEqual(result.returncode, 0, (result.stdout, result.stderr))
+                self.assertNotIn("verification completed", result.stdout)
+                if mode == "partial":
+                    self.assertEqual(result.stdout.count("J-Link>loadfile"), 1)
+        self.assertEqual((extracted / "completed.log").read_text(), "old success")
+
+    @unittest.skipIf(os.name == "nt", "POSIX Commander launcher")
+    def test_tampered_download_is_rejected_before_commander(self):
+        extracted = self._unpack()
+        script = extracted / "download.jlink"
+        script.write_bytes(script.read_bytes().replace(b"APP.bin", b"BAD.bin"))
+        result = self._burn(extracted, "ok")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("download.jlink", result.stderr)
+        self.assertFalse((self.project / "args").exists())
+
+    @unittest.skipIf(os.name == "nt", "POSIX Commander stand-in")
+    def test_project_flash_run_confirms_all_partitions_or_reports_failure(self):
+        with patch.object(provider, "tool", return_value=self._commander()), redirect_stdout(io.StringIO()):
+            for mode, code in (("ok", 0), ("early", 1), ("partial", 1), ("empty", 1), ("error", 23)):
+                with self.subTest(mode=mode), patch.dict(os.environ, TRACE=str(self.project), MODE=mode):
+                    args = self.request, self.manifest_path, self.manifest, self.settings
+                    if code:
+                        with self.assertRaises(ProviderError) as failure:
+                            provider.flash_run(*args)
+                        self.assertEqual(failure.exception.code, "TOOL_FAILED")
+                        self.assertEqual(failure.exception.exit_code, code)
+                    else:
+                        result = provider.flash_run(*args)
+                        self.assertEqual(result["artifact_id"], self.manifest["artifact_id"])
+                        self.assertEqual({p["name"] for p in result["partitions"]}, {"APP", "BOOT"})
+                    self._assert_commands(self.manifest_path.parent)
+
     @unittest.skipIf(os.name == "nt", "POSIX Commander launcher")
     def test_posix_burn_from_unicode_path_preserves_commander_result(self):
-        archive = self.assert_archive(self.export())
-        extracted = self.project / "解包 目录"
-        with ZipFile(archive) as zipped:
-            zipped.extractall(extracted)
-        fake = self.project / "探针 替身"
-        fake.write_text('#!/bin/sh\nprintf "%s\n" "$PWD" "$@" > commander.args\n'
-                        'printf "Commander diagnostic\n" >&2\nexit "$TOOL_CODE"\n', encoding="utf-8")
-        fake.chmod(0o755)
+        extracted = self._unpack()
         launcher = extracted / "burn.sh"
         for code in (0, 23):
-            env = dict(os.environ, JLINK_EXE=str(fake), TOOL_CODE=str(code))
-            completed = subprocess.run(["sh", launcher], cwd=self.project, env=env,
-                                       capture_output=True, text=True, timeout=10)
-            self.assertEqual(completed.returncode, code)
-            args = (extracted / "commander.args").read_text().splitlines()
+            completed = self._burn(extracted, "error" if code else "ok")
+            self.assertEqual(completed.returncode, code, completed.stderr)
+            args = (self.project / "args").read_text().splitlines()
             self.assertEqual(args[0], str(extracted))
-            self.assertEqual(args[1:], ["-ExitOnError", "1", "-NoGui", "1", "-AutoConnect", "1",
-                                       "-Device", "MCXN947", "-If", "SWD", "-Speed", "4000", "-JTAGConf",
-                                       "-1,-1", "-CommandFile", "download.jlink"])
+            self.assertEqual(args[1:-1], ["-ExitOnError", "1", "-NoGui", "1", "-AutoConnect", "1",
+                                          "-Device", "MCXN947", "-If", "SWD", "-Speed", "4000", "-JTAGConf",
+                                          "-1,-1", "-CommandFile"])
+            self._assert_commands(Path())
             self.assertIn("Commander diagnostic", completed.stderr)
             self.assertIn("verification completed" if code == 0 else "failed (exit 23)",
                           completed.stdout if code == 0 else completed.stderr)

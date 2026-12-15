@@ -12,6 +12,12 @@ import time
 import unittest
 
 
+if __package__:
+    from .test_jlink_export import provider
+else:
+    from test_jlink_export import provider
+
+
 OFFLINE = Path(__file__).resolve().parents[2] / "templates/tools/jlink/offline"
 POWERSHELL = os.environ.get("FLY_TEST_POWERSHELL")
 GCC = shutil.which("gcc")
@@ -65,6 +71,26 @@ int main(int argc, char **argv)
         fclose(log);
     } else {
         puts("Commander fixture output");
+        const char *mode = getenv("FLY_TEST_STOP");
+        FILE *script = fopen(argv[argc - 1], "r");
+        if (!script) return 93;
+        char line[4096];
+        while (fgets(line, sizeof line, script)) {
+            printf("J-Link>%s", line);
+            if (mode && strcmp(mode, "early") == 0) break;
+            if (mode && strcmp(mode, "partial") == 0 && !strncmp(line, "loadfile ", 9)) break;
+            if (!strncmp(line, "Log ", 4) || !strncmp(line, "log ", 4)) {
+                char *first = strchr(line, '"'), *last = strrchr(line, '"');
+                if (!first || first == last) return 94;
+                *last = '\0';
+                FILE *receipt = fopen(first + 1, "w");
+                if (!receipt) return 95;
+                if (!mode || strcmp(mode, "empty") != 0) fputs("opened\n", receipt);
+                fclose(receipt);
+            }
+        }
+        fclose(script);
+        puts("Script processing completed.");
     }
 
     const char *status = getenv("FLY_TEST_TOOL_STATUS");
@@ -105,9 +131,11 @@ class OfflineWindowsLauncherTests(unittest.TestCase):
             for name in ("JLink.exe", "rtt-shell.exe"):
                 shutil.copy2(self.fixture, tools / name)
             (tools / library).touch()
-        (self.root / "download.jlink").write_text('loadfile "APP.bin" 0x0\n', encoding="ascii")
-        (self.root / "jlink-settings.tsv").write_text(
-            "device\tMCXN947_M33_0\ninterface\tSWD\nspeed\t5000\nscan_chain\t-1,-1\n", encoding="ascii")
+        settings = ("MCXN947_M33_0", "SWD", "5000", "-1,-1")
+        commands = provider._command_body([{"address": "0x0"}, {"address": "0x4000"}],
+                                          ["BOOT.bin", "APP.bin"])
+        (self.root / "download.jlink").write_bytes(commands.encode("ascii"))
+        (self.root / "jlink-settings.tsv").write_bytes(provider._settings_table(settings, commands).encode("ascii"))
         self.addresses = self.root / "rtt-addresses.tsv"
         self.addresses.write_text("APP\tv1.2.3\t0x20001000\n", encoding="ascii")
         self.log = self.root / "log.txt"
@@ -118,8 +146,10 @@ class OfflineWindowsLauncherTests(unittest.TestCase):
             return [os.environ["COMSPEC"], "/d", "/c", "call", str(self.root / (mode + ".bat")), *options]
         return [POWERSHELL, "-NoLogo", "-NoProfile", "-File", str(self.root / "jlink-offline.ps1"), mode, *options]
 
-    def invoke(self, mode, *options, exit_code=None):
+    def invoke(self, mode, *options, exit_code=None, stop=None):
         env = dict(os.environ)
+        if stop:
+            env["FLY_TEST_STOP"] = stop
         if exit_code is not None:
             env["FLY_TEST_TOOL_STATUS"] = str(exit_code)
         return subprocess.run(self.command(mode, *options), cwd=self.outside, env=env,
@@ -134,15 +164,41 @@ class OfflineWindowsLauncherTests(unittest.TestCase):
         self.assertIn("Commander fixture output", success.stdout)
         self.assertIn("programmed and verified", success.stdout)
         self.assertNotIn("10 seconds", success.stdout)
-        self.assertEqual(self.arguments(), [
+        self.assertEqual(self.arguments()[:-1], [
             "-ExitOnError", "1", "-NoGui", "1", "-AutoConnect", "1", "-Device", "MCXN947_M33_0",
-            "-If", "SWD", "-Speed", "5000", "-JTAGConf", "-1,-1", "-CommandFile", "download.jlink",
+            "-If", "SWD", "-Speed", "5000", "-JTAGConf", "-1,-1", "-CommandFile",
         ])
+        executed = [line[7:] for line in success.stdout.splitlines() if line.startswith("J-Link>")]
+        self.assertEqual(executed[:-2], ["r", "h", 'loadfile "BOOT.bin" 0x0', 'loadfile "APP.bin" 0x4000', "r", "g"])
+        self.assertRegex(executed[-2], r'(?i)^log ".+"$')
+        self.assertEqual(executed[-1], "qc")
         failure = self.invoke("burn", "--nowait", exit_code=23)
         self.assertEqual(failure.returncode, 23, (failure.stdout, failure.stderr))
         self.assertIn("original native error", failure.stderr)
         self.assertIn("programming and verifying firmware", failure.stderr)
         self.assertNotIn("Press Enter", failure.stdout)
+
+    def test_incomplete_command_file_cannot_reuse_a_previous_success(self):
+        self.assertEqual(self.invoke("burn", "--nowait").returncode, 0)
+        stale = self.root / "completed.log"
+        stale.write_text("old success")
+        for stop in ("early", "partial", "empty"):
+            with self.subTest(stop=stop):
+                result = self.invoke("burn", "--nowait", stop=stop)
+                self.assertIn("Script processing completed.", result.stdout)
+                self.assertNotEqual(result.returncode, 0, (result.stdout, result.stderr))
+                self.assertIn("not confirmed", result.stderr)
+                self.assertNotIn("programmed and verified", result.stdout)
+                if stop == "partial":
+                    self.assertEqual(result.stdout.count("J-Link>loadfile"), 1)
+        self.assertEqual(stale.read_text(), "old success")
+
+    def test_truncated_download_fails_before_commander_starts(self):
+        (self.root / "download.jlink").write_bytes(b"r\ng\nqc\n")
+        result = self.invoke("burn", "--nowait")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("download.jlink", result.stderr)
+        self.assertFalse(self.argv.exists())
 
     def test_success_shows_the_close_delay(self):
         before = time.monotonic()
