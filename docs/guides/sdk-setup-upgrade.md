@@ -74,6 +74,14 @@ Windows 运行 `build.bat setup` 和 `build.bat build Debug`。`setup` 将锁定
 ./build.sh build
 ```
 
+### 迁移到 MCUboot 工程
+
+现有普通工程切换到 MCUboot 时，从新版 SDK 在独立目录创建同板卡、同模板的 MCUboot 工程。首批支持 FRDM-MCXN947 Core 0 的 `baremetal-nanosig` 和 `freertos-nanosig`。移入业务源码、组件配置和确有必要的板级改动，保留新工程的 BOOT/APP 目标、链接地址和签名配置。打开旧工程的 `menuconfig` 或仅更新 `fly.lock` 不会添加 MCUboot 的布局和启动代码。
+
+旧 APP 原先从自己的启动地址运行。迁移后 APP 按主槽的地址链接和签名，预留次槽及交换状态区。核对持久化数据、旧配置或分区是否和这些区域重叠，并在首次用 `default` 包写入 BOOT + APP 前备份需要保留的数据。只有目标板已运行匹配 BOOT、APP 已确认且无更新事务时，才使用 `app-only` 直写 APP。
+
+若板上已有 MCUboot，先确认其信任公钥、链接地址和槽布局。已有可用私钥时，生成新工程前通过 `FLY_MCUBOOT_SIGNING_KEY` 选用原私钥。信任关系或布局发生变化时，先按产品的迁移方案处理设备和数据，再使用包含 BOOT 的完整发布包。继续维护自有 Bootloader 的工程可保留原有布局并[接入显式签名目标](../../package/mcuboot/README.md)。 [首次安装与升级验证](mcuboot-workflow.md)
+
 ## 分享应用
 
 把 `fly.lock` 随应用一起提交，并确保锁定的 SDK 提交可以从锁文件中的 Git 地址获取。加入了自定义 SDK 组件的应用应锁定包含该组件的提交。分享前，从干净的应用克隆中清除本地 SDK 覆盖，再验证 `setup`、构建和适用的打包目标。 [添加 SDK 组件](../contributing/add-sdk-package.md)

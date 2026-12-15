@@ -8,6 +8,7 @@ FLY 是一套面向单片机的固件构建、打包、烧录和调试工具。�
 | --- | --- |
 | 没有开发板 | [先跑仿真（推荐）](#快速开始) |
 | 有开发板和 J-Link | [使用 J-Link](#使用-j-link) |
+| 要验证签名、试启动和回退 | [创建带 MCUboot 的应用](docs/guides/mcuboot-workflow.md) |
 | 已经有 FLY 应用 | [构建已有应用](#构建已有应用) |
 
 <a name="使用教程"></a>
@@ -150,6 +151,10 @@ build.bat flash-run --via jlink
 ```
 
 用 `./build.sh log --via jlink`（Windows 用 `build.bat log --via jlink`）读取实板实时 RTT。默认示例成功启动时会输出 `boot ok`。
+
+## 使用 MCUboot
+
+新建 FRDM-MCXN947 Core 0 的 `baremetal-nanosig` 或 `freertos-nanosig` 工程时，可加 `--mcuboot` 自动选择 J-Link 并生成 BOOT、签名 APP 和升级示例。用 `make_img` 构建和发布，再用示例验证首次烧录、试启动确认和回退。 [创建和验证步骤](docs/guides/mcuboot-workflow.md)
 
 ## 构建已有应用
 

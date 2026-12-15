@@ -87,7 +87,7 @@ cmake --build build/cmake
 
 FLY 原样归档每个分区的 BIN，包括供应商提供的文件。打包、导出和加载都使用相同的字节。固件名、分区版本、Git 提交和打包时间保存在 `manifest.json` 中。每个分区的 `bin` 记录文件路径、字节数和 SHA-256，可用来核对交付文件。
 
-已有 MCUboot 的工程可以[显式签名 APP](../../package/mcuboot/README.md)。先声明签名目标，再用 `FIRMWARE_TARGETS "APP:0x10000:signed_app"` 引用它。这里的 `0x10000` 是示例槽起始地址，ELF 加载地址还要加上镜像头长度。版本与槽容量由签名目标提供。开发、生产和 OTA 均可直接使用归档里的 `APP.signed.bin`。重新导出签名归档时需要 imgtool 2.5.0 验签，无须私钥。普通工程无须配置签名工具。
+要从模板创建能升级的双槽应用，请参阅 [创建带 MCUboot 的应用](mcuboot-workflow.md)。已有 MCUboot 的工程可以[显式签名 APP](../../package/mcuboot/README.md)。先声明签名目标，再用 `FIRMWARE_TARGETS "APP:0x10000:signed_app"` 引用它。这里的 `0x10000` 是示例槽起始地址，ELF 加载地址还要加上镜像头长度。版本与槽容量由签名目标提供。开发、生产和 OTA 均可直接使用归档里的 `APP.signed.bin`。重新导出签名归档时需要 imgtool 2.5.0 验签，无须私钥。普通工程无须配置签名工具。
 
 通用固件目录和 ZIP 位于 `image/<包名>/<构建类型>/`，每次发布的目录名为 `<artifact-id>`，包含 `manifest.json`、各分区的 BIN 和已提供的符号文件。相同包名和构建类型下的 `CURRENT.json` 指向最近发布的归档。输入和归档校验一致时复用已有包。ZIP 缺失或损坏时，只要归档目录及内容仍通过校验，就可用原工件 ID 重建 ZIP。
 

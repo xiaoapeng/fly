@@ -7,8 +7,9 @@
 | 命令 | 用途 |
 | --- | --- |
 | `doctor` | 离线检查 SDK 的本地构建前置条件。交叉工具链、Renode 和 J-Link 单独报告。 |
-| `new` | 在终端打开生成菜单，选择新工程路径、板卡、APP 模板和工具包。 |
+| `new` | 在终端打开生成菜单，选择新工程路径、板卡、APP 模板、兼容的 MCUboot 选项和工具包。 |
 | `new <name> --board BOARD --template TEMPLATE` | 用指定组合生成独立应用，默认写入 SDK 同级的 `fly-project/<name>/`。可用 `--output PATH` 指定目标目录。 |
+| `new <name> --board frdm-mcxn947-core0 --template TEMPLATE --mcuboot` | 生成带 BOOT 和签名 APP 的应用并自动选择 J-Link。模板可选 `baremetal-nanosig` 或 `freertos-nanosig`。 |
 | `keygen --output <新目录>` | 使用官方 imgtool 2.5.0 创建一对 MCUboot ECDSA-P256 开发密钥。不会替换任何已有路径。 |
 | `packs [--board BOARD] [--template TEMPLATE]` | 列出包、能力、依赖和工具动作。传入板卡或模板可筛选兼容组合。 |
 
@@ -22,11 +23,13 @@
   --pack tool/jlink --pack tool/renode --default log=renode
 ```
 
-### 生成 MCUboot 密钥
+### MCUboot 工程与开发密钥
 
-在 SDK 目录运行 `./fly.sh keygen --output ./dev-keys`，Windows 命令提示符运行 `fly.bat keygen --output .\dev-keys`。父目录须已存在，目标目录须尚未创建。可以选择 SDK、FLY 应用、Git 工作树内或其他位置。若 imgtool 2.5.0 未在 PATH 中，用 `FLY_MCUBOOT_IMGTOOL` 指定其路径。
+`new --mcuboot` 使用 `FLY_MCUBOOT_SIGNING_KEY` 指定的现有私钥，或为新工程准备开发密钥。生成前提供私钥绝对路径可固定已有信任公钥。不能与 `--no-tools` 或 J-Link 之外的工具包一起使用。构建时用环境变量 `FLY_MCUBOOT_VERSION` 设置签名版本，格式为 `MAJOR.MINOR.REVISION+BUILD`。 [新工程完整流程](../guides/mcuboot-workflow.md)
 
-**请立即离线备份未加密的 `private.pem`。提交或发布前检查文件，避免误提交或公开私钥。** 设置 `FLY_MCUBOOT_SIGNING_KEY` 后才会使用对应私钥。将可分享的 `public.pem` 交给 BOOT 的 `--public-key`。已有密钥请沿用原文件。生成新密钥无法恢复旧设备的信任。[安装和使用步骤](../../package/mcuboot/README.md#准备开发密钥)
+如需单独创建一对开发密钥，在 SDK 目录运行 `./fly.sh keygen --output ./dev-keys`，Windows 命令提示符运行 `fly.bat keygen --output .\dev-keys`。父目录须已存在，目标目录须尚未创建。可以选择 SDK、FLY 应用、Git 工作树内或其他位置。若 imgtool 2.5.0 未在 PATH 中，用 `FLY_MCUBOOT_IMGTOOL` 指定其路径。
+
+**请立即离线备份未加密的 `private.pem`。提交或发布前检查文件，避免误提交或公开私钥。** 单独生成的密钥可通过 `FLY_MCUBOOT_SIGNING_KEY` 选择。已有密钥请沿用原文件。生成新密钥无法恢复旧设备的信任。 [安装和使用步骤](../../package/mcuboot/README.md#准备开发密钥)
 
 ## 应用命令
 
@@ -59,6 +62,23 @@
 ```
 
 CMake 配置过程用 `prepare` 生成 Kconfig 输出并获取构建使用的 Python 路径。旧的 `rttlog` 已弃用，请用 `log`。
+
+### MCUboot 示例命令
+
+生成的 MCUboot 应用用 `make_img` 发布 BOOT 和签名 APP，用 `make_img app-only` 单独发布同一签名 APP。用 `flash-run app-only` 直写兼容设备的 APP 主槽。
+
+在应用目录用 `python3 mcuboot.py` 运行以下命令，Windows 用 `py mcuboot.py`。可在子命令前传 `--serial SN` 选择 J-Link。
+
+| 子命令 | 用途 |
+| --- | --- |
+| `status` | 查询运行版本与更新状态。 |
+| `download [IMAGE]` | 下发并验证候选 APP，保留当前启动版本。 |
+| `request-test` | 为已验证候选请求试启动并复位。 |
+| `upgrade [IMAGE]` | 下发、验证并启动试运行。 |
+| `confirm` | 通过应用自检后确认试运行版本。 |
+| `reset` | 复位并查询状态。未确认的试运行应回退。 |
+
+`IMAGE` 是签名 APP 的路径。省略时从当前 `default` 发布取包。 [用法和限制](../guides/mcuboot-workflow.md#试启动确认和回退)
 
 ## 环境诊断
 
