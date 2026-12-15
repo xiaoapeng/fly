@@ -43,6 +43,22 @@ python3 fly/tool/test/check_quick_start.py --sdk fly --expected-sha "$(git -C fl
 
 脚本按同版首页创建 FRDM-MCXN947 Core 0 的 `quick-demo`，执行两次打包与 6000 毫秒仿真，轮次之间只修改心跳间隔。每轮核对编译生成的 BIN、归档和 Renode 内存读回的长度及 SHA-256。查看证据目录的 `report.json` 和两轮 `result.json`。失败时按报告中的阶段定位对应日志，第一轮证据仍会保留。退出码 0 表示通过，1 表示行为失败，2 表示环境未验证。 [PR 作业](../../docs/CI.md#首页快速开始)
 
+## MCUboot 生成、构建和发布包
+
+准备完整的 `arm-none-eabi` 工具链、CMake、Make 或 Ninja 以及 Git LFS。从 SDK 根目录运行以下命令。`imgtool` 单独安装固定的官方 2.5.0，SDK 的 Python 环境继续按常规方式准备。
+
+```sh
+git lfs pull
+tools=$(mktemp -d)
+python3 -m venv "$tools/imgtool"
+"$tools/imgtool/bin/python" -m pip install imgtool==2.5.0
+python3 tool/test/check_mcuboot_project.py --imgtool "$tools/imgtool/bin/imgtool"
+```
+
+检查通过公开命令生成 FRDM-MCXN947 Core 0 的裸机加 nanosig 和 FreeRTOS 加 nanosig 工程并执行 ARM 编译。核对 `default` 工厂包自动导出的 J-Link ZIP、BOOT 和签名 APP，并与 `app-only` 包中同一次发布的签名 APP 对比。检查镜像版本、签名和归档内容，再移走私钥并删除旧离线 ZIP，从指定历史归档重新导出。测试使用临时开发密钥，CI 保留命令输出，不上传测试密钥或测试工程。
+
+这个冒烟测试覆盖生成、编译、签名和离线包完整性。试启动、确认、回退和实际断电恢复由实板验收记录。另有下文的 Renode 只读启动和 RTT 检查。
+
 ## MCUboot 单槽启动与双分区 RTT
 
 在 macOS 或 Linux 上准备完整的 Arm GNU Toolchain、CMake、Make 或 Ninja 和 Renode 1.17.0。从 SDK 根目录执行以下命令。已有对应版本的干净 MCUboot 工作树时，可直接使用它的路径。

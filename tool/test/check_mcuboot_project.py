@@ -1,0 +1,209 @@
+"""Build the generated MCUboot projects and check their release artifacts without a probe."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
+
+
+SDK = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(SDK / "tool/python"))
+import firmware_payload as payload
+
+
+BOARD = "frdm-mcxn947-core0"
+TEMPLATES = ("baremetal-nanosig", "freertos-nanosig")
+BUILD_TYPE = "Release"
+PRIVATE_MARKER = b"PRIVATE KEY-----"
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def run(command, *, cwd, env, expected_failure=False):
+    command = [str(argument) for argument in command]
+    print(" + " + " ".join(command), flush=True)
+    result = subprocess.run(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=900)
+    require(PRIVATE_MARKER not in result.stdout, "A command printed private PEM material")
+    output = result.stdout.decode(errors="replace")
+    require((result.returncode != 0) == expected_failure,
+            f"Unexpected exit code {result.returncode}: {output[-12000:]}")
+    return output
+
+
+def build(project, env, *arguments, expected_failure=False):
+    return run(["./build.sh", "make_img", *arguments, "--build-type", BUILD_TYPE],
+               cwd=project, env=env, expected_failure=expected_failure)
+
+
+def generate(root, env, template, *, enabled):
+    name = template + ("-signed" if enabled else "-plain")
+    project = root / name
+    arguments = [SDK / "fly.sh", "new", name, "--board", BOARD, "--template", template, "--output", project]
+    if enabled:
+        arguments.append("--mcuboot")
+    run(arguments, cwd=root, env=env)
+    return project
+
+
+def current(project, target):
+    path = payload.find_artifact(project, target, BUILD_TYPE)
+    manifest = payload.load_artifact(path)
+    archive = payload.find_payload_zip(path, manifest)
+    require(archive is not None, f"{target} did not publish a valid common archive")
+    return path, manifest, archive
+
+
+def verify_zip(path, manifest_path, partitions, secret):
+    with ZipFile(path) as archive:
+        require(archive.testzip() is None, f"Invalid ZIP CRC: {path.name}")
+        members = archive.namelist()
+        require(len(set(members)) == len(members), f"Duplicate ZIP member: {path.name}")
+        require(json.loads(archive.read("manifest.json")) == json.loads(manifest_path.read_bytes()),
+                "Manifest changed during export")
+        expected_bins = {part["bin"]["path"] for part in partitions.values()}
+        require({name for name in members if name.endswith(".bin")} == expected_bins,
+                f"Wrong image members in {path.name}")
+        for part in partitions.values():
+            for record in (part["bin"], *part["symbols"].values()):
+                require(archive.read(record["path"]) == payload.manifest_file(manifest_path, record).read_bytes(),
+                        f"Archived bytes changed: {record['path']}")
+        for name in members:
+            data = archive.read(name)
+            require(Path(name).name != "private.pem" and PRIVATE_MARKER not in data and secret not in data,
+                    f"Private signing material in {name}")
+
+
+def signed_release(project, target, version, secret, env):
+    path, manifest, archive = current(project, target)
+    parts = {part["name"]: part for part in manifest["partitions"]}
+    require(set(parts) == ({"APP", "BOOT"} if target == "default" else {"APP"}),
+            f"Unexpected partitions for {target}: {sorted(parts)}")
+    app = parts["APP"]
+    require(int(app["address"], 16) == 0x10000 and int(app["objcopy"]["load_address"], 16) == 0x10400,
+            "Signed APP slot or ELF load address changed")
+    require(app["bin"]["path"] == "APP.signed.bin" and app["mcuboot"]["slot_size"] == app["capacity"],
+            "The signed APP is missing or has the wrong slot capacity")
+    require(app["version"] == f"v{version[0]}.{version[1]}.{version[2]}+{version[3]}",
+            f"Wrong APP manifest version: {app['version']}")
+    public = project / "mcuboot/public.pem"
+    require(app["mcuboot"]["public_key"].strip() == public.read_text().strip(),
+            "Archive trust key differs from the generated BOOT trust key")
+    signed = payload.manifest_file(path, app["bin"])
+    run([env["FLY_MCUBOOT_IMGTOOL"], "verify", "-k", public, signed], cwd=project, env=env)
+    image = signed.read_bytes()
+    require(struct.unpack_from("<I", image)[0] == 0x96F3B83D, "Wrong MCUboot image magic")
+    require(struct.unpack_from("<BBHI", image, 20) == version, "Wrong MCUboot header version")
+    header_size, _, body_size = struct.unpack_from("<HHI", image, 8)
+    build_dir = project / "build/cmake"
+    require(header_size == 0x400 and image[header_size:header_size + body_size] ==
+            (build_dir / "fly_app.bin").read_bytes(), "Signed payload differs from the built APP")
+    require(image == (build_dir / "app.signed.bin").read_bytes(), "Packaging modified the signed image")
+    if "BOOT" in parts:
+        boot = parts["BOOT"]
+        require(int(boot["address"], 16) == 0 and "mcuboot" not in boot
+                and payload.manifest_file(path, boot["bin"]).read_bytes() == (build_dir / "fly_boot.bin").read_bytes(),
+                "Factory BOOT differs from the unmodified linked bootloader")
+    require(all({"elf", "debug_file"} <= set(part["symbols"]) for part in parts.values()),
+            "BOOT or APP debug symbols are missing")
+    verify_zip(archive, path, parts, secret)
+    return path, parts, image
+
+
+def verify_offline_archive(archive_path, manifest_path, partitions, secret):
+    verify_zip(archive_path, manifest_path, partitions, secret)
+    with ZipFile(archive_path) as archive:
+        script = archive.read("download.jlink")
+        require(b'loadfile "APP.signed.bin" 0x10000' in script and b'loadfile "BOOT.bin" 0x0' in script,
+                "Offline export uses the wrong signed APP or BOOT addresses")
+
+
+def verify_generated_signed_project(root, env, template):
+    project = generate(root, env, template, enabled=True)
+    key = project / ".fly-dev-keys/private.pem"
+    secret = key.read_bytes()
+    require(PRIVATE_MARKER in secret, "Expected a generated development private key")
+    run(["git", "check-ignore", ".fly-dev-keys/private.pem"], cwd=project, env=env)
+
+    automatic = json.loads(build(project, env).strip().splitlines()[-1])
+    historical, historical_parts, first_image = signed_release(project, "default", (1, 0, 0, 0), secret, env)
+    require(automatic["artifact_id"] == historical.parent.name,
+            "Default export did not report the factory artifact")
+    exports = project / "image/exports/jlink/default" / BUILD_TYPE
+    auto_zip, = exports.glob("*.zip")
+    verify_offline_archive(auto_zip, historical, historical_parts, secret)
+    historical_manifest = historical.read_bytes()
+    build(project, env, "app-only", "--no-export")
+    _, _, app_only = signed_release(project, "app-only", (1, 0, 0, 0), secret, env)
+    require(first_image == app_only, "Factory and APP-only archives did not reuse the same signature")
+
+    build(project, dict(env, FLY_MCUBOOT_VERSION="2.3.4+5"), "--no-export")
+    newest, _, next_image = signed_release(project, "default", (2, 3, 4, 5), secret, env)
+    require(historical != newest and first_image != next_image and historical.read_bytes() == historical_manifest,
+            "The new release replaced or reused the previous signed archive")
+
+    # Force historical export to recreate the provider ZIP without the private key.
+    auto_zip.unlink()
+    key.unlink()
+    output = build(project, env, "--via", "jlink", "--artifact", historical)
+    result = json.loads(output.strip().splitlines()[-1])
+    require(result["artifact_id"] == historical.parent.name, "Provider exported a different release")
+    verify_offline_archive(Path(result["archive_path"]), historical, historical_parts, secret)
+
+    corrupt = root / (template + "-corrupt")
+    shutil.copytree(historical.parent, corrupt)
+    image = bytearray(first_image)
+    image[0x400] ^= 1
+    (corrupt / "APP.signed.bin").write_bytes(image)
+    output = build(project, env, "--via", "jlink", "--artifact", corrupt / "manifest.json", expected_failure=True)
+    require("APP" in output and ("hash" in output.lower() or "sha256" in output.lower()),
+            "Corrupt APP was not rejected for its binary digest")
+    print(f"{template}: signed BOOT+APP, automatic export, APP-only, version progression and keyless historical export PASS", flush=True)
+
+
+def verify_plain_project(root, env):
+    env = dict(env, FLY_MCUBOOT_IMGTOOL=str(root / "unavailable-imgtool"))
+    project = generate(root, env, TEMPLATES[0], enabled=False)
+    build(project, env, "--no-export")
+    path, manifest, _ = current(project, "default")
+    app, = manifest["partitions"]
+    require(app["name"] == "APP" and "mcuboot" not in app and not (project / ".fly-dev-keys").exists(),
+            "A plain generated project unexpectedly requires MCUboot")
+    require(payload.manifest_file(path, app["bin"]).read_bytes() ==
+            (project / "build/cmake/fly_app.bin").read_bytes(), "Plain packaging modified the application BIN")
+    print("baremetal-nanosig: plain generated build without imgtool or key PASS", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--imgtool", default=os.environ.get("FLY_MCUBOOT_IMGTOOL") or shutil.which("imgtool"),
+                        help="path to the official imgtool 2.5.0 executable")
+    args = parser.parse_args()
+    if not args.imgtool:
+        parser.error("install imgtool==2.5.0 and pass --imgtool")
+    for tool in ("cmake", "git", "arm-none-eabi-gcc", "arm-none-eabi-objcopy", "arm-none-eabi-objdump"):
+        require(shutil.which(tool), f"{tool} is required")
+    imgtool = str(Path(args.imgtool).resolve())
+    env = dict(os.environ, FLY_GUIDANCE="0", FLY_MCUBOOT_IMGTOOL=imgtool)
+    env.pop("FLY_MCUBOOT_SIGNING_KEY", None)
+    env.pop("FLY_MCUBOOT_VERSION", None)
+    os.environ["FLY_MCUBOOT_IMGTOOL"] = imgtool
+    with TemporaryDirectory(prefix="fly-mcuboot-project-") as scratch:
+        root = Path(scratch).resolve()
+        require(run([imgtool, "version"], cwd=root, env=env).strip() == "2.5.0", "Expected imgtool 2.5.0")
+        for template in TEMPLATES:
+            verify_generated_signed_project(root, env, template)
+        verify_plain_project(root, env)
+
+
+if __name__ == "__main__":
+    main()
