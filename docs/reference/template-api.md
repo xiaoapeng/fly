@@ -4,20 +4,47 @@
 
 ## 应用可调用的接口
 
-内置 MCU 模板从 `app/main.c` 启动。应用通过 [`board.h`](../../templates/boards/shared/board-api/include/board.h) 调用板级接口。宿主板卡改用 [`board/app_main.c`](../../templates/boards/host-linux-x64/app_main.c)，直接向终端输出，不依赖 MCU 接口。
+内置 MCU 模板从 `app/main.c` 启动。板级头文件位于生成工程的 `board/include/board/`，按职责引入，例如 `#include <board/log.h>`。宿主板卡改用 [`board/app_main.c`](../../templates/boards/host-linux-x64/app_main.c)，直接向终端输出。
 
-| 接口 | 提供方与调用时机 | 返回值与限制 |
+| 头文件 | 接口 | 调用时机和结果 |
 | --- | --- | --- |
-| `void board_init(void)` | 板卡的 `board/board.c` 实现。入口在启动时基或调度器前调用一次 | 返回后应用按该板卡的时钟配置运行。无错误返回值 |
-| `void board_idle(void)` | 板卡实现。裸机入口在空闲时调用 | 先配置可唤醒内核的中断源。等待一次中断后返回，调用方重新检查事件 |
-| `void board_log(const char *message)` | [共享实现](../../templates/boards/shared/board-api/log.c)接收非空指针，指向以 NUL 结尾的字符串 | 将结束符前的字节交给 `fly_log_write`，忽略实际写入量 |
-| `size_t fly_log_write(const void *data, size_t size)` | 应用通过 [`mid/fly_log.h`](../../templates/scaffold/app/include/mid/fly_log.h) 向选中的日志实现发送字节 | 非阻塞，返回接受的字节数，可能小于请求值。未启用日志后端时[返回 0](../../templates/scaffold/app/mid/fly_log.c) |
+| [`board/board.h`](../../templates/boards/shared/board-api/include/board/board.h) | `void board_init(void)` | 每块 MCU 板卡在 `board/board.c` 实现。启动时基或调度器前调用一次，完成板级初始化 |
+| `board/board.h` | `void board_idle(void)` | 裸机空闲时等待中断。先配置可唤醒内核的中断源，返回后重新检查事件 |
+| `board/board.h` | `void board_reset(void)` | 在特权上下文完成数据保存和外设收尾后请求[系统复位](../../templates/boards/shared/board-api/reset.c)，调用后不返回 |
+| [`board/log.h`](../../templates/boards/shared/board-api/include/board/log.h) | `size_t board_log_write_str(const char *str)` | 写入以 NUL 结尾的字符串，不写结束符、不追加换行。返回实际接受的字节数，空串或 `NULL` 返回 0 |
+| `board/log.h` | `size_t board_log_write(const void *data, size_t size)` | 非阻塞写入指定字节，返回实际接受的字节数，可能小于 `size`。`data` 为 `NULL` 或 `size` 为 0 时返回 0 |
+| [`board/time.h`](../../templates/boards/shared/cortex-m-timebase/include/board/time.h) | `bool board_time_init(void)` | [裸机 nanosig 入口](../../templates/apps/baremetal-nanosig/app/main.c)在 `board_init()` 后初始化 SysTick。返回 `false` 时尝试记录错误并停在空闲循环 |
+| `board/time.h` | `uint64_t board_time_now_us(void)` | 时基初始化成功后在主循环读取微秒计数，分辨率为 1 ms。在 `ns_init()` 前将此函数注册为 nanosig 时间源 |
 
-**日志默认值**　普通 MCU 工程只选板卡和 APP 时，`fly_log_write()` 丢弃数据并返回 0。选择 [J-Link](../../templates/tools/jlink/pack.json) 或 [Renode](../../templates/tools/renode/pack.json) 会引入 [RTT 日志包](../../templates/logging/rtt/pack.json)，默认开启 `CONFIG_PACKAGE_SEGGER_RTT`，通过上行通道 0 输出。普通工程可在 `menuconfig` 中关闭它。[MCUboot](../../templates/features/mcuboot/pack.json) 要求启用 RTT。
+**日志后端**　[`board/log.c`](../../templates/boards/shared/board-api/log.c) 提供字符串适配和默认的空实现。未启用后端时两个接口都返回 0。选择 [J-Link](../../templates/tools/jlink/pack.json) 或 [Renode](../../templates/tools/renode/pack.json) 会引入 [RTT 日志包](../../templates/logging/rtt/pack.json)，默认开启 `CONFIG_PACKAGE_SEGGER_RTT`，由 [`sink.c`](../../templates/logging/rtt/sink.c) 向上行通道 0 写入。普通工程可在 `menuconfig` 中关闭它。[MCUboot](../../templates/features/mcuboot/pack.json) 要求启用 RTT。
 
-**裸机时钟**　板卡提供 `board/timebase` 时，[裸机 nanosig 入口](../../templates/apps/baremetal-nanosig/app/main.c)在 `board_init()` 后调用 [`board_time.h`](../../templates/boards/shared/cortex-m-timebase/include/board_time.h) 中的 `bool board_time_start(void)`。返回 `false` 时尝试记录错误并停在空闲循环。成功后在 `ns_init()` 前注册 `board_time_us`。它返回单调不减的 `uint64_t` 微秒计数，当前分辨率为 1 ms。FreeRTOS 自行管理 SysTick。
+**时基与模块**　`board/timebase` 的 SysTick 实现只供裸机使用。重复初始化会清零计数。禁止在可抢占 SysTick 的中断内读时钟。FreeRTOS 自行管理 SysTick。应用入口创建、登记和销毁默认 loop，[业务模块](../../templates/apps/shared/nanosig/app/biz/heartbeat.c)借用它并显式传给连接接口。[模块启动与退出顺序](../../templates/README.md#nanosig-模块生命周期)
 
-**nanosig 模块**　应用入口创建、登记和销毁默认 loop。[业务模块](../../templates/apps/shared/nanosig/app/biz/heartbeat.c)在初始化时借用 loop，显式传给连接接口。初始化失败的模块自行释放已申请的资源，框架逆序清理已成功启动的模块。[模块启动与退出顺序](../../templates/README.md#nanosig-模块生命周期)
+### MCUboot 启动与固件接收
+
+选择 `support/mcuboot` 后可查询启动状态和确认试运行。接收新镜像还需启用 `CONFIG_PACKAGE_MCUBOOT_UPDATE`。在应用上下文中串行调用以下接口，擦写和校验同步完成。[接入产品和验收恢复](../guides/mcuboot-workflow.md#接入产品和验收恢复)
+
+| 头文件 | 接口 | 调用时机和结果 |
+| --- | --- | --- |
+| [`board/boot.h`](../../templates/features/mcuboot/include/board/boot.h) | `board_boot_get_state()`、`board_boot_get_info(&info)` | 返回 `board_boot_state_t` 或填充 `board_boot_info_t`，包括 `state`、`flash_error` 和当前版本号 `major.minor.revision+build` |
+| `board/boot.h` | `board_boot_confirm()`、`board_boot_self_test()` | 试运行时确认当前镜像。确认函数调用自检钩子，返回 `true` 才写入确认记录。产品可覆盖默认弱实现 |
+| [`board/update.h`](../../templates/features/mcuboot/include/board/update.h) | `board_update_init()`、`board_update_get_state()`、`board_update_get_info(&info)` | 首次接收前初始化，无返回值，重复初始化会清空进度。查询返回 `board_update_state_t` 或填充 `board_update_info_t`，包括 `state`、已收字节数 `received`、总字节数 `total` 和 `flash_error` |
+| `board/update.h` | `board_update_begin(total, sha256)`、`board_update_write(offset, data, length)`、`board_update_finish()` | 正常启动时擦除备用槽、顺序写入完整签名镜像、校验镜像。校验通过后进入就绪状态 |
+| `board/update.h` | `board_update_request_trial()`、`board_update_abort()` | 前者登记试启动，由调用方复位。后者放弃本次接收并清空进度，保留已写入的 Flash 数据，不能撤销已登记的试启动 |
+
+**分别查询启动和接收状态。** 申请试启动成功后，接收器已空闲，设备仍在等待复位。`fw status` 优先显示待重启、试运行或启动错误。
+
+| [启动状态](../../templates/boards/frdm-mcxn947-core0/mcuboot/boot_control.c) | [接收状态](../../templates/boards/frdm-mcxn947-core0/mcuboot/update.c) | [Shell 显示](../../package/mcuboot-shell/fw.c) |
+| --- | --- | --- |
+| `BOARD_BOOT_NORMAL` | `BOARD_UPDATE_IDLE` | `confirmed` |
+| `BOARD_BOOT_NORMAL` | `BOARD_UPDATE_DOWNLOADING` | `downloading` |
+| `BOARD_BOOT_NORMAL` | `BOARD_UPDATE_READY` | `ready` |
+| `BOARD_BOOT_PENDING` | `BOARD_UPDATE_IDLE` | `pending` |
+| `BOARD_BOOT_TRIAL` | `BOARD_UPDATE_IDLE` | `trial` |
+| `BOARD_BOOT_NORMAL` | `BOARD_UPDATE_ERROR` | `error` |
+| `BOARD_BOOT_ERROR` | 任意 | `error` |
+
+确认、开始接收、写入、校验、申请试启动和放弃接收均返回 [`board_fw_result_t`](../../templates/features/mcuboot/include/board/fw_types.h)。`BOARD_FW_OK` 为 0，其他值表示单次操作失败，不能按位组合。例如待重启和试运行期间调用 `board_update_abort()` 会返回 `BOARD_FW_E_BUSY`，自检未通过时 `board_boot_confirm()` 返回 `BOARD_FW_E_SELF_TEST`。
 
 ## 包的选择与配置
 
@@ -47,7 +74,7 @@
 
 **装配内部变量**　[清单转换脚本](../../tool/python/project_actions.py)生成 `fly-packs.cmake`。骨架按板卡、支持包、APP、工具包的顺序加载 `FLY_PACK_*_CMAKE` 中的脚本，使用 `FLY_PACK_LOG_SINKS` 和 `FLY_PACK_ACTION_TARGETS` 连接日志与工具。扩展时修改所属包的清单和脚本，让骨架重新生成这些变量。
 
-**跨阶段依赖**　若直接依赖的两端都声明 `cmake` 入口，依赖包只能在同一阶段或更早加载。内置 MCU 板卡直接或间接依赖 [`support/board-api`](../../templates/boards/shared/board-api/pack.json)，该包只提供文件。板卡声明 `board/log-hook`，由板级 CMake 把 `board/log.c` 编入 APP。旧工程见[板卡迁移](../guides/sdk-setup-upgrade.md#迁移早期板卡工程)。
+**跨阶段依赖**　若直接依赖的两端都声明 `cmake` 入口，依赖包只能在同一阶段或更早加载。内置 MCU 板卡直接或间接依赖 [`support/board-api`](../../templates/boards/shared/board-api/pack.json)，该包只提供文件。板卡声明 `board/log-hook`，由板级 CMake 把 `board/log.c` 和 `board/reset.c` 编入 APP。旧工程见[板卡迁移](../guides/sdk-setup-upgrade.md#迁移早期板卡工程)。
 
 ## 工具动作
 
@@ -57,6 +84,6 @@
 
 ## 分层验证
 
-1. **生成与配置**　用[配置矩阵](../../tool/test/README.md#模板与配置验收)核对兼容组合和必需项。[清单测试](../../tool/test/test_template_packs.py)核对 `board.h` 和 `log.c` 各自的唯一来源，并验证旧版 STM32 清单仍能加载。
+1. **生成与配置**　用[配置矩阵](../../tool/test/README.md#模板与配置验收)核对兼容组合和必需项。[清单测试](../../tool/test/test_template_packs.py)核对共享板级接口与时基文件各自的唯一来源。
 2. **编译与链接**　按[目标平台](../../tool/test/README.md#选择检查)运行 ARM 或宿主矩阵。确认 CMake 函数可调用、目标有对应实现，关闭可选日志后仍可链接。
 3. **发布与运行**　涉及打包时[核对分区和归档](../../tool/test/README.md#固件包验收)。在支持的模型上检查[启动日志](../../templates/README.md#renode-验证)，nanosig 模板还要核对连续心跳。实际时钟、外设和探针行为按[实板验收](../../tool/test/manual_board_checks.md)单独记录。

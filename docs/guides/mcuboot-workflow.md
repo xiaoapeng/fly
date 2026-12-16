@@ -81,16 +81,25 @@ run python3 fw_send.py /path/to/APP.signed.bin
 1. 在设备 Shell 中执行脚本打印的 `fw test` 命令，收到 `OK` 并看到 `state=pending` 后，再执行脚本打印的 `fw reset` 命令。**复位命令只发一次。** 设备可能在主机读到应答（ACK）前复位。即使没有收到 ACK，也不要重发，以免在新 APP 确认前再次复位而触发回退。
 2. 重新连接 RTT。若新 APP 的 RTT 地址有变化，请在发布 V2 的应用目录重新运行 `./build.sh log --via jlink`。新 APP 在应用事件循环中自检并确认。**重连后核对目标版本号和 `state=confirmed`，两者都符合才算升级完成。** 如果新 APP 也带有演示 Shell，可用 `fw status` 再次查询。
 
-试验回退时，用一个自检不通过的候选版本执行同样的下发。试启动后再次复位，BOOT 应恢复上一个确认过的版本。默认模板的自检检查 APP 入口和镜像头，产品可以覆盖 `fly_update_self_test()`，在业务检查完成后返回成功。
+试验回退时，用一个自检不通过的候选版本执行同样的下发。试启动后再次复位，BOOT 应恢复上一个确认过的版本。默认模板的 `board_boot_self_test()` 检查向量表和镜像头。
 
 从旧邮箱工程切换时，在独立目录生成相同板卡和 APP 类型的新工程，沿用原签名密钥并迁入业务源码。用完整 `default` 包替换设备上的 BOOT 和 APP。
 
 ## 接入产品和验收恢复
 
-- 自定义传输时可启用 `CONFIG_PACKAGE_MCUBOOT_UPDATE`，用产品实际的网络或通信协议接收签名文件，调用应用 `app/include/fly_update.h` 声明的[更新接口](../../templates/features/mcuboot/fly_update.h)。在应用上下文串行调用 `fly_update_begin`（完整文件的长度与 SHA-256）、`fly_update_write`（连续写入）、`fly_update_finish`（完整性和签名检查），通过后再请求试启动和复位。
-- 模板的 `app/biz/boot_confirm.c` 负责试启动确认，与 Shell 升级包可独立使用。产品应覆盖 `fly_update_self_test()`，在必要外设、持久化数据及关键业务满足条件后返回成功。下载失败、待试启动和试运行时应向用户提示当前状态。 [上游的试启动与交换规则](https://docs.mcuboot.com/design.html#boot-swap-types)
+**确认试运行**　模板的 [`app/biz/boot_confirm.c`](../../templates/features/mcuboot/boot_confirm.c) 在事件循环启动后调用 `board_boot_confirm()`，无需启用接收器或 Shell。产品可引入 `<board/boot.h>` 并定义 `bool board_boot_self_test(void)`，在必要外设、持久化数据及关键业务满足条件后返回 `true`。自检未通过时模板会定期重试，钩子应允许重复调用。[上游试启动与交换规则](https://docs.mcuboot.com/design.html#boot-swap-types)
+
+**接入自定义传输**　启用 `CONFIG_PACKAGE_MCUBOOT_UPDATE`，引入 [`<board/update.h>`](../../templates/features/mcuboot/include/board/update.h)。在应用上下文中串行调用[启动与接收接口](../reference/template-api.md#mcuboot-启动与固件接收)。
+
+1. 首次接收前调用 `board_update_init()`，用 `board_update_get_state()` 检查初始化是否失败。重复初始化会清空进度。
+2. 正常启动时将完整签名文件的字节数和 SHA-256 摘要传给 `board_update_begin()`，用 `board_update_write()` 按偏移顺序写入，最后调用 `board_update_finish()` 校验。每一步都应检查返回值，只有 `BOARD_FW_OK` 才继续。用 `board_update_get_info()` 读取接收进度。
+3. 调用 `board_update_request_trial()` 成功后，接收器回到空闲，`board_boot_get_state()` 返回 `BOARD_BOOT_PENDING`。保存必要数据后调用 `<board/board.h>` 声明的 `board_reset()`。待重启和试运行期间，`board_update_abort()` 不能撤销试启动。
+
+**发布与恢复**
+
 - 模板的私钥仅用于开发。正式发布使用受控的生产密钥或签名服务，BOOT 构建使用对应的可信公钥。使用外部签名服务时，需要自行接入该服务并按本项目的槽布局生成标准签名镜像。给烧录和交付工位提供已验证的产物，私钥只保留在受控的签名环境。提前设计密钥备份、替换与设备信任迁移方案。 [上游签名与公钥管理](https://docs.mcuboot.com/imgtool.html)
 - 产品的持久化区域须与 BOOT、主槽、次槽和交换状态区分开。迁移或更改布局前先备份数据并核对擦除范围。 [从普通工程迁移](sdk-setup-upgrade.md#迁移到-mcuboot-工程)
+
 CI 核对生成、编译、签名和归档产物。试启动及回退用实板上的版本、确认状态和 RTT 记录验收。将脚本复位试验与切断电源的试验各自记录。使用专用测试板，并在每次掉电前写入可读回核对的持久化测试数据。
 
 | 断电时机 | 上电后核对 |

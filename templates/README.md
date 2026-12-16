@@ -33,11 +33,16 @@
 
 ### 生成应用 README
 
-[生成器](../tool/python/project_readme.py)在创建工程时根据所选包、默认提供者和 SDK 锁定信息写入一次 `README.md`。改生成内容时，检查对应包的 `readme` 字段和[骨架](scaffold/README.md)。在 SDK 根目录运行 `python3 -m unittest discover -s tool/test -p 'test_project_readme.py'`，验证生成的说明与实际选包一致。
+[生成器](../tool/python/project_readme.py)只在创建时写入应用的 `README.md`。首次构建命令旁给出可观察的结果，接着列出源码入口和所选工具。克隆后安装 SDK、修改配置和升级的步骤放在后面。查看当前可用动作时，在应用目录运行 `./build.sh capabilities`。
 
-- APP 和宿主板卡用 `entry` 和 `description` 说明入口和工作方式。
-- 共享包用 `example_source`、`example_log` 和 `example_description` 声明练习。`example_description` 必须包含 `{source}`，生成时替换为工程内源码链接。只有 APP 声明对应日志且工程同时提供日志传输和读取动作时才展示练习。
-- 工具包用 `name`、`prerequisites` 和 `examples` 说明工具和用法。每条示例填写本包已注册的 `action`、`provider` 和说明 `description`，参数 `args` 可选。缺少文档元数据时，生成器展示已注册动作的帮助。
+改章节顺序看[骨架](scaffold/README.md)。改某种组合的说明，编辑所属包的 `pack.json`。
+
+- **文件导航**　在 `files[]` 的文件项用 `readme` 写一句用途，生成器按 `destination` 链接实际安装的文件。可选接口标明启用条件。见[板级头文件](boards/shared/board-api/pack.json)和 [Shell 教程](features/mcuboot-shell/pack.json)。
+- **操作前提**　若首次构建或烧写前必须完成准备，在指南文件项用 `before_build` 写一句提醒。提醒和指南链接出现在首条命令前。两个文件字段都可省略，填写时使用非空单行文字。见 [MCUboot 密钥和分区提醒](features/mcuboot/pack.json)。
+- **入口和运行结果**　APP 和宿主板卡在顶层 `readme` 用 `entry` 和 `description` 说明入口。[共享包](apps/shared/nanosig/pack.json)的 `readme` 用 `example_source`、`example_log` 和 `example_description` 声明练习。生成时把说明中的 `{source}` 替换为工程内源码链接。仅当 APP 声明对应日志且工程同时提供日志传输和读取动作时才展示练习。
+- **工具操作**　工具包的 `readme` 用 `name`、`prerequisites` 和 `examples` 说明工具和用法。每条示例填写本包已注册的 `action`、`provider` 和说明 `description`，参数 `args` 可选。缺少示例时可从动作帮助查看用法。
+
+在 SDK 根目录运行 `python3 -m unittest discover -s tool/test -p 'test_project_readme.py'`。确认链接和锚点可达，宿主工程使用本机入口，裸机和 FreeRTOS 各自只介绍所用的时基。改 MCUboot 时加跑 [MCUboot 生成测试](../tool/test/test_mcuboot_project.py)，核对首次操作前的提醒和 Shell 教程的选包条件。
 
 ## 架构与板卡
 
@@ -61,7 +66,7 @@
 
 在生成的应用中用 `./build.sh capabilities` 核对动作、提供者和本机工具状态。烧写与仿真共用 `flash-run`，可用 `--artifact` 指向同一归档。导出工具复用清单中的 BIN 和符号。配置 VS Code 时，`./build.sh vscode --artifact /path/to/manifest.json` 可绑定指定归档。[固件动作参数](../docs/reference/cli.md#固件动作参数)
 
-固件通过 `fly_log_write` 输出。工具依赖的 [RTT 日志包](logging/rtt/pack.json)默认启用 `CONFIG_PACKAGE_SEGGER_RTT`。普通工程可关闭 RTT。MCUboot 将它列为必需项，关闭后配置校验会报错。
+固件通过 `<board/log.h>` 的 `board_log_write()` 输出字节，或用 `board_log_write_str()` 写入字符串。工具依赖的 [RTT 日志包](logging/rtt/pack.json)默认启用 `CONFIG_PACKAGE_SEGGER_RTT`。普通工程可关闭 RTT。MCUboot 将它列为必需项，关闭后配置校验会报错。
 
 J-Link 工具包的 `assets/` 存放 SDK 随附的 Git LFS 二进制。生成应用时只复制清单 `files` 中列出的文件，J-Link 在运行和按需导出离线 ZIP 时从 SDK 读取这些资源。
 
@@ -107,7 +112,7 @@ Renode 默认持续运行并实时输出 RTT，按 `Ctrl+C` 停止。`--duration
 
 先按[模板接口参考](../docs/reference/template-api.md)核对调用方需要的 C 接口、CMake 扩展点和可选能力，再选包并验证生成结果。
 
-- **板卡**　参考 [FRDM-MCXN947 清单](boards/frdm-mcxn947-core0/pack.json)和[板级 CMake](boards/frdm-mcxn947-core0/board.cmake)，在 `boards/<板卡>/` 登记清单、板级初始化、专用头文件和链接脚本。内置 MCU 板卡通过 [`support/board-api`](boards/shared/board-api/pack.json) 共用 `board.h` 与 `board_log()`，板级 CMake 将 `board/log.c` 加入应用目标。按[架构与板卡](#架构与板卡)选择芯片和 CPU 配置，核对时钟、内存范围和 APP 分区边界。用 `provides` 声明已实现的能力。
+- **板卡**　参考 [FRDM-MCXN947 清单](boards/frdm-mcxn947-core0/pack.json)和[板级 CMake](boards/frdm-mcxn947-core0/board.cmake)，在 `boards/<板卡>/` 登记清单、板级初始化、专用头文件和链接脚本。内置 MCU 板卡通过 [`support/board-api`](boards/shared/board-api/pack.json) 共用 `<board/board.h>` 和 `<board/log.h>`。板卡实现 `board_init()` 和 `board_idle()`，板级 CMake 将 `board/log.c` 和 `board/reset.c` 加入应用目标。按[架构与板卡](#架构与板卡)选择芯片和 CPU 配置，核对时钟、内存范围和 APP 分区边界。用 `provides` 声明已实现的能力。
 - **APP 模板**　参考[裸机清单](apps/baremetal/pack.json)和 [FreeRTOS + nanosig 清单](apps/freertos-nanosig/pack.json)，在 `apps/<模板>/` 登记入口源码，填写 `app.firmware_target`、`app.config_defaults` 和 `app.expected_log`。按[包清单](#包清单与生成结果)声明板卡能力要求、共享依赖和必需配置。
 - **工具支持**　在 [J-Link 清单](tools/jlink/pack.json)或 [Renode 清单](tools/renode/pack.json)登记适用的器件或模型。新增工具见[工具与动作](#工具与动作)。
 
@@ -167,21 +172,23 @@ J-Link 使用 `HC32F460xE` 和 SWD。Renode 的 `startup-smoke` 验证启动、R
 | --- | --- | --- |
 | `app/main.c` | | 嵌入式应用入口，管理事件循环和模块生命周期 |
 | `app/biz/heartbeat.c` | | nanosig 心跳业务，通过导出宏注册 |
-| `app/mid/nanosig_log.c` | | 将 nanosig 原生日志转发给工程选定的日志实现 |
-| `app/mid/fly_log.c` | `app/include/mid/fly_log.h` | 提供默认日志写入接口，日志包可替换其实现 |
+| `app/mid/nanosig_log.c` | | 将 nanosig 原生日志转发给 `board_log_write()` |
+| `board/board.c`、`board/reset.c` | `<board/board.h>` | 板级初始化、空闲等待和系统复位 |
+| `board/log.c` | `<board/log.h>` | 字符串适配和未启用后端时的空实现。启用 RTT 后由 [`sink.c`](logging/rtt/sink.c) 写入字节 |
+| `board/time.c` | `<board/time.h>` | 裸机 nanosig 使用的 SysTick 时基 |
 
-单文件业务和中间件直接放到 `app/biz/` 或 `app/mid/`。模块需要多个源文件时，再建模块子目录，私有头文件跟实现放在一起。应用的公开头文件统一从 `app/include/` 搜索，例如 `mid/fly_log.h`。模板在业务目录或业务头文件目录为空时用 `.gitkeep` 保留目录，便于直接添加业务。
+单文件业务和中间件直接放到 `app/biz/` 或 `app/mid/`。模块需要多个源文件时，再建模块子目录，私有头文件跟实现放在一起。应用的公开头文件从 `app/include/` 搜索，[板级接口](../docs/reference/template-api.md#应用可调用的接口)从 `board/include/` 搜索。选择 MCUboot 时，功能包在 `board/include/board/` 增加 [`boot.h`、`update.h` 和 `fw_types.h`](../docs/reference/template-api.md#mcuboot-启动与固件接收)。
 
 ## nanosig 模块生命周期
 
 `app/main.c` 中的裸机入口或 FreeRTOS 应用任务调用 `ns_init()`、`ns_loop_create()` 和 `ns_loop_set_default()`，再用 `ns_module_init()` 启动注册的模块。裸机调用 `ns_loop_poll()` 派发事件，FreeRTOS 应用任务用 `ns_loop_run()` 运行阻塞循环。
 
-提供 `board/timebase` 的板卡实现 `fly_add_board_timebase(target)`，并通过 `board_time.h` 提供 `board_time_start()` 和 `board_time_us()`。当前 ARM 板卡复用同一份 SysTick 实现，根据清单中的 `clock_hz` 提供 1 ms 时基。FreeRTOS 模板由内核接管 SysTick。
+提供 `board/timebase` 的板卡实现 `fly_add_board_timebase(target)`，并通过 `<board/time.h>` 提供 `board_time_init()` 和 `board_time_now_us()`。当前 ARM 板卡复用同一份 SysTick 实现，根据清单中的 `clock_hz` 提供 1 ms 时基。FreeRTOS 模板由内核接管 SysTick。
 
 普通 FreeRTOS 示例默认使用 4352 字节堆、256 字的应用任务栈、1024 字节的 nanosig broker 栈和 256 字节的事件环。启用 MCUboot 时，[功能包清单](features/mcuboot/pack.json)将堆初值设为 16384 字节，FRDM-MCXN947 的[板卡适配](boards/frdm-mcxn947-core0/mcuboot/port.cmake)将应用任务栈设为 2048 字。新增业务时，可以在 `menuconfig` 调整堆与 broker 栈，在应用中调整任务栈和事件环。32 KiB 及以下的 APP 分区在 Debug 和 Release 均采用 `-Os`，减小固件体积。
 
 事件循环运行期间，`app/biz/heartbeat.c` 用 nanosig 周期定时器每秒调用一次 `ns_sysln("heartbeat")`。模板通过 `app/mid/nanosig_log.c` 将 nanosig 的原生日志接到所选日志实现，默认日志等级为 System，可在 `menuconfig` 的 nanosig 菜单调整。
 
-心跳用 `ns_biz_module_export(heartbeat_init, heartbeat_deinit)` 注册，在初始化时通过 `ns_loop_get_default()` 获取 loop。新增模块时，由各模块管理自己的定时器、信号连接等资源。某个模块初始化失败时，`ns_module_init()` 会逆序清理已启动的模块，并返回原始错误。
+心跳用 `ns_biz_module_export(heartbeat_init, heartbeat_deinit)` 注册，在初始化时通过 `ns_loop_get_default()` 获取 loop。新增模块时，由各模块管理自己的定时器、信号连接等资源。模块初始化失败时自行释放已取得的资源，`ns_module_init()` 逆序回滚已启动的模块并返回原始错误，入口跳过 `ns_module_deinit()`。
 
-循环退出时，入口调用 `ns_module_deinit()` 逆序清理模块，再撤销默认 loop 登记、销毁 loop 并调用 `ns_shutdown()`。应用要主动退出时，裸机由入口停止轮询，FreeRTOS 可以调用 `ns_loop_quit()`。
+循环退出时，入口调用 `ns_module_deinit()` 逆序清理模块，再撤销默认 loop 登记。`ns_loop_destroy()` 成功后才调用 `ns_shutdown()`。应用要主动退出时，裸机由入口停止轮询，FreeRTOS 可以调用 `ns_loop_quit()`。[各阶段的失败处理](../docs/contributing/coding-style.md#多阶段资源清理)
