@@ -90,13 +90,19 @@ python3 tool/test/check_mcuboot_project.py --imgtool "$tools/imgtool/bin/imgtool
 python3 tool/test/check_mcuboot_swap.py --imgtool "$tools/imgtool/bin/imgtool" --renode /path/to/renode
 ```
 
-脚本在临时目录生成 FRDM-MCXN947 Core 0 裸机 nanosig 工程和一次性开发密钥，签出三个版本。它通过 SRAM 邮箱传输固件，检查同钥签名但布局错误、签名损坏的镜像不能进入试启动，再验证下载中断后仍运行 V1、安装中断后试启动 V2、确认后重启保留 V2，以及未确认的 V3 在回退中断后仍恢复 V2。各阶段读回主槽签名镜像，并多次核对业务数据、Core 1 和次槽之后区域的 SHA-256。命令输出包含各阶段状态和注入地址，进程退出后临时目录自动清理。
+脚本在临时目录生成 FRDM-MCXN947 Core 0 裸机 nanosig 工程和一次性开发密钥。V1 至 V3 启用接收接口，用测试驱动替代默认的自动确认模块。驱动从 Renode 额外映射的内存读取候选镜像，直接调用 `fly_update_*`，分别检查接收状态和 MCUboot 槽尾记录。
+
+- 同钥签名但布局错误、签名损坏的镜像均不能进入试启动。待试启动和试运行期间调用 `fly_update_abort()` 不能取消升级。
+- 下载中断后仍运行 V1，安装中断后试启动 V2，确认后重启保留 V2。未确认的 V3 在回退中断后恢复 V2。
+- V4 使用生成时的 `defconfig` 和 `boot_confirm.c`，关闭接收器和 Shell。脚本从 RTT 核对试运行、自检后自动确认和复位后保持确认的状态。
+
+每次下载完成后核对次槽候选镜像摘要。脚本还会读回主槽签名镜像，并多次核对业务数据、Core 1 和次槽之后区域的 SHA-256。命令输出包含各阶段状态和注入地址，进程退出后临时目录自动清理。
 
 测试工程在链接时将 K4 的扇区擦除和短语编程替换为 Renode 映射内存操作，保留 MCUboot 交换算法和板端更新逻辑。中断在指定写擦命令完成后触发系统复位。该检查不连接探针，无法验证芯片 ROM、真实 Flash 控制器、写擦过程中掉电或物理断电恢复。请勿将仿真固件写入实板。
 
 ### 直接调用更新接口
 
-改 `fly_update_*` 接口或接入自有传输时，用[双槽仿真](#mcuboot-双槽升级与中断恢复仿真)的工具运行[接口检查](check_mcuboot_direct.py)。该脚本通过环境变量指定 imgtool，绕过示例邮箱的命令处理，直接调用更新接口。测试应在擦除前读到下载状态，首次写入后读到 32 字节，第二次写入模拟失败后读到错误状态。
+改 `fly_update_*` 接口或接入自有传输时，用[双槽仿真](#mcuboot-双槽升级与中断恢复仿真)的工具运行[接口检查](check_mcuboot_direct.py)。该脚本通过环境变量指定 imgtool，直接调用更新接口并读取 `fly_update_get_info()`。测试应在擦除前读到下载状态，首次写入后读到已接收 32 字节、总长 2048 字节，第二次写入模拟失败后读到错误状态，调用 `fly_update_abort()` 后回到空闲并清空进度。
 
 ```sh
 FLY_MCUBOOT_IMGTOOL="$tools/imgtool/bin/imgtool" python3 tool/test/check_mcuboot_direct.py --renode /path/to/renode

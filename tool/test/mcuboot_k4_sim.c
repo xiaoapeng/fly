@@ -6,8 +6,8 @@
 
 static status_t completed(uint32_t address)
 {
-    /* Test-only countdown and last interrupted address, outside the mailbox. */
-    volatile uint32_t *control = (void *)(MAILBOX_ADDR + 0xf00);
+    /* Test-only countdown and last interrupted address, in the Renode test page. */
+    volatile uint32_t *control = (void *)(TEST_BASE + 0x20);
     if (control[0] && --control[0] == 0) {
         control[1] = address;
         NVIC_SystemReset();

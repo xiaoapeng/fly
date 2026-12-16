@@ -1,6 +1,7 @@
 menuconfig PACKAGE_NSSHELL
-    bool "nsshell command interpreter"
+    bool "nsshell command interpreter" if "$(FLY_REQUIRED_CONFIG_PACKAGE_NSSHELL)" != "y"
     depends on PACKAGE_NANOSIG
+    default y if "$(FLY_REQUIRED_CONFIG_PACKAGE_NSSHELL)" = "y"
     help
         Line editing and command dispatch with a nanosig input adapter.
 
@@ -15,7 +16,7 @@ config PACKAGE_NSSHELL_GIT_COMMIT
     default "dfda755e6f736da8d9305d01bb0d64898d0ea67a"
 
 config PACKAGE_NSSHELL_RTT
-    bool "SEGGER RTT transport for nsshell"
+    bool "SEGGER RTT transport for nsshell" if "$(FLY_REQUIRED_CONFIG_PACKAGE_NSSHELL_RTT)" != "y"
     depends on PACKAGE_SEGGER_RTT
     default y
 

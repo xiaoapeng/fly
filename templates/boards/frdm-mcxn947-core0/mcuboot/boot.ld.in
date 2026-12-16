@@ -31,7 +31,6 @@ SECTIONS {
 
     _diag = ORIGIN(RAM) + LENGTH(RAM) - 16;
     _stack_top = _diag - 16;
-    ASSERT(_ebss <= @FLY_MCUBOOT_MAILBOX@, "Boot data overlaps mailbox")
-    ASSERT(_stack_top - 16K >= @FLY_MCUBOOT_MAILBOX@ + 1088, "Boot stack overlaps mailbox")
+    ASSERT(_ebss <= _stack_top - 16K, "Boot data overlaps boot stack")
     .diagnostics _diag (NOLOAD) : { . += 16; } > RAM
 }

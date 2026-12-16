@@ -1,6 +1,7 @@
 """Exercise the generated MCXN947 update flow with simulated K4 Flash in Renode."""
 
 import argparse
+import base64
 import hashlib
 import os
 from pathlib import Path
@@ -9,9 +10,29 @@ import shutil
 from tempfile import TemporaryDirectory
 
 from check_mcuboot_project import SDK, TEMPLATES, build, current, generate, require, run
+from firmware_elf import ElfImage
+
+
+# A test-only mapping outside the board's SRAM. The first page holds commands,
+# status and fault injection controls. The remaining pages hold a candidate.
+TEST_BASE = 0x21000000
+
+
+def install_driver(project, source):
+    shutil.copyfile(Path(__file__).with_name(source), project / "app/biz/boot_confirm.c")
+    with (project / "defconfig").open("a", encoding="utf-8") as config:
+        config.write("\nCONFIG_PACKAGE_MCUBOOT_UPDATE=y\n")
+    with (project / "CMakeLists.txt").open("a", encoding="utf-8") as cmake:
+        cmake.write(f"\ntarget_compile_definitions(fly_boot_engine PUBLIC TEST_BASE={TEST_BASE:#x}u)\n")
+    model = SDK / "templates/tools/renode/models/frdm-mcxn947-core0.repl"
+    (project / "board.repl").write_text(
+        model.read_text(encoding="utf-8") +
+        f"\ntest_ram: Memory.MappedMemory @ sysbus {TEST_BASE:#x}\n    size: 0x31000\n", encoding="utf-8")
 
 
 def prepare(project, env):
+    originals = {path: path.read_bytes() for path in (project / "defconfig", project / "app/biz/boot_confirm.c")}
+    install_driver(project, "mcuboot_swap.c")
     shutil.copyfile(Path(__file__).with_name("mcuboot_k4_sim.c"), project / "k4_sim.c")
     with (project / "CMakeLists.txt").open("a", encoding="utf-8") as cmake:
         cmake.write("""
@@ -30,17 +51,28 @@ endforeach()
             (project / "initial.bin").write_bytes(images[1])
 
     imgtool = env["FLY_MCUBOOT_IMGTOOL"]
-    run([imgtool, "sign", "-k", ".fly-dev-keys/private.pem", "--version", "4.0.0+0",
+    run([imgtool, "sign", "-k", ".fly-dev-keys/private.pem", "--version", "5.0.0+0",
          "--header-size", "1024", "--pad-header", "--slot-size", "196608", "--align", "16",
          "--custom-tlv", "0xA0", "fly:frdm-mcxn947-core0:offset-v2",
          "build/cmake/fly_app.bin", "incompatible.bin"], cwd=project, env=env)
     run([imgtool, "verify", "-k", "mcuboot/public.pem", "incompatible.bin"], cwd=project, env=env)
+
+    # V4 runs the generated module and normal event loop. Keep only the K4
+    # simulation so MCUboot can actually persist the confirmation in Renode.
+    for path, content in originals.items():
+        path.write_bytes(content)
+    run(["./build.sh", "loadconfig", "defconfig"], cwd=project, env=env)
+    build(project, dict(env, FLY_MCUBOOT_VERSION="4.0.0+0"), "--no-export")
+    config = (project / "build/config/.config").read_text(encoding="utf-8")
+    for name in ("MCUBOOT_UPDATE", "MCUBOOT_SHELL", "NSSHELL"):
+        require(f"CONFIG_PACKAGE_{name}=y" not in config, f"Unexpected {name} in stock candidate")
+    manifest, _, _ = current(project, "default")
+    images[4] = (manifest.parent / "APP.signed.bin").read_bytes()
     return images
 
 
 def exercise(project, env, renode, images):
     model = SDK / "templates/tools/renode"
-    shutil.copyfile(model / "models/frdm-mcxn947-core0.repl", project / "board.repl")
     shutil.copyfile(model / "rtt_monitor.py", project / "monitor.py")
     flash = bytearray(b"\xff" * 0x200000)
     regions = [(0x40000, 0xc0000), (0xc0000, 0x100000), (0x132000, 0x200000)]
@@ -64,40 +96,43 @@ def exercise(project, env, renode, images):
         if preserve:
             for start, end in regions:
                 verify(start, flash[start:end])
-        # BOOT handoff, APP magic, running major, state, command result and injected reset.
-        for address in (0x2005fff0, 0x20054000, 0x20054028, 0x20054020, 0x2005401c, 0x20054f04):
+        # Check receiver state and MCUboot trailer state independently.
+        boot_state = state if state in (pending, trial) else idle
+        for address in (0x2005fff0, TEST_BASE, TEST_BASE + 8, TEST_BASE + 12, TEST_BASE + 16,
+                        TEST_BASE + 20, TEST_BASE + 36):
             script.append(f"sysbus ReadDoubleWord {address:#x}")
-        stages.append((label, [3, 0x31594c46, version, state, result], interrupted))
+        stages.append((label, [3, 0, version, state, result, boot_state], interrupted))
 
-    def command(op, payload=b"", offset=0, total=0, seconds=0.016, interrupt=0):
-        nonlocal sequence
-        sequence += 1
-        for index, value in enumerate((op, offset, len(payload), total)):
-            script.append(f"sysbus WriteDoubleWord {0x2005400c + index * 4:#x} {value}")
-        if payload:
-            name = f"packet-{sequence}.bin"
-            (project / name).write_bytes(payload)
-            script.append(f"sysbus LoadBinary @{name} 0x20054040")
+    def command(op, seconds, interrupt=0):
         # The mapped SYSCON has no clock/reset model. Require both APP and
         # BOOT to enable the FMU clock independently of previous commands.
-        if op in (begin, reset):
+        if op in (transfer, reset):
             script.append("sysbus WriteDoubleWord 0x40000a18 0")
         if interrupt:
-            script.extend(["sysbus WriteDoubleWord 0x20054f04 0", f"sysbus WriteDoubleWord 0x20054f00 {interrupt}"])
-        script.extend([f"sysbus WriteDoubleWord 0x20054004 {sequence}", f'emulation RunFor "{seconds:.3f}"'])
+            script.extend([f"sysbus WriteDoubleWord {TEST_BASE + 36:#x} 0",
+                           f"sysbus WriteDoubleWord {TEST_BASE + 32:#x} {interrupt}"])
+        script.extend([f"sysbus WriteDoubleWord {TEST_BASE:#x} {op}", f'emulation RunFor "{seconds:.3f}"'])
 
-    begin, write, finish, request, confirm, reset = range(2, 8)
+    transfer, finish, request, confirm, reset, abort = range(1, 7)
     idle, downloading, ready, pending, trial, error = range(6)
 
     def upload(data, running, *, cut=False, reject=0):
-        command(begin, hashlib.sha256(data).digest(), total=len(data), seconds=0.12)
-        status("begin", running, downloading)
-        for offset in range(0, len(data), 1024):
-            if cut and offset == 1024:
-                command(write, data[offset:offset + 1024], offset, seconds=0.9, interrupt=8)
-                status("download interrupted", running, idle, interrupted=True, preserve=True)
-                return
-            command(write, data[offset:offset + 1024], offset)
+        nonlocal sequence
+        sequence += 1
+        image = f"candidate-{sequence}.bin"
+        (project / image).write_bytes(data)
+        (project / (image + ".sha")).write_bytes(hashlib.sha256(data).digest())
+        script.extend([f"sysbus LoadBinary @{image} {TEST_BASE + 0x1000:#x}",
+                       f"sysbus LoadBinary @{image}.sha {TEST_BASE + 0x100:#x}",
+                       f"sysbus WriteDoubleWord {TEST_BASE + 4:#x} {len(data)}"])
+        if cut:
+            # Interrupt after the 25 sector erases and 72 programmed phrases.
+            command(transfer, seconds=1.0, interrupt=25 + 72)
+            status("download interrupted", running, idle, interrupted=True, preserve=True)
+            return
+        command(transfer, seconds=0.4)
+        status("download", running, downloading)
+        verify(0x102000, data)
         command(finish, seconds=0.65)
         status("verify", running, error if reject else ready, reject)
         command(request, seconds=0.05)
@@ -113,8 +148,12 @@ def exercise(project, env, renode, images):
     upload(invalid, 1, reject=5)
     upload(images[2], 1, cut=True)
     upload(images[2], 1)
+    command(abort, seconds=0.05)
+    status("pending protected", 1, pending, 2)
     command(reset, seconds=1.5, interrupt=900)
     status("install interrupted", 2, trial, interrupted=True, preserve=True)
+    command(abort, seconds=0.05)
+    status("trial protected", 2, trial, 2)
     command(confirm, seconds=0.1)
     status("confirmed", 2, idle)
     command(reset, seconds=0.9)
@@ -125,20 +164,36 @@ def exercise(project, env, renode, images):
     command(reset, seconds=1.5, interrupt=1500)
     status("rollback interrupted", 2, idle, interrupted=True, preserve=True)
 
+    upload(images[4], 2)
+    rtt, = ElfImage((project / "build/cmake/fly_app").read_bytes()).writable_symbol_addresses("_SEGGER_RTT")
+    script.append(f"fly_register_rtt {rtt:#x}")
+    command(reset, seconds=1.8)
+    script.append("fly_drain_rtt")
+    verify(0x10000, images[4])
+    script.extend(["machine Reset", 'emulation RunFor "1.0"', "fly_drain_rtt"])
+    verify(0x10000, images[4])
+
     (project / "swap.resc").write_text("\n".join(script) + "\nquit\n", encoding="ascii")
     log = run([renode, "--console", "--disable-gui", "--plain", "--config", "renode.config",
                "-e", "include @swap.resc"], cwd=project, env=env).replace("\r", "")
     words = [int(x, 16) for x in re.findall(r"^0x([0-9A-Fa-f]+)$", log, re.MULTILINE)]
-    require(len(words) == 6 * len(stages), f"Incomplete Renode output: {log[-1200:]}")
+    width = len(stages[0][1]) + 1
+    require(len(words) == width * len(stages), f"Incomplete Renode output: {log[-1200:]}")
     for index, (label, expected, interrupted) in enumerate(stages):
-        row = words[6 * index:6 * (index + 1)]
-        require(row[:5] == expected, f"{label}: expected {expected}, got {row}")
-        require(not interrupted or row[5] != 0, f"{label}: reset injection did not fire")
-        detail = f", reset after write/erase at {row[5]:#x}" if interrupted else ""
-        print(f"{label}: V{row[2]}, state={row[3]}, result={row[4]}{detail}")
+        row = words[width * index:width * (index + 1)]
+        require(row[:-1] == expected, f"{label}: expected {expected}, got {row}")
+        require(not interrupted or row[-1] != 0, f"{label}: reset injection did not fire")
+        detail = f", reset after write/erase at {row[-1]:#x}" if interrupted else ""
+        print(f"{label}: V{row[2]}, state={row[3]}, boot={row[5]}, result={row[4]}{detail}")
     actual = [(int(a, 16), h) for a, h in re.findall(r"FLY_BIN_VERIFIED ([0-9a-f]+) ([0-9a-f]{64})", log)]
     require(actual == checks, f"Flash readback failed: {log[-1200:]}")
-    print(f"PASS: {len(stages)} stages, {len(checks)} SHA-256 checks, simulated K4 Flash only")
+    output = b"".join(base64.b64decode(line) for line in re.findall(r"^FLY_RTT64 (\S+)$", log, re.MULTILINE))
+    states = re.findall(rb"\[APP\] MCUboot version 4\.0\.0\+0 state=(\w+)", output)
+    require(states == [b"trial", b"confirmed", b"confirmed"], f"Unexpected stock candidate RTT: {output!r}")
+    for line in output.decode("utf-8", errors="replace").splitlines():
+        if "[APP] MCUboot version 4.0.0+0" in line:
+            print(line)
+    print(f"PASS: {len(stages)} driver stages, stock V4 auto-confirmation and restart, {len(checks)} SHA-256 checks, simulated K4 Flash only")
 
 
 if __name__ == "__main__":

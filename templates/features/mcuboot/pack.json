@@ -10,13 +10,14 @@
   },
   "dependencies": ["support/rtt", "tool/jlink"],
   "requires": ["board/mcuboot", "app/nanosig"],
-  "config_requires": ["CONFIG_PACKAGE_SEGGER_RTT"],
+  "config_requires": ["CONFIG_PACKAGE_SEGGER_RTT", "CONFIG_PACKAGE_MCUBOOT_APP"],
   "config_default_overrides": ["CONFIG_PACKAGE_FREERTOS_TOTAL_HEAP_SIZE=16384"],
   "cmake": "mcuboot/project.cmake",
   "files": [
-    {"source": "mcuboot.py", "destination": "mcuboot.py"},
     {"source": "project.cmake", "destination": "mcuboot/project.cmake"},
-    {"source": "update.c", "destination": "app/biz/update.c"},
+    {"source": "Kconfig", "destination": "app/Kconfig"},
+    {"source": "fly_update.h", "destination": "app/include/fly_update.h"},
+    {"source": "boot_confirm.c", "destination": "app/biz/boot_confirm.c"},
     {"source": "README.md", "destination": "mcuboot/README.md"}
   ]
 }

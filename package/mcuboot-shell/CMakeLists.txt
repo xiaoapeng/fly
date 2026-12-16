@@ -1,0 +1,6 @@
+if(CONFIG_PACKAGE_MCUBOOT_SHELL)
+    add_library(mcuboot-shell OBJECT fw.c)
+    target_include_directories(mcuboot-shell PRIVATE "${FLY_WORKSPACE_DIR}/app/include")
+    target_link_libraries(mcuboot-shell PRIVATE nsshell_nanosig nanosig::modules)
+    fly_register_package_library(mcuboot-shell)
+endif()

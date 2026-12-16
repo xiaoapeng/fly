@@ -55,7 +55,6 @@ __attribute__((section(".vectors"))) const uintptr_t vectors[16] = {
 
 void reset(void)
 {
-    *(volatile uint32_t *)MAILBOX_ADDR = 0;
     extern uint32_t _idata, _data, _edata, _bss, _ebss;
     uint32_t *src = &_idata;
     for (uint32_t *p = &_data; p < &_edata;) *p++ = *src++;
