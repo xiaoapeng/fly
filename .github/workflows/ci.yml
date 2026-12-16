@@ -127,6 +127,7 @@ jobs:
 
   host-macos:
     name: host-macos
+    if: github.event_name != 'pull_request'
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
@@ -140,7 +141,6 @@ jobs:
           python3 -m venv .venv
           .venv/bin/python -m pip install kconfiglib requests
       - name: Verify firmware ZIP publication
-        if: github.event_name != 'pull_request'
         run: .venv/bin/python -m unittest tool.test.test_firmware_zip tool.test.test_jlink_export tool.test.test_jlink_offline_posix
       - name: Build generated macOS project
         run: .venv/bin/python tool/test/check_standalone_projects.py --matrix host

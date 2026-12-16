@@ -1,28 +1,30 @@
 # CI 流程
 
-每个 PR 都运行[五项必需检查](#必需检查)和[首页快速开始](#首页快速开始)，包括纯文档改动。合并前核对当前提交的结果。推送到 `master` 不再重复触发 CI。本地按[改动范围](../AGENTS.md#验证改动)选择检查。
+每个 PR 都运行配置、ARM、Linux 和 Windows 四项快检，以及[首页快速开始](#首页快速开始)。合并前核对当前提交的[必需检查](#必需检查)。推送到 `master` 不再重复触发 CI。本地按[改动范围](../AGENTS.md#验证改动)选择检查。
 
 ## 检查与触发
 
 | 工作流 | 触发 | 覆盖 |
 |---|---|---|
-| [ci.yml](../.github/workflows/ci.yml) | PR | 全量配置、单元测试、FRDM 三个模板、三平台宿主构建、`quick-start` |
-| [ci.yml](../.github/workflows/ci.yml) | 手动或由 `nightly.yml` 调用 | 保留 PR 覆盖，ARM 扩展为完整 Debug 矩阵，另跑 [MCUboot、RV32 和平台专项](#手动与夜间检查) |
+| [ci.yml](../.github/workflows/ci.yml) | PR | 全量配置、单元测试、FRDM 三个模板、Linux 和 Windows 宿主构建、`quick-start` |
+| [ci.yml](../.github/workflows/ci.yml) | 手动或由 `nightly.yml` 调用 | 保留 PR 覆盖，ARM 扩展为完整 Debug 矩阵，另跑 [macOS、MCUboot、RV32 和平台专项](#手动与夜间检查) |
 | [nightly.yml](../.github/workflows/nightly.yml) | 北京时间每天 02:17（前一日 18:17 UTC）或手动 | 并行运行完整 `ci.yml` 和 `arm-release` 的 ARM Release 矩阵 |
 
 更新 PR 时，`ci.yml` 会取消同一 PR 上一次未完成的运行。`quick-start` 单独报告结果，未列入分支保护的必需检查。
 
 ## 必需检查
 
+分支保护保留以下五个检查名。PR 中 `host-macos` 按作业条件跳过，不申请 macOS 运行机。核对其余四项均通过。在 macOS 开发机上可用 `python3 tool/test/check_standalone_projects.py --matrix host` 验证本机改动。
+
 | 检查名 | Runner | PR 覆盖 |
 |---|---|---|
 | `kconfig` | Ubuntu x64 | 用 `--matrix config` 检查所有板卡的兼容模板组合，确认配置无警告并选中对应架构和调度器 |
 | `arm-build` | Ubuntu x64 | 先运行 `unittest discover`，再调用不带参数的 `check_standalone_projects.py`。检查 SDK 锁定安装，按 Debug 配置并行构建和打包 FRDM-MCXN947 Core 0 的三个模板，核对板级接口、CMake 入口和 VS Code 配置 |
 | `host-linux` | Ubuntu x64 | 用系统 GCC 构建并运行 Linux 应用 |
-| `host-macos` | macOS arm64 | 用 Apple Clang 构建并运行 macOS 应用 |
+| `host-macos` | macOS arm64 | PR 显示跳过，手动和夜间全量运行时执行 |
 | `host-windows` | Windows x64 | 用 MinGW-w64 构建并运行 Windows 应用 |
 
-三个宿主作业分别运行 `--matrix host`，核对本机工具链、启动日志和退出状态。各矩阵在临时目录用 `fly.sh new` 或 `fly.bat new` 生成应用。兼容组合、跳过原因与配置冲突见[模板与配置验收](../tool/test/README.md#模板与配置验收)。
+宿主作业使用 `--matrix host`，核对本机工具链、启动日志和退出状态。各矩阵在临时目录用 `fly.sh new` 或 `fly.bat new` 生成应用。兼容组合、跳过原因与配置冲突见[模板与配置验收](../tool/test/README.md#模板与配置验收)。
 
 ## 手动与夜间检查
 
@@ -30,7 +32,7 @@
 
 - **ARM**　`arm-build` 运行完整 Debug 矩阵和 [MCUboot 专项](#mcuboot-工程检查)。`arm-release` 仅在 `nightly.yml` 中运行。两个矩阵都覆盖 `isa=arm` 的兼容组合，另查 STM32H750 的编译参数、ELF 浮点属性和打包。
 - **RV32**　[`rv32-build`](#rv32-构建检查) 编译和打包 CH582 Release 固件。
-- **macOS 和 Windows**　增加通用 ZIP、J-Link 导出和离线启动器测试。Windows 另查 `fly.bat` 密钥生成与访问控制、SDK 锁定安装、应用启动脚本和 NTFS 目录联接。
+- **macOS 和 Windows**　macOS 用 Apple Clang 构建并运行宿主应用。两个平台都检查通用 ZIP、J-Link 导出和离线启动器。Windows 另查 `fly.bat` 密钥生成与访问控制、SDK 锁定安装、应用启动脚本和 NTFS 目录联接。
 
 ARM Debug 和 Release 全量矩阵均传 `--startup-only-licensed`，跳过需要人工确认许可的厂商归档。GD32E535 使用 Arm Git 固定版本的 CMSIS Core 头文件检查三个模板的生成、FLY 启动代码和编译链接。[官方外设库验证](../tool/test/README.md#gd32e535-官方外设库)需在本地单独执行。
 

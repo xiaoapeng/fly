@@ -30,14 +30,14 @@ python3 tool/test/check_standalone_projects.py --matrix config
 
 ### 复现 CI 作业
 
-**PR**　`kconfig` 用 `--matrix config` 检查全部兼容组合。复现 `arm-build` 时先跑[单元测试](#单元测试与实板验证)，再运行不带参数的脚本检查 FRDM 三个模板。三个宿主作业各自在对应平台运行 `--matrix host`。每个 PR 还会单独运行[首页快速开始](#quick-start)。
+**PR**　`kconfig` 用 `--matrix config` 检查全部兼容组合。复现 `arm-build` 时先跑[单元测试](#单元测试与实板验证)，再运行不带参数的脚本检查 FRDM 三个模板。Linux 和 Windows 分别运行 `--matrix host`。macOS 开发机可用同一命令本地验证。每个 PR 还会单独运行[首页快速开始](#quick-start)。
 
 ```sh
 python3 tool/test/check_standalone_projects.py
 python3 tool/test/check_standalone_projects.py --matrix host
 ```
 
-**手动和夜间**　脚本默认使用 Debug 构建。完整 `ci.yml` 使用 ARM Debug 矩阵，`nightly.yml` 还并行运行 ARM Release 矩阵。两者都用 `--startup-only-licensed` 跳过需人工确认许可的厂商归档，仍检查启动代码和模板。高风险改动可在合并前[手动验证分支](../../docs/CI.md#手动与夜间检查)，同时覆盖 MCUboot、RV32 和平台专项。
+**手动和夜间**　脚本默认使用 Debug 构建。完整 `ci.yml` 使用 ARM Debug 矩阵，`nightly.yml` 还并行运行 ARM Release 矩阵。两者都用 `--startup-only-licensed` 跳过需人工确认许可的厂商归档，仍检查启动代码和模板。高风险改动可在合并前[手动验证分支](../../docs/CI.md#手动与夜间检查)，同时覆盖 macOS 宿主构建、MCUboot、RV32 和平台专项。
 
 ```sh
 python3 tool/test/check_standalone_projects.py --matrix arm --startup-only-licensed
