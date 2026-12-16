@@ -1,3 +1,8 @@
+/**
+ * @file sink.c
+ * @brief 通过 SEGGER RTT 上行通道 0 输出固件日志。
+ */
+
 #include "mid/fly_log.h"
 
 #include "SEGGER_RTT.h"

@@ -1,17 +1,13 @@
+/**
+ * @file board.c
+ * @brief MAX32652 EV Kit 板级初始化与空闲等待。
+ */
+
 #include "board.h"
-
-#include "mid/fly_log.h"
-
-#include <string.h>
 
 void board_init(void)
 {
-    /* The boot template keeps the 50 MHz reset clock. */
-}
-
-void board_log(const char *message)
-{
-    (void)fly_log_write(message, strlen(message));
+    /* 启动示例保持复位时的 50 MHz 时钟。 */
 }
 
 void board_idle(void)

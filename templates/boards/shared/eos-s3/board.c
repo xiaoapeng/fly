@@ -1,18 +1,14 @@
+/**
+ * @file board.c
+ * @brief EOS S3 板级初始化与空闲等待。
+ */
+
 #include "board.h"
-
-#include "mid/fly_log.h"
-
-#include <string.h>
 
 void board_init(void)
 {
-    /* The QORC bootloaders leave the C10 core clock at 48 MHz. */
+    /* QORC 引导程序已将 C10 内核时钟设为 48 MHz。 */
     __asm__ volatile ("cpsie i" ::: "memory");
-}
-
-void board_log(const char *message)
-{
-    (void)fly_log_write(message, strlen(message));
 }
 
 void board_idle(void)

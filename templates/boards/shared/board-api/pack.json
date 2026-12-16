@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "support/board-api",
+  "kind": "support",
+  "label": "Shared MCU board interface and log adapter",
+  "files": [
+    {
+      "source": "include/board.h",
+      "destination": "board/include/board.h"
+    },
+    {
+      "source": "log.c",
+      "destination": "board/log.c"
+    }
+  ]
+}

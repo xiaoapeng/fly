@@ -1,18 +1,15 @@
+/**
+ * @file board.c
+ * @brief HC32F460PETB 板级初始化与空闲等待。
+ */
+
 #include "board.h"
 
 #include "hc32f4xx.h"
-#include "mid/fly_log.h"
-
-#include <string.h>
 
 void board_init(void)
 {
-    /* Keep the 16 MHz HRC clock selected by the flash configuration. */
-}
-
-void board_log(const char *message)
-{
-    (void)fly_log_write(message, strlen(message));
+    /* 沿用 Flash 配置选定的 16 MHz HRC 时钟。 */
 }
 
 void board_idle(void)

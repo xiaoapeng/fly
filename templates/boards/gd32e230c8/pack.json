@@ -15,13 +15,10 @@
     {
       "source": "flash.ld",
       "destination": "board/flash.ld"
-    },
-    {
-      "source": "include/board.h",
-      "destination": "board/include/board.h"
     }
   ],
   "dependencies": [
+    "support/board-api",
     "support/cortex-m-timebase"
   ],
   "provides": [
