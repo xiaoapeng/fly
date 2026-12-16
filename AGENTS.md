@@ -8,7 +8,7 @@ FLY 用 C 编写固件，用 Python 3 调度 CMake 和 Kconfig。**在 SDK 根�
 
 | 改动 | 先看哪里 | 实现约束 |
 | --- | --- | --- |
-| 芯片、板卡、APP 模板 | [架构与板卡](templates/README.md#架构与板卡)、[新增板卡或模板](templates/README.md#新增板卡或模板) | 芯片目标提供器件宏、启动文件和默认 `SystemInit`。板卡选择芯片目标，负责初始化和默认内存布局。包在自己的 `pack.json` 声明能力和依赖，生成器与 CI 共用兼容性解析。 |
+| 芯片、板卡、APP 模板 | [模板接口](docs/reference/template-api.md)、[架构与板卡](templates/README.md#架构与板卡)、[新增板卡或模板](templates/README.md#新增板卡或模板) | 芯片目标提供器件宏、启动文件和默认 `SystemInit`。板卡选择芯片目标，负责初始化和默认内存布局。包在自己的 `pack.json` 声明能力和依赖，生成器与 CI 共用兼容性解析。 |
 | 工具、日志、调试 | [工具与动作](templates/README.md#工具与动作) | 探针、模型、GDB 服务和导出归工具包，固件侧日志归日志包。`tool/python/project_actions.py` 按清单和 `fly.project.json` 分派动作。 |
 | 组件、调度器、配置 | [组件注册与链接](docs/contributing/add-sdk-package.md)、[Kconfig 规则](docs/reference/kconfig-rules.md) | 可复用组件放在 `package/`。区分模板必需项与可调默认值。可选功能用同一开关控制头文件、调用和链接。 |
 | 构建入口、SDK 锁定或分享 | [工程装配](templates/README.md#工程装配)、[SDK 安装与升级](docs/guides/sdk-setup-upgrade.md) | 命令行和直接运行 CMake 共用 SDK 选择与版本校验。显式指定的路径和解析出的路径分开保存。 |
@@ -17,6 +17,7 @@ FLY 用 C 编写固件，用 Python 3 调度 CMake 和 Kconfig。**在 SDK 根�
 
 通用 Python 和 CMake 通过清单字段、目标属性和显式参数读取差异。沿用已有能力时，只在所属包维护数据和源码。
 
+- 按[编码与注释规范](docs/contributing/coding-style.md)编写中文注释。C 公开声明与宏用 Doxygen 写明调用契约，实现代码在关键分支旁解释原因。
 - C 函数和变量用 `snake_case`，宏用 `UPPERCASE`。CMake 公共函数用 `fly_<动词>_<对象>`，SDK 私有函数用 `_fly_` 前缀，应用封装用 `app_` 前缀。
 - 改 SDK 命令看 `tool/python/project_new.py`，改应用构建命令看 `tool/python/build.py`。公开命令变更要同步更新帮助、[命令参考](docs/reference/cli.md)和受影响的示例。
 
