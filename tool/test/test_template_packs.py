@@ -17,7 +17,8 @@ sys.path.insert(0, str(SDK / "tool/python"))
 sys.path.insert(0, str(SDK / "tool/test"))
 
 import check_standalone_projects as standalone
-from project_new import add_parser, creation_guidance, list_packs, project_inputs, run, write_menu
+from project_actions import write_cmake
+from project_new import add_parser, creation_guidance, list_packs, project_inputs, run, write_json, write_menu
 from template_packs import AvailablePacks, IncompatiblePacks, Pack, discover, from_registry, load_project, read_pack
 
 
@@ -239,6 +240,56 @@ class MatrixCompatibilityTests(unittest.TestCase):
     def replace_pack(self, pack_id, **changes):
         original = self.registry[pack_id]
         self.registry[pack_id] = Pack(original.path, {**original.data, **changes})
+
+    def test_board_api_has_one_owner_per_mcu_project(self):
+        """所有兼容的 MCU 组合共享板级接口，宿主工程不引入 MCU 实现。"""
+        destinations = {"board/include/board.h", "board/log.c"}
+        boards = [pack for pack in self.registry.values() if pack.kind == "board"]
+        apps = [pack for pack in self.registry.values() if pack.kind == "app"]
+        for board in boards:
+            for app in apps:
+                with self.subTest(board=board.id, app=app.id):
+                    try:
+                        composition = from_registry(self.registry, [board.id, app.id], {})
+                    except IncompatiblePacks:
+                        continue
+                    owners = [(item["destination"], pack.id) for pack in composition.packs
+                              for item in pack.data["files"] if item["destination"] in destinations]
+                    if board.data["board"]["target_kind"] == "host":
+                        self.assertNotIn("support/board-api", {pack.id for pack in composition.packs})
+                        self.assertFalse(owners)
+                    else:
+                        self.assertCountEqual(owners, [(path, "support/board-api") for path in destinations])
+
+    def test_stm32_board_api_uses_installed_manifests(self):
+        """新旧 STM32 工程应按各自已安装的清单装配相同路径的板级文件。"""
+        with tempfile.TemporaryDirectory(prefix="fly board api ") as directory:
+            project = Path(directory).resolve() / "app"
+            args = Namespace(name="app", board="stm32f407g-disc1", template="baremetal",
+                             pack=None, no_tools=True, default=[], output=project)
+            with redirect_stdout(StringIO()), redirect_stderr(StringIO()) as errors:
+                self.assertEqual(run(SDK, self.registry, args), 0, errors.getvalue())
+            installed = {pack.id: pack for pack in load_project(project).packs}
+            api = installed["support/board-api"]
+            for item in api.data["files"]:
+                source = self.registry[api.id].path.parent / item["source"]
+                self.assertEqual((project / item["destination"]).read_bytes(), source.read_bytes())
+
+            # 旧版 STM32 工程由原板级包提供两个文件，板级 CMake 使用的路径不变。
+            stm32 = installed["support/stm32-board"]
+            stm32.data["dependencies"].remove(api.id)
+            stm32.data["files"].extend(api.data["files"])
+            write_json(stm32.path, stm32.data)
+            api.path.unlink()
+            legacy = load_project(project)
+            self.assertNotIn(api.id, {pack.id for pack in legacy.packs})
+            cmake = project / "build/fly-packs.cmake"
+            write_cmake(project, cmake)
+            self.assertTrue(cmake.is_file())
+
+            (project / "board/log.c").unlink()
+            with self.assertRaisesRegex(ValueError, "Installed file is missing: board/log.c"):
+                load_project(project)
 
     def test_matrix_fails_for_invalid_compositions(self):
         board = self.registry["board/hc32f460petb"]

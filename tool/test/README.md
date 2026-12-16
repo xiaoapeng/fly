@@ -43,6 +43,7 @@ python3 tool/test/check_standalone_projects.py
 - **兼容性**　回归脚本和生成器共用包解析器，根据架构清单选择 ISA 和宿主平台。每块参测板卡至少要有一个兼容的 APP。依赖缺失、依赖环、未知能力名和文件冲突会中止矩阵。[新增板卡或模板](../../templates/README.md#新增板卡或模板)
 - **默认配置**　每个兼容组合的 `loadconfig defconfig` 无警告，生效的架构、CPU 配置和模板必需项符合清单。另用独立测试包验证新清单能被发现。
 - **配置冲突**　FRDM-MCXN947 模板和测试包覆盖菜单、配置导入和必需项冲突。检查拒绝原因、原配置和生成文件，见 [Kconfig 规则 R6](../../docs/reference/kconfig-rules.md#r6-新增应用配置)。ARM 回归还检查直接运行 CMake 和增量构建时能拦截冲突，恢复有效配置后能重建。
+- **板级接口**　[清单测试](test_template_packs.py)核对 MCU 工程中的 `board.h` 和 `board/log.c` 各有一个来源，宿主工程不引入这两个文件。ARM 矩阵检查 FRDM-MCXN947 三个模板的 ELF 符号，确认只有裸机 nanosig 编译板级 SysTick，并在同一裸机构建目录关闭再开启 RTT，逐次核对日志后端。
 
 ## 固件包验收
 
