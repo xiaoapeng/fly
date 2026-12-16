@@ -22,20 +22,32 @@ python3 tool/test/check_standalone_projects.py --matrix config
 | `--matrix arm` | 构建 ARM 板卡与 APP 的兼容组合，并对三个 FRDM-MCXN947 模板执行完整检查 | `arm-none-eabi` 工具链，包括 binutils 和 newlib |
 | `--matrix host` | 检查当前宿主平台的 `doctor`，编译链接最小工程，验证启动日志和退出状态 | Linux 用原生 GCC，macOS 用 Apple Clang，Windows 用 MinGW-w64 GCC |
 | `--matrix renode` | 核对编译生成的 BIN 与归档字节、SHA-256，在真实 Renode 进程中验证 RTT 启动日志和连续心跳，并验证两个 FRDM nanosig 模板的初始化失败回滚 | ARM 工具链和 Renode 1.17.0，可用 `--renode /path/to/renode` 指定可执行文件 |
-| 无参数 | 验证三个 FRDM-MCXN947 模板的生成、SDK 锁定安装、CMake 入口、编译、VS Code 配置和固件包 | ARM 工具链 |
+| 无参数 | 检查 SDK 锁定安装，并行验证三个 FRDM-MCXN947 模板的生成、CMake 入口、编译、VS Code 配置和固件包 | ARM 工具链 |
 | `--sdk-setup-only` | 验证独立 Git 工程的 SDK 安装、版本更新和应用启动脚本 | 无 |
 | `--image-links-only` | 验证固件包目录的符号链接或 Windows 目录联接 | 无 |
 
 专项脚本见[首页快速开始](#quick-start)、[MCUboot 发布包](#mcuboot-生成构建和发布包)、[双槽升级与恢复](#mcuboot-双槽升级与中断恢复仿真)、[单槽启动](#mcuboot-单槽启动与双分区-rtt)和 [CH582 RV32](#ch582-rv32)。
 
-构建矩阵和 FRDM 模板检查默认使用 Debug，可传 `--build-type Release`。用 `--startup-only-licensed` 运行 ARM 或 Renode 矩阵时，临时工程会跳过需要人工确认许可的厂商归档，仍检查启动代码和模板。这个选项可复现 PR 和夜间 ARM 作业的归档设置。 [CI 流程](../../docs/CI.md)
+### 复现 CI 作业
+
+**PR**　`kconfig` 用 `--matrix config` 检查全部兼容组合。复现 `arm-build` 时先跑[单元测试](#单元测试与实板验证)，再运行不带参数的脚本检查 FRDM 三个模板。三个宿主作业各自在对应平台运行 `--matrix host`。每个 PR 还会单独运行[首页快速开始](#quick-start)。
+
+```sh
+python3 tool/test/check_standalone_projects.py
+python3 tool/test/check_standalone_projects.py --matrix host
+```
+
+**手动和夜间**　脚本默认使用 Debug 构建。完整 `ci.yml` 使用 ARM Debug 矩阵，`nightly.yml` 还并行运行 ARM Release 矩阵。两者都用 `--startup-only-licensed` 跳过需人工确认许可的厂商归档，仍检查启动代码和模板。高风险改动可在合并前[手动验证分支](../../docs/CI.md#手动与夜间检查)，同时覆盖 MCUboot、RV32 和平台专项。
 
 ```sh
 python3 tool/test/check_standalone_projects.py --matrix arm --startup-only-licensed
 python3 tool/test/check_standalone_projects.py --matrix arm --build-type Release --startup-only-licensed
-python3 tool/test/check_standalone_projects.py --matrix host
+```
+
+**本地仿真**　验证所有已登记的 Renode 组合时，可用相同的许可设置运行完整仿真矩阵。
+
+```sh
 python3 tool/test/check_standalone_projects.py --matrix renode --build-type Release --startup-only-licensed
-python3 tool/test/check_standalone_projects.py
 ```
 
 ### 模板与配置验收
@@ -43,7 +55,7 @@ python3 tool/test/check_standalone_projects.py
 - **兼容性**　回归脚本和生成器共用包解析器，根据架构清单选择 ISA 和宿主平台。每块参测板卡至少要有一个兼容的 APP。依赖缺失、依赖环、未知能力名和文件冲突会中止矩阵。[新增板卡或模板](../../templates/README.md#新增板卡或模板)
 - **默认配置**　每个兼容组合的 `loadconfig defconfig` 无警告，生效的架构、CPU 配置和模板必需项符合清单。另用独立测试包验证新清单能被发现。
 - **配置冲突**　FRDM-MCXN947 模板和测试包覆盖菜单、配置导入和必需项冲突。检查拒绝原因、原配置和生成文件，见 [Kconfig 规则 R6](../../docs/reference/kconfig-rules.md#r6-新增应用配置)。ARM 回归还检查直接运行 CMake 和增量构建时能拦截冲突，恢复有效配置后能重建。
-- **板级接口**　[清单测试](test_template_packs.py)核对 MCU 工程中的 `board.h` 和 `board/log.c` 各有一个来源，宿主工程不引入这两个文件。ARM 矩阵检查 FRDM-MCXN947 三个模板的 ELF 符号，确认只有裸机 nanosig 编译板级 SysTick，并在同一裸机构建目录关闭再开启 RTT，逐次核对日志后端。
+- **板级接口**　[清单测试](test_template_packs.py)核对 MCU 工程中的 `board.h` 和 `board/log.c` 各有一个来源，宿主工程不引入这两个文件。无参数检查和 ARM 矩阵都会核对 FRDM-MCXN947 三个模板的 ELF 符号，确认只有裸机 nanosig 编译板级 SysTick，并在同一裸机构建目录关闭再开启 RTT，逐次核对日志后端。
 
 ## 固件包验收
 
@@ -147,7 +159,9 @@ python3 tool/test/check_ch582.py
 
 ## 单元测试与实板验证
 
-单元测试通过 `unittest` 发现。模板测试使用临时工程，Git 补丁测试使用本地仓库。链接布局测试使用 ARM GNU 工具链，覆盖 Flash 和 SRAM 模块表的地址、排序和对齐。Renode 协议测试使用模拟子进程校验分区摘要和虚拟时间。
+PR 的 `arm-build` 用第一条命令运行单元测试。缺少官方 imgtool 时，依赖它的用例会跳过。验证签名和归档请另跑 [MCUboot 专项](#mcuboot-生成构建和发布包)。
+
+模板测试使用临时工程，Git 补丁测试使用本地仓库。链接布局测试使用 ARM GNU 工具链，覆盖 Flash 和 SRAM 模块表的地址、排序和对齐。Renode 协议测试使用模拟子进程校验分区摘要和虚拟时间。
 
 ```sh
 python3 -m unittest discover -s tool/test -p 'test_*.py'
