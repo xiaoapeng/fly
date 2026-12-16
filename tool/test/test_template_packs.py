@@ -176,7 +176,7 @@ class TemplateCompositionTests(unittest.TestCase):
         composition = load_project(output)
         self.assertCountEqual([pack.id for pack in composition.packs], [*selected, transport, hidden])
         self.assertIn("Selected tools: transport", creation_guidance(output, composition))
-        self.assertIn("**Selected tools:** transport", (output / "README.md").read_text(encoding="utf-8"))
+        self.assertIn("**Selected tools** · transport", (output / "README.md").read_text(encoding="utf-8"))
 
     def test_file_destination_collisions_leave_no_project(self):
         collisions = (

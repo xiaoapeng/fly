@@ -1,4 +1,4 @@
-"""Render the creation-time README from a resolved template composition."""
+"""按生成工程的实际选包、动作和 SDK 锁定信息渲染 README。"""
 
 from urllib.parse import quote
 
@@ -40,12 +40,20 @@ def introduction(composition, tools, host):
     board = composition.board.data["board"]
     core = board["core"]
     result = [
-        "**Configuration at creation.** Run `capabilities` using the launcher below for current actions and tool status.",
-        f"**Target:** {composition.board.label} · `{core['id']}` / `{core['architecture']}`  \n"
-        f"**Application:** {composition.app.label} (`{composition.app.id}`)  \n"
-        f"**Toolchain:** `{board['toolchain']}`  \n"
-        f"**Selected tools:** {', '.join(map(tool_name, tools)) or 'None'}",
+        f"**Configuration at creation** · {composition.board.label} (`{core['id']}` / `{core['architecture']}`) "
+        f"· {composition.app.label} (`{composition.app.id}`) · `{board['toolchain']}`",
     ]
+    if tools:
+        result.append(f"**Selected tools** · {', '.join(map(tool_name, tools))}")
+    if host:
+        result.append("This project builds and runs as a native program.")
+    elif not any(name == "flash-run" for name, _ in composition.actions):
+        result.append("This project builds and packages firmware. No run tool is selected.")
+    return result
+
+
+def action_defaults(composition):
+    """说明生成时的提供者选择，保留多个提供者并存时的显式选择命令。"""
     statuses = []
     for action in dict.fromkeys(name for name, _ in composition.actions):
         providers = [provider for name, provider in composition.actions if name == action]
@@ -66,99 +74,120 @@ def introduction(composition, tools, host):
             choices = " or ".join(f"`--via {provider}`" for provider in providers)
             status = f"no default. Choose {choices}"
         statuses.append(f"- `{action_command(action)}` — {status}")
-    if statuses:
-        result.append("\n".join(statuses))
-    if host:
-        result.append("This project builds and runs as a native program.")
-    elif not any(name == "flash-run" for name, _ in composition.actions):
-        result.append("This project builds and packages firmware. No run tool is selected.")
-    return result
+    return "\n".join(statuses)
 
 
-def quick_start(composition, host_system, shells, lock):
-    result = [
-        "## Build and run from the application directory",
-        f"Install Git, Python 3.8+ with venv and pip, CMake 3.21+, Ninja or Make, and the target's "
-        f"`{composition.board.data['board']['toolchain']}` toolchain. FLY can prepare its Python "
-        f"dependencies and fetch source dependencies during the first build. "
-        f"[Environment and troubleshooting]({FLY_GUIDES}/first-run-environment.md)",
-        "**Just created here with a matching SDK:** start with the build commands below.",
-    ]
+def setup(shells, lock):
+    """只有锁文件同时记录地址和提交时才给出可执行的安装命令。"""
+    result = ["## Set up a fresh clone"]
     if lock["url"] and lock["commit"]:
         result.extend((
-            "**Fresh clone:** If the locked commit is accessible from the URL in "
-            "[`fly.lock`](fly.lock), install it once with the launcher below. Then build.",
+            "Install the SDK commit recorded in [`fly.lock`](fly.lock), then return to the build commands above.",
             *blocks(shells, "$build setup"),
         ))
     else:
-        result.append("**Fresh clone:** The SDK lock was created without a repository URL or full commit.")
+        result.append("The SDK lock was created without a repository URL or full commit.")
     result.append(
-        "**SDK lock or download problem:** If the URL or full commit is missing, or the commit cannot be fetched, "
-        "ask the maintainer for the matching SDK or a corrected `fly.lock`. Use `FLY_ROOT` to select a matching "
-        f"local SDK. [SDK installation and recovery]({FLY_GUIDES}/sdk-setup-upgrade.md)"
+        "If the URL or commit is missing, or the commit cannot be fetched, ask the maintainer for the matching "
+        "SDK or a corrected `fly.lock`. Set `FLY_ROOT` to use a matching local checkout. "
+        f"[SDK installation and recovery]({FLY_GUIDES}/sdk-setup-upgrade.md)"
     )
+    return result
+
+
+def quick_start(composition, host_system, shells):
+    """按宿主、仅打包和可运行固件分别生成首轮命令。"""
+    runs = [action for (name, _), action in composition.actions.items() if name == "flash-run"]
+    result = [
+        "## Build and run" if host_system or runs else "## Build and package",
+        "Just created here with a matching SDK? Run these commands in the application directory. "
+        "For a new checkout, [set up the SDK first](#set-up-a-fresh-clone).",
+        f"[Build requirements]({FLY_GUIDES}/first-run-environment.md) include Git, Python 3.8+ with venv and pip, "
+        "CMake 3.21+, Ninja or Make, and the selected toolchain.",
+    ]
+    for pack in composition.packs:
+        for item in pack.data["files"]:
+            if "before_build" in item:
+                result.append(f"> {item['before_build']} See {path_link(item['destination'])}.")
     if host_system:
         target = composition.app.data["app"]["firmware_target"]
         executable = f"build\\cmake\\{target}.exe" if host_system == "Windows" else f"./build/cmake/{target}"
         result.extend(blocks(shells, f"$build build && {executable}"))
         return result
 
-    runs = [action for (name, _), action in composition.actions.items() if name == "flash-run"]
-    if not runs:
-        result.extend(("Compile without packaging.", *blocks(shells, "$build build")))
+    for pack in composition.packs:
+        if "readme" in pack.data and any(action in runs for action in pack.data.get("actions", [])):
+            result.append(pack.data["readme"]["prerequisites"])
     exports = [provider for name, provider in composition.actions if name == "export"]
     package = "make-img --no-export" if len(exports) > 1 and "export" not in composition.defaults else "make-img"
-    result.append("`make-img` compiles when needed and publishes the common firmware package.")
+    package_help = "`make-img` compiles when needed and publishes the common firmware package."
     if exports and package == "make-img":
-        result.append("It also creates the provider's offline package. Use `make-img --no-export` to skip that export.")
-    if len(runs) != 1 or not runs[0].get("run_hint", {}).get("duration_ms"):
-        result.extend(blocks(shells, f"$build {package}"))
-    result.append("A successful package contains the final BIN, ELF, debug file and `manifest.json` "
-                  "under `image/<target>/<build-type>/<artifact-id>/`. Repackage after changing the "
-                  "firmware before running it again.")
+        package_help += " Use `make-img --no-export` to skip the additional offline package."
+    if not runs:
+        package_help += " For compilation only, use `build`."
+    result.append(package_help)
+    archive = ("Check `image/<target>/<build-type>/<artifact-id>/` for the final BIN, ELF, debug file "
+               "and `manifest.json`. Repeat `make-img` after editing firmware.")
+    combined = len(runs) == 1 and "duration_ms" in runs[0].get("run_hint", {})
+    if not combined:
+        result.extend((*blocks(shells, f"$build {package}"), archive))
     for action in runs:
         provider = action["provider"]
         hint = action.get("run_hint", {})
         args = action_args("flash-run", provider)
         result.append(f"**{hint.get('label', provider)}**")
-        owner = next(pack for pack in composition.packs if action in pack.data.get("actions", []))
-        tool = owner.data.get("readme", {})
-        if tool:
-            result.append(tool["prerequisites"])
         if hint.get("duration_ms"):
             duration = hint["duration_ms"]
             result.append(f"The example runs for {duration} ms of virtual time.")
-            if len(runs) == 1:
+            if combined:
                 command = f"$build {package} && $build {args} --duration-ms {duration}"
             else:
                 command = f"$build {args} --duration-ms {duration}"
         else:
             command = f"$build {args}"
         result.extend(blocks(shells, command))
+    if combined:
+        result.append(archive)
     return result
 
 
 def application(composition, project, host):
-    result = ["## Application source"]
-    app = composition.app.data["app"]
+    """入口由 APP 或宿主板卡决定。每个包只为自己安装的文件提供导航。"""
+    result = ["## Where to make changes"]
     owner = composition.board if host else composition.app
     readme = owner.data.get("readme", {})
     entry = readme.get("entry", "board/app_main.c" if host else "app/main.c")
-    board_cmake = composition.board.data.get("cmake")
-    paths = [f"Entry: {path_link(entry)}" if (project / entry).is_file() else None,
-             f"Application sources: {path_link('app/CMakeLists.txt')}",
-             f"Target setup: {path_link(board_cmake)}" if board_cmake else None]
-    if (project / "app/biz").is_dir() and not host:
-        paths.append(f"Business modules: {path_link('app/biz/')}")
-    result.append("\n".join(f"- {path}" for path in paths if path))
-    if readme:
-        result.append(readme["description"])
+    paths = []
+    if (project / entry).is_file():
+        paths.append(f"{path_link(entry)} — {readme.get('description', 'Application entry point.')}")
+    if not host and (project / "app/biz").is_dir():
+        paths.append(f"{path_link('app/biz/')} — Add business modules here.")
+    paths.append(f"{path_link('app/CMakeLists.txt')} — Register new source files with "
+                 '`target_sources("${FLY_PACK_TARGET}" PRIVATE ...)`.')
+    if composition.board.data.get("cmake"):
+        paths.append(f"{path_link(composition.board.data['cmake'])} — Configure the target.")
+    for pack in composition.packs:
+        for item in pack.data["files"]:
+            if "readme" in item:
+                paths.append(f"{path_link(item['destination'])} — {item['readme']}")
+    result.append("\n".join(f"- {path}" for path in paths))
+    return result
+
+
+def expected_output(composition, host):
+    """只展示当前工程能观察到的启动输出和练习。"""
+    result = []
+    app = composition.app.data["app"]
     logs = app["expected_log"]
     if host and logs:
         expected = ", ".join(f"`{line}`" for line in logs)
         result.append(f"In the terminal, expect {expected}.")
     elif (any(name == "log" for name, _ in composition.actions)
           and any("log_sink" in pack.data for pack in composition.packs)):
+        readers = [f"`{action_args(name, provider)}`" for (name, provider), action in composition.actions.items()
+                   if name == "log" and action["inputs"] == ["none"]]
+        if readers:
+            result.append("For live output after flashing, use " + " or ".join(readers) + " with the build launcher.")
         docs = (pack.data.get("readme", {}) for pack in composition.packs)
         examples = [doc for doc in docs if doc.get("example_log") in logs]
         example_logs = {doc["example_log"] for doc in examples}
@@ -172,15 +201,16 @@ def application(composition, project, host):
 
 
 def tool_sections(composition, shells):
+    """按工具包列出使用条件与已注册的动作。没有专用示例时显示动作帮助。"""
     if not composition.actions:
         return []
-    result = ["## Tool operations"]
-    queries = dict.fromkeys(f"$build {action_command(action)} --list" for action, _ in composition.actions)
-    result.extend(("Check the configured providers and tool requirements.", *blocks(shells, *queries)))
-    checks = [f"$build doctor --action flash-run --via {provider}"
+    result = ["## Tool operations", "Pass these arguments to the build launcher shown above.", action_defaults(composition)]
+    queries = dict.fromkeys(f"`{action_command(action)} --list`" for action, _ in composition.actions)
+    result.append("List current providers with " + ", ".join(queries) + ".")
+    checks = [f"`doctor --action flash-run --via {provider}`"
               for action, provider in composition.actions if action == "flash-run"]
     if checks:
-        result.extend(("Check local prerequisites for your run tool with `doctor`.", *blocks(shells, *checks)))
+        result.append("Check local prerequisites with " + " or ".join(checks) + ".")
     for pack in composition.packs:
         if "log_sink" not in pack.data:
             continue
@@ -196,14 +226,16 @@ def tool_sections(composition, shells):
         result.append(f"### {tool_name(pack)}")
         if readme and not any(action["name"] == "flash-run" for action in actions):
             result.append(readme["prerequisites"])
-        result.append("\n".join(
-            f"- `{action_args(action['name'], action['provider'])}` — {action['help']}" for action in actions
-        ))
+        examples = readme.get("examples", [])
+        documented = {(item["action"], item["provider"]) for item in examples}
+        for action in actions:
+            key = action["name"], action["provider"]
+            if "run_hint" not in action and (key not in documented or action["name"] == "flash-run"):
+                result.append(f"- `{action_args(*key)}` — {action['help']}")
         for model in pack.data.get("models", []):
             if model["board"] == composition.board.id and composition.app.id in model["apps"]:
                 result.append(f"Board model: {path_link(model['path'])} (`{model['level']}`).")
                 result.append("\n".join(f"- {limit}" for limit in model["limitations"]))
-        examples = readme.get("examples", [])
         for example in examples:
             args = (action_command(example["action"]), "--via", example["provider"], *example.get("args", []))
             result.append(example["description"])
@@ -222,64 +254,41 @@ def tool_sections(composition, shells):
     return result
 
 
-def maintenance(composition, shells, host):
+def maintenance(composition, host):
+    """把配置文件与修改它的命令放在一起，平台专属操作只在可用时列出。"""
     result = [
         "## Maintain the project",
-        "Use `menuconfig` to edit components and `saveconfig` to save the result to `defconfig`. "
-        "The selected packages and per-action defaults are recorded in [`fly.project.json`](fly.project.json).",
-        *blocks(shells, "$build menuconfig", "$build saveconfig"),
-        "Use `capabilities` to list the current packages, actions and provider status. "
-        "Use `doctor` to check the local build environment before downloading anything.",
-        *blocks(shells, "$build capabilities", "$build doctor"),
-        "Run `add_path_env` with the path to a tool's bin directory to prepend it to FLY's search path. "
-        "For actions offering tool overrides, pass `--tool ID=PATH` for the current invocation.",
-        "For an SDK upgrade, save configuration and commit your application changes, then update `fly.lock` "
-        "to an accessible SDK commit. Rerun setup for an SDK managed by the launcher, or select a matching "
-        f"local checkout. [SDK upgrade guide]({FLY_GUIDES}/sdk-setup-upgrade.md)",
-        "The launcher searches `FLY_ROOT`, the application's `fly/` directory or link, then `.fly-root`. "
-        "Direct CMake also accepts an explicit `FLY_SDK_DIR` override. Move any unmanaged `fly/` aside "
-        "and clear the applicable overrides before installing the lock in its place.",
-        f"[Direct CMake builds]({FLY_GUIDES}/application-workflow.md#直接运行-cmake)",
+        "Edit components with `menuconfig` and save the result to [`defconfig`](defconfig) with `saveconfig`. "
+        "Review pack selection and action defaults in [`fly.project.json`](fly.project.json).",
+        "Use `capabilities` for the current configuration and `doctor` for local build requirements.",
+        f"[Upgrade the SDK]({FLY_GUIDES}/sdk-setup-upgrade.md) · "
+        f"[Build directly with CMake]({FLY_GUIDES}/application-workflow.md#直接运行-cmake)",
     ]
-    if not host and not any(pack.id == "support/mcuboot" for pack in composition.packs):
-        result.extend((
-            "The root [`CMakeLists.txt`](CMakeLists.txt) declares the `default` package and its `APP` partition. "
-            "Use `FIRMWARE_TARGETS` with `NAME:VERSION:ADDRESS:CAPACITY:CMAKE_TARGET` for firmware built by this project. "
-            "To add a bootloader, call `fly_add_target_bin(bootloader)` in the CMake directory that defines the "
-            "executable and add `BOOT:1.2.3:${BOOT_FLASH_ADDRESS}:${BOOT_FLASH_SIZE}:bootloader` to `FIRMWARE_TARGETS`. "
-            "Use the address and capacity from your partition layout. Packaging builds the target and collects its BIN, ELF, and `.debug`.",
-            "Use `FIRMWARE_LIST` with `NAME:VERSION:ADDRESS:CAPACITY:BIN` for prebuilt BINs. Relative BIN paths "
-            "use the CMake build directory of the package declaration. Add `EXTERNAL_SYMBOLS` to include an external "
-            "partition's ELF and optional debug file. Existing declarations using `SYMBOLS` and `DEPENDS` still work.",
-            "Use `make-img --artifact` with the path "
-            "to an archive's `manifest.json` to validate it. Each target and build type has "
-            "its own `CURRENT.json` pointer. Package archives persist after `distclean`.",
-        ))
+    if not host:
+        result.append(f"To change the firmware layout, start in [`CMakeLists.txt`](CMakeLists.txt) "
+                      f"and follow the [partition guide]({FLY_GUIDES}/application-workflow.md#配置固件分区).")
     if any("artifact" in action["inputs"] for action in composition.actions.values()):
         result.append("Use `--artifact` with an archive's `manifest.json` to select it for "
                       "tool operations that accept an archive.")
     if any("vscode_fragment" in profile for action in composition.actions.values()
            for profile in action.get("debug_profiles", [])):
-        result.extend((
-            "Open this application directory in VS Code. Use **FLY: Configure** or the launcher below "
-            "to generate the available debug profiles. Pass `--artifact` to bind a profile to an archived ELF.",
-            *blocks(shells, "$build vscode"),
-        ))
+        result.append("In VS Code, open this directory and run **FLY: Configure** to generate debug profiles. "
+                      "Use `vscode --artifact` with a manifest path to bind a profile to an archived ELF.")
     return result
 
 
 def render(template, project, name, composition, host_system, lock):
+    """将骨架中的占位行替换为本工程适用的段落，省略空章节。"""
     shells = ("bat",) if host_system == "Windows" else ("sh",) if host_system else ("sh", "bat")
     tools = [pack for pack in composition.packs if pack.kind == "tool"]
     sections = {
         "@PROJECT_TITLE@": f"# {name}",
         "@IDENTITY@": "\n\n".join(introduction(composition, tools, bool(host_system))),
-        "@QUICK_START@": "\n\n".join(quick_start(composition, host_system, shells, lock)),
+        "@QUICK_START@": "\n\n".join(quick_start(composition, host_system, shells)),
+        "@EXPECTED_OUTPUT@": "\n\n".join(expected_output(composition, bool(host_system))),
         "@APPLICATION@": "\n\n".join(application(composition, project, bool(host_system))),
         "@TOOLS@": "\n\n".join(tool_sections(composition, shells)),
-        "@MAINTENANCE@": "\n\n".join(maintenance(composition, shells, bool(host_system))),
+        "@SETUP@": "\n\n".join(setup(shells, lock)),
+        "@MAINTENANCE@": "\n\n".join(maintenance(composition, bool(host_system))),
     }
-    if any(pack.id == "support/mcuboot" for pack in composition.packs):
-        guide = (project / "mcuboot/README.md").read_text(encoding="utf-8")
-        sections["@QUICK_START@"] = guide + "\n" + sections["@QUICK_START@"]
     return "\n\n".join(sections.get(line, line) for line in template.splitlines() if sections.get(line, line)) + "\n"

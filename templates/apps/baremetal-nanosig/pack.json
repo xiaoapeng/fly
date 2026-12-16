@@ -5,7 +5,7 @@
   "label": "Bare metal + nanosig",
   "readme": {
     "entry": "app/main.c",
-    "description": "The bare-metal main loop polls nanosig and idles the board between events."
+    "description": "The bare-metal main loop polls nanosig and idles the board between events. [`board/time.h`](board/include/board/time.h) provides the SysTick clock."
   },
   "files": [
     {

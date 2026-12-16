@@ -6,7 +6,7 @@
   "readme": {
     "example_source": "app/biz/heartbeat.c",
     "example_log": "heartbeat",
-    "example_description": "For a visible heartbeat, keep firmware logging enabled and run with an available log reader. In menuconfig, set nanosig's debug output level to System (SYS) or a more verbose level (Info or Debug). Change `heartbeat_period_us` from `1000000u` to `500000u` in {source}. Save, run `make-img` again and repeat the run for the new package. The time between consecutive heartbeats changes from about one second to half a second."
+    "example_description": "Expect `heartbeat` about once a second. If it is missing, check the log reader and set nanosig's output level to System (SYS), Info or Debug in `menuconfig`. To test a change, set `heartbeat_period_us` to `500000u` in {source}, repeat `make-img` and run the new package. Expect one heartbeat every half second."
   },
   "cmake": "app/size.cmake",
   "config_requires": [

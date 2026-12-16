@@ -56,15 +56,23 @@ class ProjectReadmeTests(unittest.TestCase):
         self.assertNotIn(str(SDK), readme)
         self.assertNotIn(str(destination), readme)
         self.assertNotRegex(readme, r"@[A-Z_]+@|\{source\}")
+        headings = {line.lower().replace(" ", "-") for line in re.findall(r"^## (.+)$", readme, re.M)}
         for path in re.findall(r"\]\((?!https?://)([^)]+)\)", readme):
-            self.assertTrue((destination / unquote(path)).exists(), path)
+            if path.startswith("#"):
+                self.assertIn(path[1:], headings)
+            else:
+                self.assertTrue((destination / unquote(path)).exists(), path)
+        self.assertLess(readme.index("## Build"), readme.index("## Where to make changes"))
+        self.assertLess(readme.index("## Where to make changes"), readme.index("## Set up a fresh clone"))
         return readme
 
     def test_firmware_without_tools_is_only_built_and_packaged(self):
         readme = self.generate()
         for expected in ("./build.sh make-img", "build.bat make-img", "final BIN", "No run tool", "app/main.c"):
             self.assertIn(expected, readme)
-        for excluded in ("flash-run", "Renode", "J-Link", "debug --", "SEGGER RTT"):
+        for expected in ("board/include/board/board.h", "board/include/board/log.h", 'target_sources("${FLY_PACK_TARGET}"'):
+            self.assertIn(expected, readme)
+        for excluded in ("flash-run", "Renode", "J-Link", "debug --", "SEGGER RTT", "board/time.h", "board/boot.h"):
             self.assertNotIn(excluded, readme)
 
     def test_renode_documentation_is_independent_of_program_availability(self):
@@ -83,6 +91,10 @@ class ProjectReadmeTests(unittest.TestCase):
         ):
             self.assertIn(expected, available)
         self.assertNotIn("With firmware logging and a compatible reader enabled, expect `heartbeat`.", available)
+        self.assertIn("board/include/board/time.h", available)
+        self.assertLess(available.index("./build.sh make-img"), available.index("heartbeat_period_us"))
+        self.assertLess(available.index("heartbeat_period_us"), available.index("## Where to make changes"))
+        self.assertNotIn("boot ok", available)
         for excluded in ("J-Link", "connected board", "offline ZIP", "tools available"):
             self.assertNotIn(excluded, available)
 
@@ -96,6 +108,8 @@ class ProjectReadmeTests(unittest.TestCase):
             self.assertIn(expected, readme)
         for excluded in ("simulation", "--duration-ms", "replay", "heartbeat.c"):
             self.assertNotIn(excluded, readme)
+        self.assertLess(readme.index("flash-run --via jlink"), readme.index("log --via jlink"))
+        self.assertLess(readme.index("log --via jlink"), readme.index("boot ok"))
 
     def test_jlink_export_uses_sole_or_explicit_default_provider(self):
         for tools, defaults in (((JLINK,), {}), ((RENODE, JLINK), {}), ((RENODE, JLINK), {"export": "jlink"})):
@@ -123,6 +137,7 @@ class ProjectReadmeTests(unittest.TestCase):
         self.assertIn("FreeRTOS application task `run_app`", readme)
         self.assertIn("app/biz/heartbeat.c", readme)
         self.assertNotIn("bare-metal main loop", readme)
+        self.assertNotIn("board/time.h", readme)
 
     def test_all_host_targets_use_native_launchers_and_entry_source(self):
         for board in ("host-linux-x64", "host-macos-arm64", "host-windows-x64"):
@@ -136,7 +151,7 @@ class ProjectReadmeTests(unittest.TestCase):
                 else:
                     self.assertIn("./build.sh build && ./build/cmake/fly_app", readme)
                     self.assertNotIn("build.bat", readme)
-                for excluded in ("make-img", "flash-run", "CRC", "arm-none-eabi"):
+                for excluded in ("make-img", "flash-run", "CRC", "arm-none-eabi", "board/include/", "app/biz/"):
                     self.assertNotIn(excluded, readme)
 
     def extension_pack(self, **fields):
@@ -160,6 +175,18 @@ class ProjectReadmeTests(unittest.TestCase):
             self.assertIn(expected, readme)
         for excluded in ("debug --", "Ctrl+C", "replay", "offline ZIP", "RTT"):
             self.assertNotIn(excluded, readme)
+
+    def test_pack_controls_file_guidance_and_preflight_order(self):
+        item = {"source": "fixture.py", "destination": "tool/fixture.py",
+                "readme": "Edit the adapter.", "before_build": "Prepare the fixture."}
+        with patch.dict(self.registry, self.extension_pack(files=[item])):
+            readme = self.generate(tools=("tool/fixture",))
+        self.assertLess(readme.index("Prepare the fixture."), readme.index("./build.sh make-img"))
+        self.assertIn("[`tool/fixture.py`](tool/fixture.py) — Edit the adapter.", readme)
+        for key in ("before_build", "readme"):
+            for value in (False, " ", "first\nsecond"):
+                with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, f"Invalid file {key}"):
+                    self.extension_pack(files=[{**item, key: value}])
 
     def test_extension_examples_fall_back_only_for_shells_that_cannot_quote_them(self):
         paths = ("images/100%/manifest.json", "images/current!/manifest.json", "images/a folder/manifest.json")

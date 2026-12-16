@@ -6,11 +6,13 @@
   "files": [
     {
       "source": "include/board/board.h",
-      "destination": "board/include/board/board.h"
+      "destination": "board/include/board/board.h",
+      "readme": "Initialize the board, wait for an interrupt or request a reset."
     },
     {
       "source": "include/board/log.h",
-      "destination": "board/include/board/log.h"
+      "destination": "board/include/board/log.h",
+      "readme": "Write bytes or strings. Both calls return the accepted byte count, or zero without a log backend."
     },
     {
       "source": "log.c",

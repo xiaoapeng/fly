@@ -1,4 +1,6 @@
-## MCUboot example
+# Sign, flash and confirm an MCUboot release
+
+## Before the first flash
 
 This example uses the J-Link probe, the official imgtool 2.5.0 and the full Arm GNU toolchain.
 Keep a secure offline backup of your original private key. The generated development key in
@@ -15,7 +17,9 @@ To switch back to a plain APP, package and flash it from the plain project.
 You can still read and export supported historical archives. To write a signed APP-only release
 with J-Link, the archive must identify its BOOT and the board must have that BOOT installed.
 
-From the project directory, run (on Windows use `build.bat` instead of `./build.sh`):
+## Check the running image
+
+Run these commands in the project directory. On Windows use `build.bat` in place of `./build.sh`.
 
 ```sh
 ./build.sh make-img
@@ -24,13 +28,14 @@ From the project directory, run (on Windows use `build.bat` instead of `./build.
 ```
 
 `./build.sh log` reads APP RTT. Look for `[APP] MCUboot version 1.0.0+0 state=confirmed`.
-If this project includes the Shell update package, use `fw status` in the active console.
 Close the reader before opening a different session or programming the board.
 
 To see BOOT startup, swap, rollback or rejection messages, extract the matching **default**
 J-Link ZIP under `image/exports/jlink/default/`. In the extracted directory, run
 `./log.sh --partition BOOT` or `./log.sh --partition APP` (Windows: `log.bat --partition BOOT`
 or `log.bat --partition APP`). Each session appends to `log.txt`. The APP-only ZIP has no BOOT symbols.
+
+## Package the next version or export an archive
 
 The initial version is `1.0.0+0`. Use `FLY_MCUBOOT_VERSION=2.0.0+0 ./build.sh make-img`
 to build your next release (Windows CMD: `set FLY_MCUBOOT_VERSION=2.0.0+0` then `build.bat make-img`).
@@ -48,24 +53,19 @@ uses imgtool 2.5.0 and the archived public key to verify the signed image.
 An existing standalone J-Link ZIP keeps the launchers it was exported with. Re-export the
 original archive to use the current launchers.
 
-### Trial confirmation and optional Shell update
+## Confirm a trial
 
 `app/biz/boot_confirm.c` confirms a trial after the application event loop starts and
-`fly_update_self_test()` succeeds. The default check covers the vector table and image
-header. An application can override it and report success after its own checks pass.
+`board_boot_self_test()` succeeds. The default check covers the vector table and image
+header. Include `board/boot.h` and define `bool board_boot_self_test(void)` to run your
+own checks. Return true only when the application is ready for confirmation.
 A candidate that remains unconfirmed is rolled back on the next reset.
 
-For an RTT download example, select `--pack support/mcuboot-shell` when creating the
-project. Place a local build of `rtt-shell` with `run` support on your `PATH`, start
-`./build.sh log`, and press `Ctrl+]` to open the local prompt. Then enter:
+## Receive an update over a custom transport
 
-```text
-run python3 fw_send.py /path/to/APP.signed.bin
-```
-
-The script stages and verifies the image. Run the test and reset commands printed by
-it. Open the new application's RTT session if its control block address moved. The
-new APP reports `state=confirmed` after the application check passes.
-
-A product with a different transport can enable `CONFIG_PACKAGE_MCUBOOT_UPDATE` and
-use `app/include/fly_update.h` in application context.
+For a custom transport, enable `CONFIG_PACKAGE_MCUBOOT_UPDATE` and include
+`board/update.h`. Call the receiver from a single application context. Use
+`board_update_get_info()` for download progress and `board_boot_get_info()` for
+the running version and boot state. After `board_update_request_trial()` succeeds,
+the receiver is idle and the boot state is pending. Call `board_reset()` from
+`board/board.h` when the application is ready to restart.
