@@ -226,6 +226,8 @@ fly_add_firmware_image(default
 
 选用带 RTT 日志的工具包后，按模板检查以下启动信号。需要核对所选固件的版本、分区和地址时，查看本次归档的 `manifest.json`。
 
+启用 RTT 后，可在应用目录运行 `./build.sh menuconfig`，进入 **Target Packages → SEGGER RTT** 配置上下行通道数和 0 号通道的缓冲区大小。默认上下行各 1 个通道，0 号通道的上行缓冲区为 1024 字节，下行为 16 字节。额外通道的缓冲区由应用提供，并通过 SEGGER RTT 接口注册。
+
 | FRDM-MCXN947 Core 0 模板 | 启动验收信号 |
 | --- | --- |
 | `baremetal` | 板级初始化后 RTT 输出 `boot ok` |

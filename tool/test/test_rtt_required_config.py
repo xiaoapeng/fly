@@ -1,4 +1,4 @@
-"""Check that template requirements constrain the SEGGER RTT menu option."""
+"""Check the SEGGER RTT menu and its settings in generated applications."""
 
 import os
 from pathlib import Path
@@ -13,6 +13,14 @@ sys.path.insert(0, str(SDK / "tool/python"))
 import project_new
 from build import BuildPaths, run_loadconfig
 from template_packs import discover, from_registry
+
+
+RTT_DEFAULTS = {
+    "PACKAGE_SEGGER_RTT_UP_CHANNELS": "1",
+    "PACKAGE_SEGGER_RTT_DOWN_CHANNELS": "1",
+    "PACKAGE_SEGGER_RTT_UP_BUFFER_SIZE": "1024",
+    "PACKAGE_SEGGER_RTT_DOWN_BUFFER_SIZE": "16",
+}
 
 
 class RttRequiredConfigTests(unittest.TestCase):
@@ -44,9 +52,32 @@ class RttRequiredConfigTests(unittest.TestCase):
         self.assertIn("CONFIG_PACKAGE_SEGGER_RTT=y\n", contents)
         config.write_text(contents.replace("CONFIG_PACKAGE_SEGGER_RTT=y\n", ""), encoding="utf-8")
 
-        rtt = run_loadconfig(paths, config).syms["PACKAGE_SEGGER_RTT"]
+        symbols = run_loadconfig(paths, config).syms
+        rtt = symbols["PACKAGE_SEGGER_RTT"]
         self.assertEqual(rtt.str_value, "y")
         self.assertEqual(rtt.visibility, 0)
+        for name, expected in RTT_DEFAULTS.items():
+            with self.subTest(name=name):
+                self.assertEqual(symbols[name].str_value, expected)
+                self.assertEqual(symbols[name].visibility, 2)
+
+    def test_required_rtt_accepts_application_channel_settings(self):
+        paths = self.generate("support/mcuboot")
+        config = self.project / "defconfig"
+        overrides = {
+            "PACKAGE_SEGGER_RTT_UP_CHANNELS": "3",
+            "PACKAGE_SEGGER_RTT_DOWN_CHANNELS": "2",
+            "PACKAGE_SEGGER_RTT_UP_BUFFER_SIZE": "1537",
+            "PACKAGE_SEGGER_RTT_DOWN_BUFFER_SIZE": "37",
+        }
+        with config.open("a", encoding="utf-8") as stream:
+            for name, value in overrides.items():
+                stream.write(f"CONFIG_{name}={value}\n")
+
+        symbols = run_loadconfig(paths, config).syms
+        for name, expected in overrides.items():
+            with self.subTest(name=name):
+                self.assertEqual(symbols[name].str_value, expected)
 
     def test_optional_rtt_is_visible_and_can_be_disabled(self):
         paths = self.generate()
@@ -58,5 +89,8 @@ class RttRequiredConfigTests(unittest.TestCase):
         contents = config.read_text(encoding="utf-8")
         config.write_text(contents.replace("CONFIG_PACKAGE_SEGGER_RTT=y\n", "# CONFIG_PACKAGE_SEGGER_RTT is not set\n"),
                           encoding="utf-8")
-        rtt = run_loadconfig(paths, config).syms["PACKAGE_SEGGER_RTT"]
-        self.assertEqual(rtt.str_value, "n")
+        symbols = run_loadconfig(paths, config).syms
+        self.assertEqual(symbols["PACKAGE_SEGGER_RTT"].str_value, "n")
+        for name in RTT_DEFAULTS:
+            with self.subTest(name=name):
+                self.assertEqual(symbols[name].visibility, 0)

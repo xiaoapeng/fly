@@ -1,3 +1,5 @@
+menu "SEGGER RTT"
+
 comment "SEGGER RTT is required by the selected template packages"
     depends on "$(FLY_REQUIRED_CONFIG_PACKAGE_SEGGER_RTT)" = "y"
 
@@ -6,3 +8,41 @@ config PACKAGE_SEGGER_RTT
     default y if "$(FLY_REQUIRED_CONFIG_PACKAGE_SEGGER_RTT)" = "y"
     help
         "SEGGER RTT Supported"
+
+if PACKAGE_SEGGER_RTT
+
+config PACKAGE_SEGGER_RTT_UP_CHANNELS
+    int "RTT up channels (target to host)"
+    range 1 2147483647
+    default 1
+    help
+        Number of up-channel descriptors, including terminal channel 0.
+        The application provides the buffers for additional channels.
+
+config PACKAGE_SEGGER_RTT_DOWN_CHANNELS
+    int "RTT down channels (host to target)"
+    range 1 2147483647
+    default 1
+    help
+        Number of down-channel descriptors, including terminal channel 0.
+        The application provides the buffers for additional channels.
+
+config PACKAGE_SEGGER_RTT_UP_BUFFER_SIZE
+    int "RTT channel 0 up buffer size (bytes)"
+    range 2 1048576
+    default 1024
+    help
+        Storage for the built-in terminal output ring buffer.
+        RTT leaves one byte free to distinguish a full buffer from an empty one.
+
+config PACKAGE_SEGGER_RTT_DOWN_BUFFER_SIZE
+    int "RTT channel 0 down buffer size (bytes)"
+    range 2 1048576
+    default 16
+    help
+        Storage for the built-in terminal input ring buffer.
+        RTT leaves one byte free to distinguish a full buffer from an empty one.
+
+endif
+
+endmenu

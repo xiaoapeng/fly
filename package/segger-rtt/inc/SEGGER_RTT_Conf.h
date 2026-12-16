@@ -58,6 +58,10 @@ Revision: $Rev: 24316 $
 #ifndef SEGGER_RTT_CONF_H
 #define SEGGER_RTT_CONF_H
 
+#ifdef FLY_SEGGER_RTT_USE_KCONFIG
+  #include <autoconf.h>
+#endif
+
 #ifdef __IAR_SYSTEMS_ICC__
   #include <intrinsics.h>
 #endif
@@ -80,7 +84,11 @@ Revision: $Rev: 24316 $
 // Up-channel 1: SystemView
 //
 #ifndef   SEGGER_RTT_MAX_NUM_UP_BUFFERS
+#ifdef FLY_SEGGER_RTT_USE_KCONFIG
+  #define SEGGER_RTT_MAX_NUM_UP_BUFFERS (CONFIG_PACKAGE_SEGGER_RTT_UP_CHANNELS)
+#else
   #define SEGGER_RTT_MAX_NUM_UP_BUFFERS             (1)     // Max. number of up-buffers (T->H) available on this target    (Default: 3)
+#endif
 #endif
 //
 // Most common case:
@@ -88,15 +96,27 @@ Revision: $Rev: 24316 $
 // Down-channel 1: SystemView
 //
 #ifndef   SEGGER_RTT_MAX_NUM_DOWN_BUFFERS
+#ifdef FLY_SEGGER_RTT_USE_KCONFIG
+  #define SEGGER_RTT_MAX_NUM_DOWN_BUFFERS (CONFIG_PACKAGE_SEGGER_RTT_DOWN_CHANNELS)
+#else
   #define SEGGER_RTT_MAX_NUM_DOWN_BUFFERS           (1)     // Max. number of down-buffers (H->T) available on this target  (Default: 1)
+#endif
 #endif
 
 #ifndef   BUFFER_SIZE_UP
+#ifdef FLY_SEGGER_RTT_USE_KCONFIG
+  #define BUFFER_SIZE_UP (CONFIG_PACKAGE_SEGGER_RTT_UP_BUFFER_SIZE)
+#else
   #define BUFFER_SIZE_UP                            (1024)  // Size of the buffer for terminal output of target, up to host (Default: 1k)
+#endif
 #endif
 
 #ifndef   BUFFER_SIZE_DOWN
+#ifdef FLY_SEGGER_RTT_USE_KCONFIG
+  #define BUFFER_SIZE_DOWN (CONFIG_PACKAGE_SEGGER_RTT_DOWN_BUFFER_SIZE)
+#else
   #define BUFFER_SIZE_DOWN                          (16)    // Size of the buffer for terminal input to target from host (Usually keyboard input) (Default: 16)
+#endif
 #endif
 
 #ifndef   SEGGER_RTT_PRINTF_BUFFER_SIZE

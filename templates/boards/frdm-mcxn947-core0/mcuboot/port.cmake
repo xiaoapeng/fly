@@ -46,7 +46,8 @@ function(fly_add_board_mcuboot name)
     target_include_directories(${engine} SYSTEM PUBLIC "${upstream}/src")
     target_compile_definitions(${engine} PUBLIC MBEDTLS_CONFIG_FILE="config-asn1.h"
         FLASH_DRIVER_IS_FLASH_RESIDENT=1
-        "$<TARGET_PROPERTY:arch-mcxn947-core0,INTERFACE_COMPILE_DEFINITIONS>")
+        "$<TARGET_PROPERTY:arch-mcxn947-core0,INTERFACE_COMPILE_DEFINITIONS>"
+        PRIVATE "$<TARGET_PROPERTY:segger-rtt,INTERFACE_COMPILE_DEFINITIONS>")
     add_executable(${name} "${dir}/boot.c")
     target_link_libraries(${name} PRIVATE ${engine} segger-rtt c gcc)
     target_compile_options(${name} PRIVATE -Os -g)
