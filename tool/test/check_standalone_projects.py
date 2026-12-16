@@ -22,7 +22,7 @@ from zipfile import ZipFile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 
 from arch_registry import discover as discover_architectures, resolve_board
-from build import BuildPaths, run_menuconfig
+from build import BuildPaths, get_cmake_cache_value, run_menuconfig
 from firmware_payload import find_payload_zip
 from project_new import project_name_from_path, select_interactively, write_menu
 from template_packs import IncompatiblePacks, discover as discover_packs, from_registry
@@ -621,6 +621,43 @@ def check_no_firmware_trailer(project):
         raise RuntimeError(f"{project.name} still includes private trailer support")
 
 
+def check_frdm_board_api(project, template, *, rtt):
+    """核对最终 ELF 的板级接口、日志后端和裸机时基归属。"""
+    directory = project / "build/cmake"
+    nm = get_cmake_cache_value(directory, "CMAKE_NM")
+    if not nm:
+        raise RuntimeError(f"{project.name} has no CMake symbol tool")
+    output = run([nm, "--defined-only", str(directory / "fly_app")], project)
+    symbols = {line.split()[-1] for line in output.splitlines() if line.strip()}
+    required = {"board_init", "board_idle", "board_log", "fly_log_write"}
+    if required - symbols:
+        raise RuntimeError(f"{project.name} missing board symbols: {sorted(required - symbols)}")
+    if ("_SEGGER_RTT" in symbols) != rtt:
+        raise RuntimeError(f"{project.name} expected RTT linked={rtt}")
+    timebase = {"board_time_start", "board_time_us"}
+    uses_timebase = template == "baremetal-nanosig"
+    if symbols & timebase != (timebase if uses_timebase else set()):
+        raise RuntimeError(f"{project.name} unexpected timebase symbols: {sorted(symbols & timebase)}")
+
+    # 链接器可能丢弃未调用的计时函数，仍须确认 FreeRTOS 没有编入板级 SysTick。
+    commands = json.loads((directory / "compile_commands.json").read_text(encoding="utf-8"))
+    source = (project / "board/board_time.c").resolve()
+    if sum(Path(item["file"]).resolve() == source for item in commands) != int(uses_timebase):
+        raise RuntimeError(f"{project.name} wrong SysTick source selection")
+
+
+def check_frdm_log_switch(project, build_type):
+    """在同一构建目录关掉 RTT 再恢复，检查空实现和 RTT 切换后的链接结果。"""
+    disabled = project / "build/no-rtt.config"
+    config = (project / "defconfig").read_text(encoding="utf-8")
+    disabled.write_text(change_config(config, {"CONFIG_PACKAGE_SEGGER_RTT": "n"}), encoding="utf-8")
+    for candidate, enabled in ((disabled, False), ("defconfig", True)):
+        run(entrypoint(project, "build", "loadconfig", str(candidate)), project)
+        run(entrypoint(project, "build", "build", build_type, "-j", "2"), project)
+        check_frdm_board_api(project, "baremetal", rtt=enabled)
+    print("FRDM board log RTT -> fallback -> RTT: PASS", flush=True)
+
+
 def check_frdm_project(sdk, workspace, template, build_type):
     project = workspace / template
     name = f"test-{template}"
@@ -696,6 +733,9 @@ def check_frdm_project(sdk, workspace, template, build_type):
         settings_path.write_text(previous, encoding="utf-8")
     run(entrypoint(project, "build", "build", build_type, "-j", "2"), project)
     check_build_outputs(sdk, project)
+    check_frdm_board_api(project, template, rtt=True)
+    if template == "baremetal":
+        check_frdm_log_switch(project, build_type)
     if template == "baremetal-nanosig":
         check_native_config_rejection(project, build_type)
     check_no_firmware_trailer(project)
