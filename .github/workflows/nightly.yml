@@ -1,12 +1,15 @@
 name: nightly
 
-# Exercise the generated Cortex-M projects and firmware packages in Release mode.
+# 北京时间每天 02:17。完整 CI 与 ARM Release 并行运行。
 on:
   schedule:
-    - cron: "17 2 * * *"
+    - cron: "17 18 * * *"
   workflow_dispatch:
 
 jobs:
+  full-ci:
+    uses: ./.github/workflows/ci.yml
+
   arm-release:
     name: arm-release
     runs-on: ubuntu-latest

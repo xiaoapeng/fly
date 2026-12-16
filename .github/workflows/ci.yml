@@ -1,15 +1,13 @@
 name: ci
 
-# PR gate. See docs/CI.md for the job list, required checks and the
-# branch-protection setup that makes these checks blocking.
+# PR 运行快检。手动触发和 nightly 调用时运行完整检查，范围见 docs/CI.md。
 on:
   pull_request:
-  push:
-    branches: [ master ]
+  workflow_call:
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -52,7 +50,11 @@ jobs:
           .venv/bin/python -m pip install kconfiglib requests
       - name: Validate action and firmware protocols
         run: .venv/bin/python -m unittest discover -s tool/test -p "test_*.py"
+      - name: Build and package the three FRDM templates
+        if: github.event_name == 'pull_request'
+        run: .venv/bin/python tool/test/check_standalone_projects.py
       - name: Verify MCUboot signed images and keyless export
+        if: github.event_name != 'pull_request'
         run: |
           python3 -m venv "$RUNNER_TEMP/imgtool"
           "$RUNNER_TEMP/imgtool/bin/python" -m pip install imgtool==2.5.0
@@ -60,12 +62,15 @@ jobs:
             .venv/bin/python -m unittest -v tool.test.test_mcuboot_signing.SignedFirmwareTests \
               tool.test.test_mcuboot_keygen.KeygenTests tool.test.test_mcuboot_project
       - name: Build and verify generated MCUboot projects
+        if: github.event_name != 'pull_request'
         run: .venv/bin/python tool/test/check_mcuboot_project.py --imgtool "$RUNNER_TEMP/imgtool/bin/imgtool"
       - name: Build generated ARM projects and package FRDM templates
+        if: github.event_name != 'pull_request'
         run: .venv/bin/python tool/test/check_standalone_projects.py --matrix arm --startup-only-licensed
 
   rv32-build:
     name: rv32-build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -135,6 +140,7 @@ jobs:
           python3 -m venv .venv
           .venv/bin/python -m pip install kconfiglib requests
       - name: Verify firmware ZIP publication
+        if: github.event_name != 'pull_request'
         run: .venv/bin/python -m unittest tool.test.test_firmware_zip tool.test.test_jlink_export tool.test.test_jlink_offline_posix
       - name: Build generated macOS project
         run: .venv/bin/python tool/test/check_standalone_projects.py --matrix host
@@ -160,8 +166,10 @@ jobs:
           python -m venv .venv
           & .\.venv\Scripts\python.exe -m pip install kconfiglib requests
       - name: Verify firmware ZIP publication
+        if: github.event_name != 'pull_request'
         run: .\.venv\Scripts\python.exe -m unittest tool.test.test_firmware_zip tool.test.test_jlink_export tool.test.test_jlink_offline_windows
       - name: Verify fly.bat key generation and Windows access controls
+        if: github.event_name != 'pull_request'
         shell: pwsh
         run: |
           python -m venv "$env:RUNNER_TEMP\imgtool"
@@ -171,13 +179,14 @@ jobs:
       - name: Build generated Windows project
         run: .\.venv\Scripts\python.exe tool/test/check_standalone_projects.py --matrix host
       - name: Verify Windows generator and application launchers
+        if: github.event_name != 'pull_request'
         run: .\.venv\Scripts\python.exe tool/test/check_standalone_projects.py --sdk-setup-only
       - name: Verify Windows package directory junctions
+        if: github.event_name != 'pull_request'
         run: .\.venv\Scripts\python.exe tool/test/check_standalone_projects.py --image-links-only
 
   quick-start:
     name: quick-start
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
