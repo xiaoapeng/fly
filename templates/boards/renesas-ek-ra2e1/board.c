@@ -1,17 +1,13 @@
+/**
+ * @file board.c
+ * @brief Renesas EK-RA2E1 板级初始化与空闲等待。
+ */
+
 #include "board.h"
-
-#include "mid/fly_log.h"
-
-#include <string.h>
 
 void board_init(void)
 {
-    /* Keep the reset clock, 8 MHz MOCO divided by 16. */
-}
-
-void board_log(const char *message)
-{
-    (void)fly_log_write(message, strlen(message));
+    /* 沿用复位时钟，由 8 MHz MOCO 经 16 分频得到。 */
 }
 
 void board_idle(void)

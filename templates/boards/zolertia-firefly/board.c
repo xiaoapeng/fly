@@ -1,17 +1,13 @@
+/**
+ * @file board.c
+ * @brief Zolertia Firefly 板级初始化与空闲等待。
+ */
+
 #include "board.h"
-
-#include "mid/fly_log.h"
-
-#include <string.h>
 
 void board_init(void)
 {
-    /* The startup template keeps the reset-default 16 MHz oscillator. */
-}
-
-void board_log(const char *message)
-{
-    (void)fly_log_write(message, strlen(message));
+    /* 启动示例沿用复位时的 16 MHz 振荡器。 */
 }
 
 void board_idle(void)

@@ -9,10 +9,6 @@
       "destination": "board/board.c"
     },
     {
-      "source": "include/board.h",
-      "destination": "board/include/board.h"
-    },
-    {
       "source": "flash.ld.in",
       "destination": "board/flash.ld.in"
     },
@@ -20,5 +16,8 @@
       "source": "nrf52840-board.cmake",
       "destination": "board/nrf52840-board.cmake"
     }
+  ],
+  "dependencies": [
+    "support/board-api"
   ]
 }

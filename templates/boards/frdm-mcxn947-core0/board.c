@@ -1,8 +1,9 @@
+/**
+ * @file board.c
+ * @brief FRDM-MCXN947 Core 0 板级初始化与空闲等待。
+ */
+
 #include "board.h"
-
-#include "mid/fly_log.h"
-
-#include <string.h>
 
 #include "autoconf.h"
 #include "clock_config.h"
@@ -15,11 +16,6 @@ _Static_assert(CONFIG_PACKAGE_FREERTOS_SYSTICK_CLOCK_HZ == BOARD_BOOTCLOCKPLL150
 void board_init(void)
 {
     BOARD_InitBootClocks();
-}
-
-void board_log(const char *message)
-{
-    (void)fly_log_write(message, strlen(message));
 }
 
 void board_idle(void)

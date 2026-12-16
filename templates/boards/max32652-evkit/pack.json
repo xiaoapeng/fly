@@ -13,10 +13,6 @@
       "destination": "board/board.c"
     },
     {
-      "source": "include/board.h",
-      "destination": "board/include/board.h"
-    },
-    {
       "source": "flash.ld",
       "destination": "board/flash.ld"
     },
@@ -26,6 +22,7 @@
     }
   ],
   "dependencies": [
+    "support/board-api",
     "support/cortex-m-timebase"
   ],
   "provides": [

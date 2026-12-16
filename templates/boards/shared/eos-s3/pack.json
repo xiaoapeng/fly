@@ -19,10 +19,9 @@
     {
       "source": "LICENSE.qorc-sdk",
       "destination": "board/LICENSE.qorc-sdk"
-    },
-    {
-      "source": "include/board.h",
-      "destination": "board/include/board.h"
     }
+  ],
+  "dependencies": [
+    "support/board-api"
   ]
 }

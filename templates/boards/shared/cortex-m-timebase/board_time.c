@@ -1,3 +1,8 @@
+/**
+ * @file board_time.c
+ * @brief 用 SysTick 中断累计裸机运行时间，每毫秒增加 1000 微秒。
+ */
+
 #include "board_time.h"
 
 #define SYSTICK_CTRL    (*(volatile uint32_t *)UINT32_C(0xe000e010))
@@ -41,7 +46,10 @@ bool board_time_start(void)
 uint64_t board_time_us(void)
 {
     uint32_t interrupt_state;
-    /* A 32-bit core cannot read the timer's 64-bit counter atomically. */
+    /*
+     * 32 位内核分段读取 64 位计数器时，SysTick 可能在两次读取之间更新计数。
+     * 读取后恢复原中断状态，避免意外打开调用方已屏蔽的中断。
+     */
     __asm__ volatile ("mrs %0, primask\n\tcpsid i" : "=r"(interrupt_state) :: "memory");
     const uint64_t now_us = elapsed_us;
     __asm__ volatile ("msr primask, %0" :: "r"(interrupt_state) : "memory");

@@ -1,19 +1,16 @@
+/**
+ * @file board.c
+ * @brief nRF52840 板级初始化与空闲等待。
+ */
+
 #include "board.h"
 
-#include "mid/fly_log.h"
 #include "nrf.h"
-
-#include <string.h>
 
 void board_init(void)
 {
-    /* The Nordic reset handler calls SystemInit before main. */
+    /* Nordic 复位处理程序已在 main 之前调用 SystemInit。 */
     __enable_irq();
-}
-
-void board_log(const char *message)
-{
-    (void)fly_log_write(message, strlen(message));
 }
 
 void board_idle(void)

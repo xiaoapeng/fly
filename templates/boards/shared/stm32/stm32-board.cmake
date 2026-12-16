@@ -1,6 +1,7 @@
 include_guard(GLOBAL)
 include("${CMAKE_CURRENT_LIST_DIR}/timebase.cmake")
 
+# 为已创建的 target 选择 STM32 器件头和板级 HAL 配置，按板卡容量生成链接脚本。
 function(fly_configure_board target)
     if(NOT TARGET "${FLY_STM32_ARCH_TARGET}")
         message(FATAL_ERROR "The board requires ${FLY_STM32_ARCH_TARGET}. Load its defconfig.")

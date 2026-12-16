@@ -1,20 +1,16 @@
+/**
+ * @file board.c
+ * @brief GD32F103RC 板级初始化与空闲等待。
+ */
+
 #include "board.h"
-
-#include "mid/fly_log.h"
-
-#include <string.h>
 
 #include "gd32f10x.h"
 
 void board_init(void)
 {
-    /* The vendor startup code calls SystemInit before main. */
+    /* 厂商启动代码已在 main 之前调用 SystemInit。 */
     __enable_irq();
-}
-
-void board_log(const char *message)
-{
-    (void)fly_log_write(message, strlen(message));
 }
 
 void board_idle(void)

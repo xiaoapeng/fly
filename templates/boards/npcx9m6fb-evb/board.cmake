@@ -1,16 +1,16 @@
 set(FLY_BOARD_DIR "${CMAKE_CURRENT_LIST_DIR}")
 include("${CMAKE_CURRENT_LIST_DIR}/timebase.cmake")
 
-# NPCX9M6F enters the application in code SRAM after ROM boot.
 set(FLY_FLASH_ADDRESS "0x10090000")
 set(FLY_FLASH_SIZE "0x00030000")
 
+# 为已创建的 target 链接 NPCX9M6F，让 ROM 加载的应用在代码 SRAM 中执行。
 function(fly_configure_board target)
     if(NOT TARGET arch-npcx9m6f)
         message(FATAL_ERROR "The board requires arch-npcx9m6f. Load its defconfig.")
     endif()
 
-    target_sources(${target} PRIVATE "${FLY_BOARD_DIR}/board.c")
+    target_sources(${target} PRIVATE "${FLY_BOARD_DIR}/board.c" "${FLY_BOARD_DIR}/log.c")
     target_include_directories(${target} PRIVATE "${FLY_BOARD_DIR}/include")
     target_link_libraries(${target} arch-npcx9m6f)
     set(linker_script "${FLY_BOARD_DIR}/sram.ld")

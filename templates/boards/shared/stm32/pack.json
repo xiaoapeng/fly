@@ -13,16 +13,11 @@
       "destination": "board/flash.ld.in"
     },
     {
-      "source": "include/board.h",
-      "destination": "board/include/board.h"
-    },
-    {
-      "source": "log.c",
-      "destination": "board/log.c"
-    },
-    {
       "source": "stm32-board.cmake",
       "destination": "board/stm32-board.cmake"
     }
+  ],
+  "dependencies": [
+    "support/board-api"
   ]
 }

@@ -1,17 +1,13 @@
+/**
+ * @file board.c
+ * @brief Arduino UNO R4 Minima 板级初始化与空闲等待。
+ */
+
 #include "board.h"
-
-#include "mid/fly_log.h"
-
-#include <string.h>
 
 void board_init(void)
 {
-    /* Keep the clock inherited from the Arduino bootloader. */
-}
-
-void board_log(const char *message)
-{
-    (void)fly_log_write(message, strlen(message));
+    /* 沿用 Arduino 引导程序设置的时钟。 */
 }
 
 void board_idle(void)
