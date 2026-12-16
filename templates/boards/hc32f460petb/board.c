@@ -3,7 +3,7 @@
  * @brief HC32F460PETB 板级初始化与空闲等待。
  */
 
-#include "board.h"
+#include <board/board.h>
 
 #include "hc32f4xx.h"
 

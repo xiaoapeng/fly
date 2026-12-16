@@ -16,7 +16,9 @@
   "files": [
     {"source": "project.cmake", "destination": "mcuboot/project.cmake"},
     {"source": "Kconfig", "destination": "app/Kconfig"},
-    {"source": "fly_update.h", "destination": "app/include/fly_update.h"},
+    {"source": "include/board/fw_types.h", "destination": "board/include/board/fw_types.h"},
+    {"source": "include/board/boot.h", "destination": "board/include/board/boot.h"},
+    {"source": "include/board/update.h", "destination": "board/include/board/update.h"},
     {"source": "boot_confirm.c", "destination": "app/biz/boot_confirm.c"},
     {"source": "README.md", "destination": "mcuboot/README.md"}
   ]

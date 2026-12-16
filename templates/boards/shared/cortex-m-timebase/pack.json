@@ -9,12 +9,12 @@
       "destination": "board/timebase.cmake"
     },
     {
-      "source": "board_time.c",
-      "destination": "board/board_time.c"
+      "source": "time.c",
+      "destination": "board/time.c"
     },
     {
-      "source": "include/board_time.h",
-      "destination": "board/include/board_time.h"
+      "source": "include/board/time.h",
+      "destination": "board/include/board/time.h"
     }
   ]
 }

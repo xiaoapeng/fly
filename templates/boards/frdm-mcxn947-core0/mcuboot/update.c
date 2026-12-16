@@ -1,6 +1,12 @@
-/* Single caller in application context. The receiver owns the download state. */
+/**
+ * @file update.c
+ * @brief 串行接收并验证候选镜像，将试启动请求交给 MCUboot。
+ */
+
 #include <string.h>
-#include "fly_update.h"
+
+#include <board/boot.h>
+#include <board/update.h>
 #include "profile.h"
 #include "bootutil_priv.h"
 #include "bootutil/bootutil_public.h"
@@ -11,119 +17,123 @@
 static struct boot_loader_state loader;
 static struct boot_sector_buffer sectors;
 static const struct flash_area *secondary;
-static enum fly_update_state state = FLY_ERROR;
+static board_update_state_t state = BOARD_UPDATE_ERROR;
 static uint32_t received, total;
 static uint8_t expected[32];
 extern uint32_t mcx_flash_error;
 
-static int fail(int result)
+static board_fw_result_t fail(board_fw_result_t result)
 {
-    state = FLY_ERROR;
+    state = BOARD_UPDATE_ERROR;
     return result;
 }
 
-void fly_update_init(void)
+void board_update_init(void)
 {
     received = total = 0;
     secondary = NULL;
-    state = FLY_ERROR;
+    state = BOARD_UPDATE_ERROR;
     if (boot_open_all_flash_areas(&loader) == 0 && boot_read_sectors(&loader, &sectors) == 0) {
         loader.secondary_offset[0] = SECTOR_SIZE;
         secondary = BOOT_IMG_AREA(&loader, BOOT_SLOT_SECONDARY);
-        state = fly_update_boot_status();
+        state = BOARD_UPDATE_IDLE;
     }
 }
 
-enum fly_update_state fly_update_status(void)
+board_update_state_t board_update_get_state(void)
 {
-    return state == FLY_TRIAL ? fly_update_boot_status() : state;
+    return state;
 }
 
-void fly_update_get_info(struct fly_update_info *info)
+void board_update_get_info(board_update_info_t *info)
 {
-    fly_update_get_boot_info(info);
-    if (state != FLY_TRIAL) info->state = state;
-    info->received = received;
-    info->total = total;
+    *info = (board_update_info_t) {
+        .state = state,
+        .received = received,
+        .total = total,
+        .flash_error = mcx_flash_error,
+    };
 }
 
-int fly_update_begin(uint32_t size, const uint8_t sha256[32])
+board_fw_result_t board_update_begin(uint32_t size, const uint8_t sha256[32])
 {
-    enum fly_update_state status = fly_update_status();
-    if (!secondary || (status != FLY_IDLE && status != FLY_DOWNLOADING && status != FLY_READY) ||
-        fly_update_boot_status() != FLY_IDLE) return FLY_BUSY;
+    board_update_state_t status = board_update_get_state();
+    if (!secondary || (status != BOARD_UPDATE_IDLE && status != BOARD_UPDATE_DOWNLOADING && status != BOARD_UPDATE_READY) ||
+        board_boot_get_state() != BOARD_BOOT_NORMAL) return BOARD_FW_E_BUSY;
     if (!sha256 || size < HEADER_SIZE + 8 + sizeof(struct image_tlv_info) ||
-        size > SLOT_SIZE - SECTOR_SIZE) return FLY_ARGUMENT;
+        size > SLOT_SIZE - SECTOR_SIZE) return BOARD_FW_E_ARGUMENT;
     memcpy(expected, sha256, sizeof(expected));
     total = size;
     received = mcx_flash_error = 0;
-    state = FLY_DOWNLOADING;
-    if (flash_area_erase(secondary, 0, SECONDARY_SIZE)) return fail(FLY_FLASH);
-    return FLY_OK;
+    state = BOARD_UPDATE_DOWNLOADING;
+    if (flash_area_erase(secondary, 0, SECONDARY_SIZE)) return fail(BOARD_FW_E_FLASH);
+    return BOARD_FW_OK;
 }
 
-int fly_update_write(uint32_t offset, const void *data, uint32_t length)
+board_fw_result_t board_update_write(uint32_t offset, const void *data, uint32_t length)
 {
-    if (state != FLY_DOWNLOADING) return FLY_STATE;
+    if (state != BOARD_UPDATE_DOWNLOADING) return BOARD_FW_E_STATE;
     if (!data || !length || length > MAX_BLOCK || offset > total || length > total - offset ||
-        offset % WRITE_SIZE || (length % WRITE_SIZE && offset + length != total)) return FLY_ARGUMENT;
+        offset % WRITE_SIZE || (length % WRITE_SIZE && offset + length != total)) return BOARD_FW_E_ARGUMENT;
+    /* 允许确认丢失后的完整重传，拒绝覆盖已有内容或跳过未写区间。 */
     if (offset < received && length <= received - offset)
-        return memcmp((const void *)(CANDIDATE + offset), data, length) ? FLY_CONFLICT : FLY_OK;
-    if (offset != received) return FLY_CONFLICT;
+        return memcmp((const void *)(CANDIDATE + offset), data, length) ? BOARD_FW_E_CONFLICT : BOARD_FW_OK;
+    if (offset != received) return BOARD_FW_E_CONFLICT;
 
     uint32_t full = length - length % WRITE_SIZE;
-    if (full && flash_area_write(secondary, SECTOR_SIZE + offset, data, full)) return fail(FLY_FLASH);
+    if (full && flash_area_write(secondary, SECTOR_SIZE + offset, data, full)) return fail(BOARD_FW_E_FLASH);
     if (length != full) {
         uint8_t last[WRITE_SIZE];
         memset(last, 0xff, sizeof(last));
         memcpy(last, (const uint8_t *)data + full, length - full);
         if (flash_area_write(secondary, SECTOR_SIZE + offset + full, last, WRITE_SIZE))
-            return fail(FLY_FLASH);
+            return fail(BOARD_FW_E_FLASH);
     }
     received += length;
-    return FLY_OK;
+    return BOARD_FW_OK;
 }
 
-int fly_update_finish(void)
+board_fw_result_t board_update_finish(void)
 {
-    if (state != FLY_DOWNLOADING || received != total) return FLY_STATE;
+    if (state != BOARD_UPDATE_DOWNLOADING || received != total) return BOARD_FW_E_STATE;
     struct tc_sha256_state_struct hash;
     uint8_t digest[32];
     tc_sha256_init(&hash);
     tc_sha256_update(&hash, (const uint8_t *)CANDIDATE, total);
     tc_sha256_final(digest, &hash);
-    if (memcmp(expected, digest, sizeof(digest))) return fail(FLY_INVALID);
+    if (memcmp(expected, digest, sizeof(digest))) return fail(BOARD_FW_E_INVALID_IMAGE);
     struct image_header hdr;
     memcpy(&hdr, (const void *)CANDIDATE, sizeof(hdr));
     if (!profile_matches(&hdr, CANDIDATE, total - sizeof(struct image_tlv_info)))
-        return fail(FLY_INCOMPATIBLE);
+        return fail(BOARD_FW_E_INCOMPATIBLE);
     uint32_t tlv_offset = HEADER_SIZE + hdr.ih_img_size + hdr.ih_protect_tlv_size;
     struct image_tlv_info info;
     memcpy(&info, (const void *)(CANDIDATE + tlv_offset), sizeof(info));
     if (info.it_magic != IMAGE_TLV_INFO_MAGIC || info.it_tlv_tot != total - tlv_offset)
-        return fail(FLY_INVALID);
+        return fail(BOARD_FW_E_INVALID_IMAGE);
 
     uint8_t buffer[512];
     FIH_DECLARE(result, FIH_FAILURE);
     FIH_CALL(bootutil_img_validate, result, &loader, &hdr, secondary, buffer, sizeof(buffer), NULL, 0, NULL);
-    if (FIH_NOT_EQ(result, FIH_SUCCESS)) return fail(FLY_INVALID);
-    if (!profile_vectors_valid(&hdr, CANDIDATE)) return fail(FLY_INCOMPATIBLE);
-    state = FLY_READY;
-    return FLY_OK;
+    if (FIH_NOT_EQ(result, FIH_SUCCESS)) return fail(BOARD_FW_E_INVALID_IMAGE);
+    if (!profile_vectors_valid(&hdr, CANDIDATE)) return fail(BOARD_FW_E_INCOMPATIBLE);
+    state = BOARD_UPDATE_READY;
+    return BOARD_FW_OK;
 }
 
-int fly_update_request_test(void)
+board_fw_result_t board_update_request_trial(void)
 {
-    if (state != FLY_READY) return FLY_STATE;
-    if (boot_set_pending(0) || boot_swap_type() != BOOT_SWAP_TYPE_TEST) return fail(FLY_FLASH);
-    state = FLY_PENDING;
-    return FLY_OK;
+    if (state != BOARD_UPDATE_READY) return BOARD_FW_E_STATE;
+    if (boot_set_pending(0) || boot_swap_type() != BOOT_SWAP_TYPE_TEST) return fail(BOARD_FW_E_FLASH);
+    /* 安装请求已写入启动记录。保留接收进度，供传输方核对最终偏移。 */
+    state = BOARD_UPDATE_IDLE;
+    return BOARD_FW_OK;
 }
 
-int fly_update_abort(void)
+board_fw_result_t board_update_abort(void)
 {
-    if (!secondary || fly_update_boot_status() != FLY_IDLE) return FLY_BUSY;
+    if (!secondary || board_boot_get_state() != BOARD_BOOT_NORMAL) return BOARD_FW_E_BUSY;
     received = total = 0;
-    state = FLY_IDLE;
-    return FLY_OK;
+    state = BOARD_UPDATE_IDLE;
+    return BOARD_FW_OK;
 }

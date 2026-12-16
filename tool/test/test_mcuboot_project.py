@@ -70,6 +70,8 @@ class ProjectTests(unittest.TestCase):
     def test_plain_project_and_unsupported_combinations_need_no_imgtool(self):
         self.create("plain", "--pack", "tool/jlink")
         self.assertFalse((self.root / "plain/mcuboot").exists())
+        for header in ("boot.h", "update.h", "fw_types.h"):
+            self.assertFalse((self.root / "plain/board/include/board" / header).exists(), header)
         self.assertFalse((self.root / "plain/.fly-dev-keys").exists())
         self.assertNotIn("MCUboot", (self.root / "plain/README.md").read_text(encoding="utf-8"))
         for option in (("--mcuboot",), ("--pack", BOOT)):
@@ -165,7 +167,8 @@ class ProjectTests(unittest.TestCase):
         self.assertIn(BOOT, json.loads((first / "fly.project.json").read_text())["packs"])
         for path in ("mcuboot.py", "fw_send.py", "app/mid/console.c", "mcuboot/console.cmake", "app/biz/update.c"):
             self.assertFalse((first / path).exists(), path)
-        for path in ("mcuboot/project.cmake", "app/Kconfig", "app/include/fly_update.h",
+        for path in ("mcuboot/project.cmake", "app/Kconfig", "board/include/board/boot.h",
+                     "board/include/board/update.h", "board/include/board/fw_types.h",
                      "app/biz/boot_confirm.c", "mcuboot/public.pem"):
             self.assertTrue((first / path).is_file(), path)
         for guide in (first / "README.md", first / "mcuboot/README.md"):

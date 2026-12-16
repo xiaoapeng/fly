@@ -3,7 +3,7 @@
  * @brief MAX32652 EV Kit 板级初始化与空闲等待。
  */
 
-#include "board.h"
+#include <board/board.h>
 
 void board_init(void)
 {

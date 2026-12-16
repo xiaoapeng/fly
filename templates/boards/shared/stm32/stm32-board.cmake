@@ -18,6 +18,7 @@ function(fly_configure_board target)
     target_sources(${target} PRIVATE
         "${FLY_BOARD_DIR}/board.c"
         "${FLY_BOARD_DIR}/log.c"
+        "${FLY_BOARD_DIR}/reset.c"
     )
     target_link_libraries(${target} ${FLY_STM32_ARCH_TARGET} c m gcc)
 

@@ -3,7 +3,7 @@
  * @brief GD32E535VET6 板级初始化与空闲等待。
  */
 
-#include "board.h"
+#include <board/board.h>
 
 #include "gd32e53x_device.h"
 

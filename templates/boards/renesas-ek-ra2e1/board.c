@@ -3,7 +3,7 @@
  * @brief Renesas EK-RA2E1 板级初始化与空闲等待。
  */
 
-#include "board.h"
+#include <board/board.h>
 
 void board_init(void)
 {

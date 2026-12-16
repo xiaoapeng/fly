@@ -1,9 +1,9 @@
 /**
- * @file board_time.c
+ * @file time.c
  * @brief 用 SysTick 中断累计裸机运行时间，每毫秒增加 1000 微秒。
  */
 
-#include "board_time.h"
+#include <board/time.h>
 
 #define SYSTICK_CTRL    (*(volatile uint32_t *)UINT32_C(0xe000e010))
 #define SYSTICK_RELOAD  (*(volatile uint32_t *)UINT32_C(0xe000e014))
@@ -25,7 +25,7 @@ void SysTick_Handler(void)
     elapsed_us += UINT64_C(1000);
 }
 
-bool board_time_start(void)
+bool board_time_init(void)
 {
     const uint32_t ticks_per_ms = FLY_BOARD_CLOCK_HZ / 1000u;
     if (ticks_per_ms == 0u || ticks_per_ms - 1u > SYSTICK_MAX_RELOAD
@@ -43,7 +43,7 @@ bool board_time_start(void)
     return true;
 }
 
-uint64_t board_time_us(void)
+uint64_t board_time_now_us(void)
 {
     uint32_t interrupt_state;
     /*
