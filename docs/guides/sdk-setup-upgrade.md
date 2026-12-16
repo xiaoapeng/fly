@@ -64,6 +64,11 @@ Windows 运行 `build.bat setup` 和 `build.bat build Debug`。`setup` 将锁定
 | `stm32f030x8` 等 STM32 板卡 | 同步 `board/board.cmake` 和共享的 `board/stm32-board.cmake`。新版芯片目标提供器件头和系统初始化源码。 |
 | `stm32h750vb` | 同步 STM32 的 CMake 变更，并在 `tool/packs/board/stm32h750vb/pack.json` 的 `board` 对象中加入 `"arch_profile": "cm7"`。 |
 
+**已有 MCU 工程可以沿用原来的板级接口实现。** 更新 `fly.lock` 不会改写应用里的文件。若要采用[共享板级接口](../reference/template-api.md#应用可调用的接口)，对照新工程一起合并以下改动。
+
+- 同步板卡及其共享板级包的依赖和文件清单，加入 `tool/packs/support/board-api/pack.json`。由这个包单独登记 `board/include/board.h` 和 `board/log.c`，生成路径相同的文件只能有一个所属包。
+- 合并这两个文件和板级 CMake，保留自定义接口及日志逻辑。原先在 `board/board.c` 实现的 `board_log()` 移到 `board/log.c`。STM32 工程已有独立的 `board/log.c`，确认它只编入 APP 一次。
+
 若新版板卡清单声明了 `support/cortex-m-timebase`，还需同步 `tool/packs/support/cortex-m-timebase/pack.json`、`board/timebase.cmake`、`board/board_time.c` 和 `board/include/board_time.h`。
 
 合并后更新 `fly.lock`，安装或切换到锁定的 SDK，然后在应用根目录清理旧构建并重新加载配置。需要发布固件时，再运行 `./build.sh make-img`。

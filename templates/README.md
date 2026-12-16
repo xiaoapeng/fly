@@ -105,9 +105,9 @@ Renode 默认持续运行并实时输出 RTT，按 `Ctrl+C` 停止。`--duration
 
 ## 新增板卡或模板
 
-按改动选择对应的包，再验证生成结果。
+先按[模板接口参考](../docs/reference/template-api.md)核对调用方需要的 C 接口、CMake 扩展点和可选能力，再选包并验证生成结果。
 
-- **板卡**　参考 [FRDM-MCXN947 清单](boards/frdm-mcxn947-core0/pack.json)和[板级 CMake](boards/frdm-mcxn947-core0/board.cmake)，在 `boards/<板卡>/` 登记清单、板级初始化、头文件和链接脚本。按[架构与板卡](#架构与板卡)选择芯片和 CPU 配置，核对时钟、内存范围和 APP 分区边界。用 `provides` 声明已实现的能力。
+- **板卡**　参考 [FRDM-MCXN947 清单](boards/frdm-mcxn947-core0/pack.json)和[板级 CMake](boards/frdm-mcxn947-core0/board.cmake)，在 `boards/<板卡>/` 登记清单、板级初始化、专用头文件和链接脚本。内置 MCU 板卡通过 [`support/board-api`](boards/shared/board-api/pack.json) 共用 `board.h` 与 `board_log()`，板级 CMake 将 `board/log.c` 加入应用目标。按[架构与板卡](#架构与板卡)选择芯片和 CPU 配置，核对时钟、内存范围和 APP 分区边界。用 `provides` 声明已实现的能力。
 - **APP 模板**　参考[裸机清单](apps/baremetal/pack.json)和 [FreeRTOS + nanosig 清单](apps/freertos-nanosig/pack.json)，在 `apps/<模板>/` 登记入口源码，填写 `app.firmware_target`、`app.config_defaults` 和 `app.expected_log`。按[包清单](#包清单与生成结果)声明板卡能力要求、共享依赖和必需配置。
 - **工具支持**　在 [J-Link 清单](tools/jlink/pack.json)或 [Renode 清单](tools/renode/pack.json)登记适用的器件或模型。新增工具见[工具与动作](#工具与动作)。
 
