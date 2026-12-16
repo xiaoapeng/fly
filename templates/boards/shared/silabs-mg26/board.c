@@ -3,7 +3,7 @@
  * @brief EFR32MG26 板级初始化与空闲等待。
  */
 
-#include "board.h"
+#include <board/board.h>
 #include "em_device.h"
 
 void board_init(void)

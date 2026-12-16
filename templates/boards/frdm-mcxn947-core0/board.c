@@ -3,7 +3,7 @@
  * @brief FRDM-MCXN947 Core 0 板级初始化与空闲等待。
  */
 
-#include "board.h"
+#include <board/board.h>
 
 #include "autoconf.h"
 #include "clock_config.h"

@@ -1,44 +1,55 @@
-/* Only the Renode test model maps this control page and candidate image. */
+/* 控制页和候选镜像只在 Renode 测试模型中映射。 */
 #include <nanosig/nanosig_module.h>
-#include "fly_update.h"
+#include <board/board.h>
+#include <board/boot.h>
+#include <board/update.h>
 
 enum { UPLOAD = 1, FINISH, REQUEST, CONFIRM, RESET, ABORT };
 static volatile uint32_t *const control = (void *)TEST_BASE;
 
-static void report(int result)
+/* 模拟业务首次自检尚未就绪，重试才允许确认。V4 使用模板默认的弱实现。 */
+bool board_boot_self_test(void)
 {
-    struct fly_update_info info;
-    fly_update_get_info(&info);
-    control[2] = info.major;
+    static unsigned attempts;
+    return ++attempts > 1u;
+}
+
+static void report(board_fw_result_t result)
+{
+    board_boot_info_t boot;
+    board_update_info_t info;
+    board_boot_get_info(&boot);
+    board_update_get_info(&info);
+    control[2] = boot.major;
     control[3] = info.state;
     control[4] = result;
-    control[5] = fly_update_boot_status();
+    control[5] = boot.state;
     control[0] = 0;
 }
 
-static int upload(uint32_t size)
+static board_fw_result_t upload(uint32_t size)
 {
     const uint8_t *data = (void *)(TEST_BASE + 0x1000);
-    int result = fly_update_begin(size, (void *)(TEST_BASE + 0x100));
-    for (uint32_t offset = 0; result == FLY_OK && offset < size; offset += 1024) {
+    board_fw_result_t result = board_update_begin(size, (void *)(TEST_BASE + 0x100));
+    for (uint32_t offset = 0; result == BOARD_FW_OK && offset < size; offset += 1024) {
         uint32_t length = size - offset;
-        result = fly_update_write(offset, data + offset, length > 1024 ? 1024 : length);
+        result = board_update_write(offset, data + offset, length > 1024 ? 1024 : length);
     }
     return result;
 }
 
 static int exercise_update(void)
 {
-    fly_update_init();
-    report(FLY_OK);
+    board_update_init();
+    report(BOARD_FW_OK);
     for (;;) {
         switch (control[0]) {
         case UPLOAD: report(upload(control[1])); break;
-        case FINISH: report(fly_update_finish()); break;
-        case REQUEST: report(fly_update_request_test()); break;
-        case CONFIRM: report(fly_update_confirm()); break;
-        case RESET: fly_update_reset(); break;
-        case ABORT: report(fly_update_abort()); break;
+        case FINISH: report(board_update_finish()); break;
+        case REQUEST: report(board_update_request_trial()); break;
+        case CONFIRM: report(board_boot_confirm()); break;
+        case RESET: board_reset(); break;
+        case ABORT: report(board_update_abort()); break;
         default: __asm volatile("wfi"); break;
         }
     }

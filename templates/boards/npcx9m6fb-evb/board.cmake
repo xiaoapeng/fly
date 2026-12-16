@@ -10,7 +10,11 @@ function(fly_configure_board target)
         message(FATAL_ERROR "The board requires arch-npcx9m6f. Load its defconfig.")
     endif()
 
-    target_sources(${target} PRIVATE "${FLY_BOARD_DIR}/board.c" "${FLY_BOARD_DIR}/log.c")
+    target_sources(${target} PRIVATE
+        "${FLY_BOARD_DIR}/board.c"
+        "${FLY_BOARD_DIR}/log.c"
+        "${FLY_BOARD_DIR}/reset.c"
+    )
     target_include_directories(${target} PRIVATE "${FLY_BOARD_DIR}/include")
     target_link_libraries(${target} arch-npcx9m6f)
     set(linker_script "${FLY_BOARD_DIR}/sram.ld")

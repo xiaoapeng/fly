@@ -1,14 +1,25 @@
 /**
  * @file log.c
- * @brief 将板级字符串消息转交给工程选定的字节日志后端。
+ * @brief 板级字符串日志适配及无后端时的空实现。
  */
 
+#include <board/log.h>
 #include <string.h>
 
-#include "board.h"
-#include "mid/fly_log.h"
-
-void board_log(const char *message)
+/* 装配脚本选中日志后端时，由该后端提供唯一的字节写入实现。 */
+#ifndef BOARD_LOG_HAS_SINK
+size_t board_log_write(const void *data, size_t size)
 {
-    (void)fly_log_write(message, strlen(message));
+    (void)data;
+    (void)size;
+    return 0u;
+}
+#endif
+
+size_t board_log_write_str(const char *str)
+{
+    if (str == NULL || *str == '\0') {
+        return 0u;
+    }
+    return board_log_write(str, strlen(str));
 }

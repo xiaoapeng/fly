@@ -9,7 +9,11 @@ function(fly_configure_board target)
         message(FATAL_ERROR "This project requires the GD32F10x architecture. Load its defconfig.")
     endif()
 
-    target_sources(${target} PRIVATE "${FLY_BOARD_DIR}/board.c" "${FLY_BOARD_DIR}/log.c")
+    target_sources(${target} PRIVATE
+        "${FLY_BOARD_DIR}/board.c"
+        "${FLY_BOARD_DIR}/log.c"
+        "${FLY_BOARD_DIR}/reset.c"
+    )
     target_include_directories(${target} PRIVATE "${FLY_BOARD_DIR}/include")
     target_link_libraries(${target} arch-gd32f10x-hd c m gcc)
     set(linker_script "${FLY_BOARD_DIR}/flash.ld")

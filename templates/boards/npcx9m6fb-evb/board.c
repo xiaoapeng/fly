@@ -3,7 +3,7 @@
  * @brief NPCX9M6FB EVB 板级初始化与空闲等待。
  */
 
-#include "board.h"
+#include <board/board.h>
 
 #include <stdint.h>
 

@@ -3,14 +3,14 @@
  * @brief 通过 SEGGER RTT 上行通道 0 输出固件日志。
  */
 
-#include "mid/fly_log.h"
+#include <board/log.h>
 
 #include "SEGGER_RTT.h"
 
 #include <limits.h>
 #include <stdint.h>
 
-size_t fly_log_write(const void *data, size_t size)
+size_t board_log_write(const void *data, size_t size)
 {
     if (data == NULL || size == 0u) {
         return 0u;

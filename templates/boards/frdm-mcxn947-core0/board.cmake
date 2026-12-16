@@ -13,6 +13,7 @@ function(fly_configure_board target)
     target_sources(${target} PRIVATE
         "${FLY_BOARD_DIR}/board.c"
         "${FLY_BOARD_DIR}/log.c"
+        "${FLY_BOARD_DIR}/reset.c"
         "${FLY_BOARD_DIR}/clock_config.c"
     )
     target_include_directories(${target} PRIVATE "${FLY_BOARD_DIR}/include")

@@ -10,7 +10,11 @@ function(fly_configure_board target)
         message(FATAL_ERROR "The board requires ${FLY_SILABS_ARCH_TARGET}. Load its defconfig.")
     endif()
 
-    target_sources("${target}" PRIVATE "${FLY_BOARD_DIR}/board.c" "${FLY_BOARD_DIR}/log.c")
+    target_sources("${target}" PRIVATE
+        "${FLY_BOARD_DIR}/board.c"
+        "${FLY_BOARD_DIR}/log.c"
+        "${FLY_BOARD_DIR}/reset.c"
+    )
     target_include_directories("${target}" PRIVATE "${FLY_BOARD_DIR}/include")
     target_link_libraries("${target}" "${FLY_SILABS_ARCH_TARGET}" c m gcc)
 

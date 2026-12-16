@@ -5,12 +5,20 @@
   "label": "Shared MCU board interface and log adapter",
   "files": [
     {
-      "source": "include/board.h",
-      "destination": "board/include/board.h"
+      "source": "include/board/board.h",
+      "destination": "board/include/board/board.h"
+    },
+    {
+      "source": "include/board/log.h",
+      "destination": "board/include/board/log.h"
     },
     {
       "source": "log.c",
       "destination": "board/log.c"
+    },
+    {
+      "source": "reset.c",
+      "destination": "board/reset.c"
     }
   ]
 }

@@ -627,23 +627,32 @@ def check_frdm_board_api(project, template, *, rtt):
     nm = get_cmake_cache_value(directory, "CMAKE_NM")
     if not nm:
         raise RuntimeError(f"{project.name} has no CMake symbol tool")
-    output = run([nm, "--defined-only", str(directory / "fly_app")], project)
-    symbols = {line.split()[-1] for line in output.splitlines() if line.strip()}
-    required = {"board_init", "board_idle", "board_log", "fly_log_write"}
-    if required - symbols:
-        raise RuntimeError(f"{project.name} missing board symbols: {sorted(required - symbols)}")
+    output = run([nm, "--defined-only", "--extern-only", str(directory / "fly_app")], project)
+    symbols = {name: kind for _, kind, name in map(str.split, output.splitlines())}
+    required = {"board_init", "board_idle", "board_log_write_str"}
+    # 空后端和字符串入口同属 log.c，Release 构建可能内联空后端。
+    if rtt:
+        required.add("board_log_write")
+    missing = required.difference(symbols)
+    if missing:
+        raise RuntimeError(f"{project.name} missing board symbols: {sorted(missing)}")
     if ("_SEGGER_RTT" in symbols) != rtt:
         raise RuntimeError(f"{project.name} expected RTT linked={rtt}")
-    timebase = {"board_time_start", "board_time_us"}
+    # 普通裸机可保留启动文件的弱处理函数，两个 nanosig 模板都需要实际的节拍中断。
+    if template in FRDM_NANOSIG_SMOKES and symbols.get("SysTick_Handler") != "T":
+        raise RuntimeError(f"{project.name} requires a strong SysTick_Handler")
+    timebase = {"board_time_init", "board_time_now_us"}
     uses_timebase = template == "baremetal-nanosig"
-    if symbols & timebase != (timebase if uses_timebase else set()):
-        raise RuntimeError(f"{project.name} unexpected timebase symbols: {sorted(symbols & timebase)}")
+    linked = timebase.intersection(symbols)
+    if linked != (timebase if uses_timebase else set()):
+        raise RuntimeError(f"{project.name} unexpected timebase symbols: {sorted(linked)}")
 
-    # 链接器可能丢弃未调用的计时函数，仍须确认 FreeRTOS 没有编入板级 SysTick。
+    # 链接器会丢弃未调用的函数，直接核对复位和时基源码是否编入。
     commands = json.loads((directory / "compile_commands.json").read_text(encoding="utf-8"))
-    source = (project / "board/board_time.c").resolve()
-    if sum(Path(item["file"]).resolve() == source for item in commands) != int(uses_timebase):
-        raise RuntimeError(f"{project.name} wrong SysTick source selection")
+    sources = [(Path(item["directory"]) / item["file"]).resolve() for item in commands]
+    for name, expected in (("reset.c", 1), ("time.c", int(uses_timebase))):
+        if sources.count((project / "board" / name).resolve()) != expected:
+            raise RuntimeError(f"{project.name} expected {expected} compile commands for board/{name}")
 
 
 def check_frdm_log_switch(project, build_type):
@@ -1202,7 +1211,7 @@ def check_nanosig_rollback(sdk, project, build_type, options, original_artifact_
     output = run(entrypoint(project, "build", "flash-run", "--via", "renode",
                             "--duration-ms", "2200", *options), project)
     failure = "nanosig application failed"
-    events = [line for line in output.splitlines() if line.startswith("lifecycle:") or line == failure]
+    events = [line for line in output.splitlines() if line.startswith("lifecycle:") or line.endswith(" failed")]
     expected = [
         "lifecycle: driver init",
         "lifecycle: middle init",
@@ -1211,7 +1220,7 @@ def check_nanosig_rollback(sdk, project, build_type, options, original_artifact_
         "lifecycle: driver deinit",
         failure,
     ]
-    if events != expected or "heartbeat" in output or "cleanup failed" in output:
+    if events != expected or "heartbeat" in output:
         raise RuntimeError(f"{project.name} did not roll back initialized modules in order:\n{output}")
     print(f"{project.name}: Renode module initialization failure and rollback PASS", flush=True)
 

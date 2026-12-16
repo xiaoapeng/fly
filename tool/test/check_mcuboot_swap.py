@@ -91,13 +91,11 @@ def exercise(project, env, renode, images):
         checks.append((address, digest))
         script.append(f'fly_verify_binary {address} {len(data)} "{digest}"')
 
-    def status(label, version, state, result=0, *, interrupted=False, preserve=False):
+    def status(label, version, state, result=0, *, boot_state=0, interrupted=False, preserve=False):
         verify(0x10000, images[version])
         if preserve:
             for start, end in regions:
                 verify(start, flash[start:end])
-        # Check receiver state and MCUboot trailer state independently.
-        boot_state = state if state in (pending, trial) else idle
         for address in (0x2005fff0, TEST_BASE, TEST_BASE + 8, TEST_BASE + 12, TEST_BASE + 16,
                         TEST_BASE + 20, TEST_BASE + 36):
             script.append(f"sysbus ReadDoubleWord {address:#x}")
@@ -114,7 +112,8 @@ def exercise(project, env, renode, images):
         script.extend([f"sysbus WriteDoubleWord {TEST_BASE:#x} {op}", f'emulation RunFor "{seconds:.3f}"'])
 
     transfer, finish, request, confirm, reset, abort = range(1, 7)
-    idle, downloading, ready, pending, trial, error = range(6)
+    idle, downloading, ready, error = 0, 1, 2, 5
+    pending, trial = 3, 4
 
     def upload(data, running, *, cut=False, reject=0):
         nonlocal sequence
@@ -136,7 +135,8 @@ def exercise(project, env, renode, images):
         command(finish, seconds=0.65)
         status("verify", running, error if reject else ready, reject)
         command(request, seconds=0.05)
-        status("request trial", running, error if reject else pending, 6 if reject else 0)
+        status("request trial", running, error if reject else idle, 6 if reject else 0,
+               boot_state=0 if reject else pending)
         if reject:
             command(reset, seconds=0.9)
             status("rejected candidate", running, idle, preserve=True)
@@ -149,18 +149,20 @@ def exercise(project, env, renode, images):
     upload(images[2], 1, cut=True)
     upload(images[2], 1)
     command(abort, seconds=0.05)
-    status("pending protected", 1, pending, 2)
+    status("pending protected", 1, idle, 2, boot_state=pending)
     command(reset, seconds=1.5, interrupt=900)
-    status("install interrupted", 2, trial, interrupted=True, preserve=True)
+    status("install interrupted", 2, idle, boot_state=trial, interrupted=True, preserve=True)
     command(abort, seconds=0.05)
-    status("trial protected", 2, trial, 2)
+    status("trial protected", 2, idle, 2, boot_state=trial)
+    command(confirm, seconds=0.1)
+    status("self-test deferred", 2, idle, 7, boot_state=trial)
     command(confirm, seconds=0.1)
     status("confirmed", 2, idle)
     command(reset, seconds=0.9)
     status("confirmation persisted", 2, idle)
     upload(images[3], 2)
     command(reset, seconds=1.4)
-    status("unconfirmed trial", 3, trial)
+    status("unconfirmed trial", 3, idle, boot_state=trial)
     command(reset, seconds=1.5, interrupt=1500)
     status("rollback interrupted", 2, idle, interrupted=True, preserve=True)
 

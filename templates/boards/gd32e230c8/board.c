@@ -3,7 +3,7 @@
  * @brief GD32E230C8 板级初始化与空闲等待。
  */
 
-#include "board.h"
+#include <board/board.h>
 
 #include "gd32e23x.h"
 
