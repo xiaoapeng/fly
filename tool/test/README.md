@@ -55,7 +55,8 @@ python3 tool/test/check_standalone_projects.py --matrix renode --build-type Rele
 - **兼容性**　回归脚本和生成器共用包解析器，根据架构清单选择 ISA 和宿主平台。每块参测板卡至少要有一个兼容的 APP。依赖缺失、依赖环、未知能力名和文件冲突会中止矩阵。[新增板卡或模板](../../templates/README.md#新增板卡或模板)
 - **默认配置**　每个兼容组合的 `loadconfig defconfig` 无警告，生效的架构、CPU 配置和模板必需项符合清单。另用独立测试包验证新清单能被发现。
 - **配置冲突**　FRDM-MCXN947 模板和测试包覆盖菜单、配置导入和必需项冲突。检查拒绝原因、原配置和生成文件，见 [Kconfig 规则 R6](../../docs/reference/kconfig-rules.md#r6-新增应用配置)。ARM 回归还检查直接运行 CMake 和增量构建时能拦截冲突，恢复有效配置后能重建。
-- **板级接口**　[清单测试](test_template_packs.py)核对 MCU 工程中的 `board.h` 和 `board/log.c` 各有一个来源，宿主工程不引入这两个文件。无参数检查和 ARM 矩阵都会核对 FRDM-MCXN947 三个模板的 ELF 符号，确认只有裸机 nanosig 编译板级 SysTick，并在同一裸机构建目录关闭再开启 RTT，逐次核对日志后端。
+- **板级接口**　[清单测试](test_template_packs.py)核对 MCU 工程的 `<board/board.h>`、`<board/log.h>`、`board/reset.c` 和 `board/log.c` 由 `support/board-api` 唯一提供。带时基的板卡从 `support/cortex-m-timebase` 引入时基文件。宿主工程不引入这两个包。
+- **日志和时基**　[板级测试](test_board_api.py)用宿主 C 编译器验证空后端返回 0、短写透传实际字节数且不重试。无参数检查和 ARM 矩阵都会核对 FRDM-MCXN947 三个模板的 ELF 符号，确认只有裸机 nanosig 编译板级 SysTick，并在同一裸机构建目录关闭再开启 RTT，逐次核对日志后端。
 
 ## 固件包验收
 
@@ -103,10 +104,10 @@ python3 tool/test/check_mcuboot_project.py --imgtool "$tools/imgtool/bin/imgtool
 python3 tool/test/check_mcuboot_swap.py --imgtool "$tools/imgtool/bin/imgtool" --renode /path/to/renode
 ```
 
-脚本在临时目录生成 FRDM-MCXN947 Core 0 裸机 nanosig 工程和一次性开发密钥。V1 至 V3 启用接收接口，用测试驱动替代默认的自动确认模块。驱动从 Renode 额外映射的内存读取候选镜像，直接调用 `fly_update_*`，分别检查接收状态和 MCUboot 槽尾记录。
+脚本在临时目录生成 FRDM-MCXN947 Core 0 裸机 nanosig 工程和一次性开发密钥。V1 至 V3 启用接收接口，用测试驱动替代默认的自动确认模块。驱动从 Renode 额外映射的内存读取候选镜像，直接调用[启动与固件接收接口](../../docs/reference/template-api.md#mcuboot-启动与固件接收)，分别检查启动状态、接收状态和 MCUboot 槽尾记录。
 
-- 同钥签名但布局错误、签名损坏的镜像均不能进入试启动。待试启动和试运行期间调用 `fly_update_abort()` 不能取消升级。
-- 下载中断后仍运行 V1，安装中断后试启动 V2，确认后重启保留 V2。未确认的 V3 在回退中断后恢复 V2。
+- 同钥签名但布局错误、签名损坏的镜像均不能进入试启动。待试启动和试运行期间接收器为空闲，`board_update_abort()` 返回 `BOARD_FW_E_BUSY`，不能取消升级。
+- 下载中断后仍运行 V1，安装中断后试启动 V2。V2 覆盖 `board_boot_self_test()`，首次确认返回 `BOARD_FW_E_SELF_TEST`，启动状态保持试运行，接收器仍空闲。自检通过后再次确认，重启保留 V2。未确认的 V3 在回退中断后恢复 V2。
 - V4 使用生成时的 `defconfig` 和 `boot_confirm.c`，关闭接收器和 Shell。脚本从 RTT 核对试运行、自检后自动确认和复位后保持确认的状态。
 
 每次下载完成后核对次槽候选镜像摘要。脚本还会读回主槽签名镜像，并多次核对业务数据、Core 1 和次槽之后区域的 SHA-256。命令输出包含各阶段状态和注入地址，进程退出后临时目录自动清理。
@@ -115,7 +116,7 @@ python3 tool/test/check_mcuboot_swap.py --imgtool "$tools/imgtool/bin/imgtool" -
 
 ### 直接调用更新接口
 
-改 `fly_update_*` 接口或接入自有传输时，用[双槽仿真](#mcuboot-双槽升级与中断恢复仿真)的工具运行[接口检查](check_mcuboot_direct.py)。该脚本通过环境变量指定 imgtool，直接调用更新接口并读取 `fly_update_get_info()`。测试应在擦除前读到下载状态，首次写入后读到已接收 32 字节、总长 2048 字节，第二次写入模拟失败后读到错误状态，调用 `fly_update_abort()` 后回到空闲并清空进度。
+改 `board_update_*` 接口或接入自有传输时，用[双槽仿真](#mcuboot-双槽升级与中断恢复仿真)的工具运行[接口检查](check_mcuboot_direct.py)。该脚本通过环境变量指定 imgtool，用 `board_update_get_info()` 读取进度，用 `board_boot_get_info()` 读取当前版本。测试应在擦除前读到下载状态，首次写入后读到已接收 32 字节、总长 2048 字节，第二次写入模拟失败后读到错误状态，调用 `board_update_abort()` 后回到空闲并清空进度。
 
 ```sh
 FLY_MCUBOOT_IMGTOOL="$tools/imgtool/bin/imgtool" python3 tool/test/check_mcuboot_direct.py --renode /path/to/renode

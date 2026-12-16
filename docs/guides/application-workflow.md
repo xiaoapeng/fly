@@ -68,7 +68,9 @@ J-Link 工具包使用的 Windows Commander、配套 DLL 和各平台的 RTT 读
 
 还可显式选择 `Release` 或 `MinSizeRel`。直接执行 `./build.sh` 或 `./build.sh -j 44` 会沿用上次的构建类型，首次默认使用 `Release`。Windows 示例为 `build.bat build Release -j 8`。
 
-应用根目录的 `CMakeLists.txt` 声明固件、调试和打包目标，`app/CMakeLists.txt` 登记应用源码、头文件目录和可选应用配置。SDK 在 `project()` 启用编译语言前选择工具链。嵌入式工程从 `app/main.c` 启动，业务和中间件分别放在 `app/biz/` 与 `app/mid/`，公开头文件放在 `app/include/biz/` 与 `app/include/mid/`。通过 `#include "board.h"` 调用板级接口，板级头文件位于 `board/include/`，构建配置来自 `board/board.cmake`。
+应用根目录的 `CMakeLists.txt` 声明固件、调试和打包目标，`app/CMakeLists.txt` 登记应用源码、头文件目录和可选应用配置。SDK 在 `project()` 启用编译语言前选择工具链。嵌入式工程从 `app/main.c` 启动，业务和中间件分别放在 `app/biz/` 与 `app/mid/`，应用公开头文件放在 `app/include/`。
+
+板级构建配置来自 `board/board.cmake`。按需从 `board/include/board/` 引入[板级接口](../reference/template-api.md#应用可调用的接口)，例如用 `#include <board/board.h>` 调用 `board_init()`，用 `#include <board/log.h>` 调用 `board_log_write_str()`。
 
 生成的配置位于 `build/config/`。使用应用构建脚本时，嵌入式 ELF 和 BIN 分别位于 `build/cmake/fly_app` 和 `build/cmake/fly_app.bin`。CMake 的默认构建和打包目标会生成缺失的 BIN 和 HEX。手动指定 `fly_app` 时构建的是 ELF 链接目标，单独生成 BIN 和 HEX 可以构建 `fly_app_images`。
 

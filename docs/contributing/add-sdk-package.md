@@ -37,10 +37,30 @@ endif()
 在 `inc/add.h` 声明接口。
 
 ```c
+/**
+ * @file add.h
+ * @brief 提供整数求和接口。
+ */
+
 #ifndef TEST_ADD_H
 #define TEST_ADD_H
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/**
+ * @brief 计算两个整数之和。
+ * @pre 两数之和在 int 的表示范围内。
+ * @param a 第一个加数。
+ * @param b 第二个加数。
+ * @return 两个加数之和。
+ */
 int add_int(int a, int b);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
 ```
@@ -48,6 +68,11 @@ int add_int(int a, int b);
 在 `add.c` 实现该接口。
 
 ```c
+/**
+ * @file add.c
+ * @brief 实现整数求和。
+ */
+
 #include "add.h"
 
 int add_int(int a, int b)
@@ -65,7 +90,7 @@ int add_int(int a, int b)
 cd ../fly-project/test-add-demo
 ```
 
-生成的根 CMake 已调用 `fly_link_package_libraries()`，将已启用的组件链接到固件目标 `fly_app`。在 `app/main.c` 中引入应用配置头和组件头。用同一个开关控制头文件引用和调用。
+生成的根 CMake 已调用 `fly_link_package_libraries()`，将已启用的组件链接到固件目标 `fly_app`。在 `app/main.c` 中保留 `#include <board/log.h>`，引入应用配置头和组件头。用同一个开关控制头文件引用和调用。
 
 ```c
 #include "autoconf.h"
@@ -79,7 +104,7 @@ cd ../fly-project/test-add-demo
 
 ```c
 #ifdef CONFIG_PACKAGE_TEST_ADD
-    board_log(add_int(3, 4) == 7 ? "add ok\n" : "add failed\n");
+    (void)board_log_write_str(add_int(3, 4) == 7 ? "add ok\n" : "add failed\n");
 #endif
 ```
 

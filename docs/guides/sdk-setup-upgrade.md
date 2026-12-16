@@ -56,7 +56,7 @@ Windows 运行 `build.bat setup` 和 `build.bat build Debug`。`setup` 将锁定
 
 ### 迁移早期板卡工程
 
-用目标 SDK 在临时目录生成同板卡、同 APP 模板和同工具组合的新工程。对照生成结果合并原应用的 `board/` 和 `tool/packs/board/<板卡 ID>/pack.json`，保留原有 `app/`、板级引脚和时钟设置、链接布局以及自定义配置。
+**新版板级 C 接口没有旧名称或兼容别名。** 更新 `fly.lock` 不会替换应用内的文件。用目标 SDK 在临时目录生成同板卡、同 APP 模板、同工具及功能包组合的新工程。以新工程为基准迁入原业务、引脚、时钟、链接布局和自定义配置。
 
 | 板卡 | 核对项 |
 | --- | --- |
@@ -64,12 +64,11 @@ Windows 运行 `build.bat setup` 和 `build.bat build Debug`。`setup` 将锁定
 | `stm32f030x8` 等 STM32 板卡 | 同步 `board/board.cmake` 和共享的 `board/stm32-board.cmake`。新版芯片目标提供器件头和系统初始化源码。 |
 | `stm32h750vb` | 同步 STM32 的 CMake 变更，并在 `tool/packs/board/stm32h750vb/pack.json` 的 `board` 对象中加入 `"arch_profile": "cm7"`。 |
 
-**已有 MCU 工程可以沿用原来的板级接口实现。** 更新 `fly.lock` 不会改写应用里的文件。若要采用[共享板级接口](../reference/template-api.md#应用可调用的接口)，对照新工程一起合并以下改动。
+若在原工程中合并，按新工程同步根目录和应用的 CMake、`board/`、`app/main.c`、`fly.project.json` 及 `tool/packs/` 中对应包的清单和脚本。按[新版板级接口](../reference/template-api.md#应用可调用的接口)更新调用方，移除已替换的旧文件、声明和编译项。
 
-- 同步板卡及其共享板级包的依赖和文件清单，加入 `tool/packs/support/board-api/pack.json`。由这个包单独登记 `board/include/board.h` 和 `board/log.c`，生成路径相同的文件只能有一个所属包。
-- 合并这两个文件和板级 CMake，保留自定义接口及日志逻辑。原先在 `board/board.c` 实现的 `board_log()` 移到 `board/log.c`。STM32 工程已有独立的 `board/log.c`，确认它只编入 APP 一次。
-
-若新版板卡清单声明了 `support/cortex-m-timebase`，还需同步 `tool/packs/support/cortex-m-timebase/pack.json`、`board/timebase.cmake`、`board/board_time.c` 和 `board/include/board_time.h`。
+- **板卡和日志**　`support/board-api` 独占 `board/include/board/board.h`、`board/include/board/log.h`、`board/reset.c` 和 `board/log.c`。初始化、空闲和复位引入 `<board/board.h>`。原应用层日志迁至 `<board/log.h>`，字符串用 `board_log_write_str()`，字节用 `board_log_write()`。同步 nanosig 日志适配和所选日志包的实现，保证只有一个字节写入实现。
+- **裸机时基**　板卡依赖 `support/cortex-m-timebase` 时，同步 `board/timebase.cmake`、`board/time.c` 和 `board/include/board/time.h`。初始化用 `board_time_init()`，注册时间源用 `ns_baremetal_set_now_us(board_time_now_us)`。
+- **已有 MCUboot 工程**　板级适配由锁定的 SDK 提供。同步 `support/mcuboot` 的头文件、确认模块和工程脚本，沿用原来的签名信任关系和分区布局。按[新版接口](../reference/template-api.md#mcuboot-启动与固件接收)分别查询启动状态和接收进度，将自检钩子迁至 `board_boot_self_test()`。
 
 合并后更新 `fly.lock`，安装或切换到锁定的 SDK，然后在应用根目录清理旧构建并重新加载配置。需要发布固件时，再运行 `./build.sh make-img`。
 
