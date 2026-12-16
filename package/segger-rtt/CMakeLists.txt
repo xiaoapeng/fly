@@ -13,6 +13,7 @@ if(CONFIG_PACKAGE_SEGGER_RTT)
     set(segger_rtt_vendor_dir "${segger_rtt_checkout}/package/segger-rtt")
 
     add_library(segger-rtt OBJECT "${segger_rtt_vendor_dir}/SEGGER_RTT.c")
+    target_compile_definitions(segger-rtt PUBLIC FLY_SEGGER_RTT_USE_KCONFIG)
     # The snapshot patch moves its configuration header aside so the quoted
     # include in SEGGER_RTT.h resolves FLY's local configuration.
     target_include_directories(segger-rtt PUBLIC
