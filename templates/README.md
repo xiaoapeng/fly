@@ -13,7 +13,8 @@
 | `apps/shared/<包>/` | 多个 APP 模板共享的实现 |
 | `tools/<工具>/` | 工具声明的动作、依赖探测、运行脚本、模型和 VS Code 片段 |
 | `logging/<实现>/` | 工具包按需引入的固件侧日志实现 |
-| `features/mcuboot/` | 可选的 BOOT、签名 APP 和升级示例 |
+| `features/mcuboot/` | 可选的 BOOT、签名 APP 和试启动确认 |
+| `features/mcuboot-shell/` | 可选的 nsshell 固件下发示例 |
 
 生成器递归查找 `pack.json`。每个包声明唯一的 `id`、对应的 `kind`、`schema_version`、`label` 和 `files`。`files` 的目标路径相对于应用根目录，一个路径只能由骨架或一个包写入。
 
@@ -28,7 +29,7 @@
 
 在 `support` 包中声明 `selectable: true`，用户即可在创建菜单中勾选，或用 `--pack support/<名称>` 选入。其他支持包只能通过依赖引入。
 
-例如，选入 [MCUboot 功能包](features/mcuboot/pack.json) 时，`--pack support/mcuboot` 和 `--mcuboot` 等效，都会通过依赖引入 `tool/jlink`，该组合与 `tool/renode` 互斥。板卡通过 `board/mcuboot` 声明支持该示例，并在其固件目标上用 `FLY_BOARD_MCUBOOT_PORT` 指定适配入口。签名工具的自动安装与密钥选择见[创建工程并准备开发密钥](../docs/guides/mcuboot-workflow.md#创建工程并准备开发密钥)。
+例如，选入 [MCUboot 功能包](features/mcuboot/pack.json) 时，`--pack support/mcuboot` 和 `--mcuboot` 等效，都会通过依赖引入 `tool/jlink`，该组合与 `tool/renode` 互斥。需要 Shell 下发时另选 `support/mcuboot-shell`。板卡通过 `board/mcuboot` 声明支持该示例，并在其固件目标上用 `FLY_BOARD_MCUBOOT_PORT` 指定适配入口。签名工具的自动安装与密钥选择见[创建工程并准备开发密钥](../docs/guides/mcuboot-workflow.md#创建工程并准备开发密钥)。
 
 ### 生成应用 README
 

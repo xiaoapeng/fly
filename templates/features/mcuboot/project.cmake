@@ -20,7 +20,7 @@ set(trusted_key "${CMAKE_CURRENT_LIST_DIR}/public.pem")
 fly_add_board_mcuboot(fly_boot APP "${FLY_PACK_TARGET}"
     MCUBOOT_DIR "${boot_source}" MBEDTLS_DIR "${mbedtls_source}"
     PUBLIC_KEY "${trusted_key}")
-target_sources("${FLY_PACK_TARGET}" PRIVATE "${FLY_WORKSPACE_DIR}/app/biz/update.c")
+target_sources("${FLY_PACK_TARGET}" PRIVATE "${FLY_WORKSPACE_DIR}/app/biz/boot_confirm.c")
 
 set(FLY_MCUBOOT_VERSION "1.0.0+0" CACHE STRING "Signed application version")
 if(DEFINED ENV{FLY_MCUBOOT_VERSION})

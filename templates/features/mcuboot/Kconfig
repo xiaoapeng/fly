@@ -1,0 +1,11 @@
+config PACKAGE_MCUBOOT_APP
+    bool
+    default y if "$(FLY_REQUIRED_CONFIG_PACKAGE_MCUBOOT_APP)" = "y"
+
+config PACKAGE_MCUBOOT_UPDATE
+    bool "MCUboot application image receiver" if "$(FLY_REQUIRED_CONFIG_PACKAGE_MCUBOOT_UPDATE)" != "y"
+    default y if "$(FLY_REQUIRED_CONFIG_PACKAGE_MCUBOOT_UPDATE)" = "y"
+    depends on PACKAGE_MCUBOOT_APP
+    help
+        Build the signed image download API for an application-owned transport.
+        Trial boot confirmation is available independently of the receiver.

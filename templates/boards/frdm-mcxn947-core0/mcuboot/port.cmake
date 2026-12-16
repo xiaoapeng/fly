@@ -59,7 +59,10 @@ function(fly_add_board_mcuboot name)
     fly_add_target_bin(${name})
     fly_add_target_map(${name})
 
-    target_sources(${port_APP} PRIVATE "${dir}/update.c")
+    target_sources(${port_APP} PRIVATE "${dir}/boot_control.c")
+    if(CONFIG_PACKAGE_MCUBOOT_UPDATE)
+        target_sources(${port_APP} PRIVATE "${dir}/update.c")
+    endif()
     target_compile_definitions(${port_APP} PRIVATE FLY_APP_STACK_WORDS=2048)
     target_link_options(${port_APP} BEFORE PRIVATE
         "-Wl,--defsym=__app_origin__=${FLY_MCUBOOT_APP_ADDRESS}"

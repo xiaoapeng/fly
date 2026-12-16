@@ -61,6 +61,27 @@ class RttRequiredConfigTests(unittest.TestCase):
                 self.assertEqual(symbols[name].str_value, expected)
                 self.assertEqual(symbols[name].visibility, 2)
 
+    def test_mcuboot_receiver_is_optional_without_shell(self):
+        paths = self.generate("support/mcuboot")
+        config = self.project / "defconfig"
+        symbols = run_loadconfig(paths, config).syms
+        self.assertEqual(symbols["PACKAGE_MCUBOOT_APP"].str_value, "y")
+        self.assertEqual(symbols["PACKAGE_MCUBOOT_UPDATE"].str_value, "n")
+        self.assertEqual(symbols["PACKAGE_MCUBOOT_SHELL"].str_value, "n")
+        with config.open("a", encoding="utf-8") as stream:
+            stream.write("CONFIG_PACKAGE_MCUBOOT_UPDATE=y\n")
+        symbols = run_loadconfig(paths, config).syms
+        self.assertEqual(symbols["PACKAGE_MCUBOOT_UPDATE"].str_value, "y")
+        self.assertEqual(symbols["PACKAGE_MCUBOOT_SHELL"].str_value, "n")
+
+    def test_mcuboot_shell_requires_receiver_and_console(self):
+        paths = self.generate("support/mcuboot-shell")
+        symbols = run_loadconfig(paths, self.project / "defconfig").syms
+        for name in ("MCUBOOT_APP", "MCUBOOT_UPDATE", "MCUBOOT_SHELL", "NSSHELL", "NSSHELL_RTT"):
+            with self.subTest(name=name):
+                self.assertEqual(symbols["PACKAGE_" + name].str_value, "y")
+        self.assertEqual(symbols["PACKAGE_SEGGER_RTT_DOWN_BUFFER_SIZE"].str_value, "256")
+
     def test_required_rtt_accepts_application_channel_settings(self):
         paths = self.generate("support/mcuboot")
         config = self.project / "defconfig"

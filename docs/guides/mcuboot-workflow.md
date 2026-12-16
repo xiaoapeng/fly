@@ -1,6 +1,6 @@
 # 创建带 MCUboot 的应用
 
-`--mcuboot` 为 **FRDM-MCXN947 Core 0** 的 `baremetal-nanosig` 或 `freertos-nanosig` 工程生成 Bootloader、签名 APP 和双槽升级示例，并自动选择 J-Link 和 RTT。创建时省略该选项可继续生成普通应用。普通应用生成原生 BIN 和 HEX，构建时无须 MCUboot、签名工具和密钥。
+`--mcuboot` 为 **FRDM-MCXN947 Core 0** 的 `baremetal-nanosig` 或 `freertos-nanosig` 工程生成 Bootloader 和签名 APP，并自动选择 J-Link 和 RTT。需要 Shell 下发固件时，额外选择 `--pack support/mcuboot-shell`。创建时省略该选项可继续生成普通应用。普通应用生成原生 BIN 和 HEX，构建时无须 MCUboot、签名工具和密钥。
 
 ## 创建工程并准备开发密钥
 
@@ -39,7 +39,7 @@ cd ..\fly-project\signed-demo
 ./build.sh log
 ```
 
-`./build.sh log` 默认读取 APP 的 RTT。首次启动时可看到 `[APP] MCUboot version 1.0.0+0 state=confirmed`。如果错过了启动消息，按 Ctrl+C 退出，然后用 `python3 mcuboot.py status` 查询运行版本和确认状态。切换日志、烧录或升级前都要先退出当前读取工具，释放探针。
+`./build.sh log` 默认读取 APP 的 RTT。首次启动时可看到 `[APP] MCUboot version 1.0.0+0 state=confirmed`。选用 Shell 升级包时，也可以在当前终端输入 `fw status` 查询运行版本和确认状态。重新烧录或启动另一个读取工具前，先退出当前读取工具，释放探针。
 
 要查看 BOOT 的启动、安装、回退或拒绝原因，请解压 `image/exports/jlink/default/` 下与板上固件匹配的 J-Link ZIP。在解压目录运行 `./log.sh --partition BOOT`，查看 APP 时改用 `./log.sh --partition APP`。Windows 使用 `log.bat --partition BOOT` 或 `log.bat --partition APP`。每次读取都会追加到解压目录的 `log.txt`。仅含 APP 的包没有 BOOT 符号。
 
@@ -53,7 +53,7 @@ cd ..\fly-project\signed-demo
 | 开发调试 | 在装有匹配 BOOT 的板上，运行 `./build.sh make-img app-only` 和 `./build.sh flash-run app-only`，仅替换主槽 APP。调试时使用该 APP 对应的 ELF。 |
 | 产品升级 | 从指定发布归档取出 `APP.signed.bin`，原样交给下载服务或更新接口。设备只消费标准 MCUboot 镜像。 |
 
-`default` 与 `app-only` 共用一个签名目标。要发布同一版本的多份产物，保留同一次构建及缓存，并对照两个清单中 APP 的 `bin.sha256`。重复签名可能改变文件摘要，请直接复用已发布归档的签名字节。直接烧录主槽会跳过试启动。工程和离线烧录校验待写的文件，APP-only 还会读取板上 BOOT 核对摘要。两条入口都按归档执行写入，设备正在升级时请先通过 `mcuboot.py status` 确认状态，按需要完成确认或回退。
+`default` 与 `app-only` 共用一个签名目标。要发布同一版本的多份产物，保留同一次构建及缓存，并对照两个清单中 APP 的 `bin.sha256`。重复签名可能改变文件摘要，请直接复用已发布归档的签名字节。直接烧录主槽会跳过试启动。工程和离线烧录校验待写的文件，APP-only 还会读取板上 BOOT 核对摘要。两条入口都按归档执行写入，设备正在升级时请先用当前应用的升级接口查询状态，按需要完成确认或回退。
 
 新发布可以在同一终端指定版本。构建目录会缓存该值。若有多个终端或构建目录，请显式核对每次发布的版本。
 
@@ -68,31 +68,27 @@ build.bat make-img
 
 ## 试启动、确认和回退
 
-生成工程自带 `mcuboot.py` 和经 J-Link 的演示下载通道。运行脚本的 Python 和 J-Link 动态库须使用匹配的架构。自动查找失败时，用 `JLINK_LIBRARY` 指定共享库绝对路径。多探针环境可用 `python3 mcuboot.py --serial <探针序列号> status` 选择开发板。
+创建演示工程时用 `./fly.sh new signed-demo --board frdm-mcxn947-core0 --template baremetal-nanosig --pack support/mcuboot-shell`。这个包会同时选择 MCUboot，生成 RTT 控制台和 `fw_send.py`。用完整 `default` 包安装 V1 后，另行构建 V2，取新包里的 `APP.signed.bin`。
 
-从首次安装且状态为 `confirmed` 的 V1 开始。每次构建成功后再继续。未传入镜像路径时，`upgrade` 读取本应用最近发布的 `default` 包。测试历史版本或有并行打包时，给 `upgrade` 传入指定归档的 `APP.signed.bin`。
+SDK 随附的 `rtt-shell` 支持本地 `run` 命令。用 Git LFS 取齐 SDK 工具后，在 V1 应用目录运行 `./build.sh log --via jlink`。如果 `PATH` 中有旧版 `rtt-shell`，它会优先于 SDK 随附版本被选用。可在命令末尾加 `--tool rtt-shell=/path/to/rtt-shell` 指定可执行文件。按 `Ctrl+]` 打开本地提示符 `rtt>`，运行下列命令。Windows 可用 `py` 代替 `python3`。
 
-```sh
-python3 mcuboot.py status
-FLY_MCUBOOT_VERSION=2.0.0+0 ./build.sh make-img
-python3 mcuboot.py upgrade
-python3 mcuboot.py confirm
-python3 mcuboot.py reset
-python3 mcuboot.py status
-FLY_MCUBOOT_VERSION=3.0.0+0 ./build.sh make-img
-python3 mcuboot.py upgrade
-python3 mcuboot.py reset
-python3 mcuboot.py status
+```text
+run python3 fw_send.py /path/to/APP.signed.bin
 ```
 
-逐步核对版本和状态。V2 首次升级后应处于 `trial`，自检通过、显式确认和复位后应为 V2 `confirmed`。V3 试启动后直接复位，预期回到已确认的 V2。也可以先用 `download [APP.signed.bin]` 验证并暂存镜像，再用 `request-test` 请求试启动并复位。
+脚本在当前 Shell 会话中逐块发送文件，设备验签通过后脚本显示 `ready` 并打印试启动和复位命令。中断传输后，可用 `fw status` 查询状态，用 `fw abort` 放弃暂存镜像。
 
-查看 [FRDM-MCXN947 实板 RTT 截图](images/mcuboot-mcx-rtt.png)。BOOT 的 `Installing trial image` 表示正在安装试启动镜像，`Restoring confirmed image` 表示正在恢复已确认的镜像。APP 最后输出 `2.0.0+0 state=confirmed`，表明已回到确认过的 V2。BOOT 和 APP 的日志分次读取，截图按读取顺序展示。
+1. 在设备 Shell 中执行脚本打印的 `fw test` 命令，收到 `OK` 并看到 `state=pending` 后，再执行脚本打印的 `fw reset` 命令。**复位命令只发一次。** 设备可能在主机读到应答（ACK）前复位。即使没有收到 ACK，也不要重发，以免在新 APP 确认前再次复位而触发回退。
+2. 重新连接 RTT。若新 APP 的 RTT 地址有变化，请在发布 V2 的应用目录重新运行 `./build.sh log --via jlink`。新 APP 在应用事件循环中自检并确认。**重连后核对目标版本号和 `state=confirmed`，两者都符合才算升级完成。** 如果新 APP 也带有演示 Shell，可用 `fw status` 再次查询。
+
+试验回退时，用一个自检不通过的候选版本执行同样的下发。试启动后再次复位，BOOT 应恢复上一个确认过的版本。默认模板的自检检查 APP 入口和镜像头，产品可以覆盖 `fly_update_self_test()`，在业务检查完成后返回成功。
+
+从旧邮箱工程切换时，在独立目录生成相同板卡和 APP 类型的新工程，沿用原签名密钥并迁入业务源码。用完整 `default` 包替换设备上的 BOOT 和 APP。
 
 ## 接入产品和验收恢复
 
-- 演示通道位于 `app/biz/update.c` 和 `mcuboot.py`。用产品实际的网络或通信协议接收签名文件，调用 SDK 的 [更新接口](../../templates/boards/frdm-mcxn947-core0/mcuboot/fly_update.h)。在应用上下文串行调用 `fly_update_begin`（完整文件的长度与 SHA-256）、`fly_update_write`（连续写入）、`fly_update_finish`（完整性和签名检查），通过后再请求试启动和复位。
-- 应用接入自己的业务自检与确认时机。示例的默认自检只检查 APP 向量表和镜像头等启动条件。产品应在必要外设、持久化数据及关键业务满足条件后才调用 `fly_update_confirm`。下载失败、待试启动和试运行时应向用户提示当前状态。 [上游的试启动与交换规则](https://docs.mcuboot.com/design.html#boot-swap-types)
+- 自定义传输时可启用 `CONFIG_PACKAGE_MCUBOOT_UPDATE`，用产品实际的网络或通信协议接收签名文件，调用应用 `app/include/fly_update.h` 声明的[更新接口](../../templates/features/mcuboot/fly_update.h)。在应用上下文串行调用 `fly_update_begin`（完整文件的长度与 SHA-256）、`fly_update_write`（连续写入）、`fly_update_finish`（完整性和签名检查），通过后再请求试启动和复位。
+- 模板的 `app/biz/boot_confirm.c` 负责试启动确认，与 Shell 升级包可独立使用。产品应覆盖 `fly_update_self_test()`，在必要外设、持久化数据及关键业务满足条件后返回成功。下载失败、待试启动和试运行时应向用户提示当前状态。 [上游的试启动与交换规则](https://docs.mcuboot.com/design.html#boot-swap-types)
 - 模板的私钥仅用于开发。正式发布使用受控的生产密钥或签名服务，BOOT 构建使用对应的可信公钥。使用外部签名服务时，需要自行接入该服务并按本项目的槽布局生成标准签名镜像。给烧录和交付工位提供已验证的产物，私钥只保留在受控的签名环境。提前设计密钥备份、替换与设备信任迁移方案。 [上游签名与公钥管理](https://docs.mcuboot.com/imgtool.html)
 - 产品的持久化区域须与 BOOT、主槽、次槽和交换状态区分开。迁移或更改布局前先备份数据并核对擦除范围。 [从普通工程迁移](sdk-setup-upgrade.md#迁移到-mcuboot-工程)
 CI 核对生成、编译、签名和归档产物。试启动及回退用实板上的版本、确认状态和 RTT 记录验收。将脚本复位试验与切断电源的试验各自记录。使用专用测试板，并在每次掉电前写入可读回核对的持久化测试数据。
@@ -117,4 +113,4 @@ CI 核对生成、编译、签名和归档产物。试启动及回退用实板�
 ./build.sh make-img --via jlink --artifact /path/to/manifest.json
 ```
 
-导出端仍需 imgtool 2.5.0 校验签名，所需验证公钥随归档保存。接收方拿到已包含升级状态检查的新离线 ZIP 后，可直接使用包内引导。第 1、2 版归档应使用当时兼容的 SDK 和工程复用，或由原工程重新构建、第 3 版重新归档。 [固件格式迁移](sdk-setup-upgrade.md#更新固件包声明)
+导出端仍需 imgtool 2.5.0 校验签名，所需验证公钥随归档保存。接收方可按重新导出的离线 ZIP 内的引导操作。第 1、2 版归档应使用当时兼容的 SDK 和工程复用，或由原工程重新构建、第 3 版重新归档。 [固件格式迁移](sdk-setup-upgrade.md#更新固件包声明)

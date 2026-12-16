@@ -24,8 +24,8 @@ From the project directory, run (on Windows use `build.bat` instead of `./build.
 ```
 
 `./build.sh log` reads APP RTT. Look for `[APP] MCUboot version 1.0.0+0 state=confirmed`.
-If you missed the startup message, press Ctrl+C and run `python3 mcuboot.py status`.
-Stop each reader before starting another reader, flashing or upgrading.
+If this project includes the Shell update package, use `fw status` in the active console.
+Close the reader before opening a different session or programming the board.
 
 To see BOOT startup, swap, rollback or rejection messages, extract the matching **default**
 J-Link ZIP under `image/exports/jlink/default/`. In the extracted directory, run
@@ -48,32 +48,24 @@ uses imgtool 2.5.0 and the archived public key to verify the signed image.
 An existing standalone J-Link ZIP keeps the launchers it was exported with. Re-export the
 original archive to use the current launchers.
 
-### Test confirmation and rollback
+### Trial confirmation and optional Shell update
 
-Use the Python interpreter for your platform (`py` on Windows). Install the SEGGER J-Link
-package first. Select a probe with `python3 mcuboot.py --serial <SN> status` if needed.
-When automatic detection fails, point `JLINK_LIBRARY` to the absolute library path.
+`app/biz/boot_confirm.c` confirms a trial after the application event loop starts and
+`fly_update_self_test()` succeeds. The default check covers the vector table and image
+header. An application can override it and report success after its own checks pass.
+A candidate that remains unconfirmed is rolled back on the next reset.
 
-```sh
-python3 mcuboot.py status
-FLY_MCUBOOT_VERSION=2.0.0+0 ./build.sh make-img
-python3 mcuboot.py upgrade
-python3 mcuboot.py confirm
-python3 mcuboot.py reset
-FLY_MCUBOOT_VERSION=3.0.0+0 ./build.sh make-img
-python3 mcuboot.py upgrade
-python3 mcuboot.py reset
-python3 mcuboot.py status
+For an RTT download example, select `--pack support/mcuboot-shell` when creating the
+project. Place a local build of `rtt-shell` with `run` support on your `PATH`, start
+`./build.sh log`, and press `Ctrl+]` to open the local prompt. Then enter:
+
+```text
+run python3 fw_send.py /path/to/APP.signed.bin
 ```
 
-Expect confirmed V1, trial V2, confirmed V2 after reset, trial V3 and then confirmed V2 again.
-Use `upgrade` for this exercise. Direct programming replaces the running application and skips
-the trial. Before direct programming, use `mcuboot.py status` to check the board if an update
-may be running. Confirm after self-test or reset to revert before continuing. To stage the same image separately, use
-`python3 mcuboot.py download build/cmake/app.signed.bin` then `python3 mcuboot.py request-test`.
+The script stages and verifies the image. Run the test and reset commands printed by
+it. Open the new application's RTT session if its control block address moved. The
+new APP reports `state=confirmed` after the application check passes.
 
-The timer in `app/biz/update.c` polls the example download channel. Replace it with your
-transport using the update interface in the board's MCUboot adapter. For FRDM-MCXN947 Core 0,
-it is `templates/boards/frdm-mcxn947-core0/mcuboot/fly_update.h` in the SDK.
-Receive the entire signed file, call begin with its size and SHA-256, write consecutive chunks,
-finish verification, request a test boot and reset. Confirm only after your business self-test.
+A product with a different transport can enable `CONFIG_PACKAGE_MCUBOOT_UPDATE` and
+use `app/include/fly_update.h` in application context.

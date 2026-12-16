@@ -19,6 +19,7 @@ from project_new import project_inputs, write_menu
 from template_packs import IncompatiblePacks, Pack, discover, from_registry, load_project
 
 BOOT = "support/mcuboot"
+SHELL = "support/mcuboot-shell"
 BOARD = "frdm-mcxn947-core0"
 LOCAL = SDK / ".venv" / ("Scripts/imgtool.exe" if os.name == "nt" else "bin/imgtool")
 IMGTOOL = os.environ.get("FLY_MCUBOOT_IMGTOOL") or shutil.which("imgtool") or (str(LOCAL) if LOCAL.is_file() else None)
@@ -97,6 +98,18 @@ class ProjectTests(unittest.TestCase):
                 self.assertEqual(values, [] if expected is None else [f"{heap}={expected}"])
 
     @unittest.skipUnless(IMGTOOL, "requires imgtool 2.5.0")
+    def test_shell_demo_installs_console_and_sender_only_when_selected(self):
+        self.env["FLY_MCUBOOT_IMGTOOL"] = IMGTOOL
+        for template in ("baremetal-nanosig", "freertos-nanosig"):
+            with self.subTest(template=template):
+                self.create(template, "--pack", SHELL, template=template)
+                demo = self.root / template
+                self.assertTrue({BOOT, SHELL, "tool/jlink"} <= {pack.id for pack in load_project(demo).packs})
+                for path in ("fw_send.py", "mcuboot/console.cmake", "app/mid/console.c", "app/biz/boot_confirm.c"):
+                    self.assertTrue((demo / path).is_file(), path)
+                self.assertFalse((demo / "mcuboot.py").exists())
+
+    @unittest.skipUnless(IMGTOOL, "requires imgtool 2.5.0")
     def test_authenticated_layout_and_exact_signed_capacity(self):
         self.env["FLY_MCUBOOT_IMGTOOL"] = IMGTOOL
         self.create("mcx", "--mcuboot")
@@ -150,11 +163,15 @@ class ProjectTests(unittest.TestCase):
         first = self.root / "first"
         self.assertEqual({p.id for p in load_project(first).packs if p.kind == "tool"}, {"tool/jlink"})
         self.assertIn(BOOT, json.loads((first / "fly.project.json").read_text())["packs"])
-        for path in ("mcuboot.py", "mcuboot/project.cmake", "app/biz/update.c", "mcuboot/public.pem"):
+        for path in ("mcuboot.py", "fw_send.py", "app/mid/console.c", "mcuboot/console.cmake", "app/biz/update.c"):
+            self.assertFalse((first / path).exists(), path)
+        for path in ("mcuboot/project.cmake", "app/Kconfig", "app/include/fly_update.h",
+                     "app/biz/boot_confirm.c", "mcuboot/public.pem"):
             self.assertTrue((first / path).is_file(), path)
         for guide in (first / "README.md", first / "mcuboot/README.md"):
             text = guide.read_text(encoding="utf-8")
-            for command in ("python3 mcuboot.py upgrade", "./build.sh make-img --via jlink --artifact",
+            self.assertNotIn("mcuboot.py", text)
+            for command in ("./build.sh make-img --via jlink --artifact",
                             "./log.sh --partition BOOT", "./log.sh --partition APP"):
                 self.assertIn(command, text)
             self.assertNotIn("./build.sh export", text)
