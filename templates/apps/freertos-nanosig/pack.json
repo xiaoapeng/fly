@@ -5,7 +5,7 @@
   "label": "FreeRTOS + nanosig",
   "readme": {
     "entry": "app/main.c",
-    "description": "The FreeRTOS application task `run_app` starts the nanosig event loop."
+    "description": "The FreeRTOS application task `run_app` starts the nanosig event loop. FreeRTOS owns SysTick."
   },
   "files": [
     {

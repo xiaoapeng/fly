@@ -109,6 +109,8 @@ class ProjectTests(unittest.TestCase):
                 self.assertTrue({BOOT, SHELL, "tool/jlink"} <= {pack.id for pack in load_project(demo).packs})
                 for path in ("fw_send.py", "mcuboot/console.cmake", "app/mid/console.c", "app/biz/boot_confirm.c"):
                     self.assertTrue((demo / path).is_file(), path)
+                self.assertIn("(mcuboot/shell.md)", (demo / "README.md").read_text(encoding="utf-8"))
+                self.assertIn("run python3 fw_send.py", (demo / "mcuboot/shell.md").read_text(encoding="utf-8"))
                 self.assertFalse((demo / "mcuboot.py").exists())
 
     @unittest.skipUnless(IMGTOOL, "requires imgtool 2.5.0")
@@ -171,13 +173,22 @@ class ProjectTests(unittest.TestCase):
                      "board/include/board/update.h", "board/include/board/fw_types.h",
                      "app/biz/boot_confirm.c", "mcuboot/public.pem"):
             self.assertTrue((first / path).is_file(), path)
-        for guide in (first / "README.md", first / "mcuboot/README.md"):
-            text = guide.read_text(encoding="utf-8")
+        overview = (first / "README.md").read_text(encoding="utf-8")
+        guide = (first / "mcuboot/README.md").read_text(encoding="utf-8")
+        self.assertLess(overview.index("Back up board data"), overview.index("./build.sh make-img"))
+        for path in ("mcuboot/README.md", "board/include/board/boot.h", "board/include/board/update.h",
+                     "app/biz/boot_confirm.c"):
+            self.assertIn(f"({path})", overview)
+        self.assertIn("CONFIG_PACKAGE_MCUBOOT_UPDATE", overview)
+        self.assertFalse((first / "mcuboot/shell.md").exists())
+        for text in (overview, guide):
             self.assertNotIn("mcuboot.py", text)
-            for command in ("./build.sh make-img --via jlink --artifact",
-                            "./log.sh --partition BOOT", "./log.sh --partition APP"):
-                self.assertIn(command, text)
+            self.assertNotIn("fw_send.py", text)
             self.assertNotIn("./build.sh export", text)
+        for command in ("./build.sh make-img --via jlink --artifact",
+                        "./log.sh --partition BOOT", "./log.sh --partition APP"):
+            self.assertIn(command, guide)
+            self.assertNotIn(command, overview)
         private = first / ".fly-dev-keys/private.pem"
         digest = sha256(private.read_bytes()).digest()
         self.create("first", "--mcuboot", success=False)

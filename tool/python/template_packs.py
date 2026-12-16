@@ -325,9 +325,12 @@ def read_pack(path):
         owner = {"board": "board", "cpu": "board", "app": "app"}.get(namespace, kind)
         require(owner == kind, path, f"{kind} pack cannot provide {capability!r}")
     for item in array(data["files"], path, "files", lambda value: isinstance(value, dict)):
-        fields(item, path, "file", ("source", "destination"))
-        for key in item:
+        fields(item, path, "file", ("source", "destination"), ("readme", "before_build"))
+        for key in ("source", "destination"):
             require(valid_relpath(item[key]), path, f"Invalid file {key}: {item[key]!r}")
+        for key in ("readme", "before_build"):
+            if key in item:
+                require(text(item[key]), path, f"Invalid file {key} description")
     if "discovery" in data:
         discovery = data["discovery"]
         fields(discovery, path, "discovery", ("label", "candidates"))

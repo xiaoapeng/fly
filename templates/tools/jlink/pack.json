@@ -16,7 +16,7 @@
   },
   "readme": {
     "name": "J-Link",
-    "prerequisites": "Install the SEGGER J-Link Software and Documentation Pack or use the applicable SDK bundled tools. Fetch the SDK's Git LFS assets when using bundled tools or exporting an offline ZIP. For device operations, connect the J-Link probe to the powered target board and confirm the board before writing.",
+    "prerequisites": "Install the SEGGER J-Link Software and Documentation Pack or use the SDK's bundled tools. Fetch the SDK's Git LFS assets for bundled tools and offline ZIP export. Before writing, connect the probe and check that you selected the powered target board.",
     "examples": [
       {
         "action": "log",

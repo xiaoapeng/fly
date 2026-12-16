@@ -14,7 +14,7 @@
   },
   "readme": {
     "name": "Renode",
-    "prerequisites": "Install Renode 1.17.0 and make the `renode` executable available on PATH. A bounded run ends after the requested virtual time. With RTT enabled, look for `boot ok` in the bare-metal example or periodic `heartbeat` messages in the nanosig examples.",
+    "prerequisites": "Install Renode 1.17.0 and make the `renode` executable available on PATH.",
     "examples": [
       {
         "action": "flash-run",
