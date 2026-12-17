@@ -70,13 +70,17 @@ build.bat make-img
 
 创建演示工程时用 `./fly.sh new signed-demo --board frdm-mcxn947-core0 --template baremetal-nanosig --pack support/mcuboot-shell`。这个包会同时选择 MCUboot，生成 RTT 控制台和 `fw_send.py`。用完整 `default` 包安装 V1 后，另行构建 V2，取新包里的 `APP.signed.bin`。
 
-SDK 随附的 `rtt-shell` 支持本地 `run` 命令。用 Git LFS 取齐 SDK 工具后，在 V1 应用目录运行 `./build.sh log --via jlink`。如果 `PATH` 中有旧版 `rtt-shell`，它会优先于 SDK 随附版本被选用。可在命令末尾加 `--tool rtt-shell=/path/to/rtt-shell` 指定可执行文件。按 `Ctrl+]` 打开本地提示符 `rtt>`，运行下列命令。Windows 可用 `py` 代替 `python3`。
+用 Git LFS 取齐 SDK 工具。在 V1 的应用目录运行 `./build.sh log --via jlink`，记下窗口中 `RTT session:` 后的会话名。保持窗口打开，在另一个终端的 V1 应用目录运行下面的命令。将 `12345` 替换为会话名。Windows 使用 `build.bat` 和 `py`。
 
-```text
-run python3 fw_send.py /path/to/APP.signed.bin
+```sh
+python3 fw_send.py --shell-session 12345 /path/to/APP.signed.bin
 ```
 
-脚本在当前 Shell 会话中逐块发送文件，设备验签通过后脚本显示 `ready` 并打印试启动和复位命令。中断传输后，可用 `fw status` 查询状态，用 `fw abort` 放弃暂存镜像。
+脚本与键盘共用原来的 RTT 会话，板端命令回显、应答和日志继续显示在原窗口。键盘留着半行时，脚本等到该行提交或取消再继续。Flash 擦写时，Shell 依次处理已经提交的命令。`PATH` 中的 `rtt-shell` 优先于 SDK 工具，手动指定时分别用 `log` 的 `--tool rtt-shell=PATH` 和脚本的 `--rtt-shell PATH`。
+
+要自动试启动，在命令中加 `--activate`。传入候选归档目录中的 `APP.signed.bin`，同时保留该目录的 `manifest.json` 和 `symbols/`。脚本在下发前检查归档和 APP 的 RTT 地址，收到 `pending` 后只复位一次，再让原窗口切到候选 APP 的 RTT 地址。看到目标版本依次报告 `trial` 和 `confirmed` 后，脚本退出码为 `0`。自检未通过时可在检查状态后复位，验证 BOOT 回退。
+
+默认只下发和验签，结束时显示 `ready` 并打印试启动和复位命令。中断传输后，可用 `fw status` 查询状态，用 `fw abort` 放弃暂存镜像。
 
 1. 在设备 Shell 中执行脚本打印的 `fw test` 命令，收到 `OK` 并看到 `state=pending` 后，再执行脚本打印的 `fw reset` 命令。**复位命令只发一次。** 设备可能在主机读到应答（ACK）前复位。即使没有收到 ACK，也不要重发，以免在新 APP 确认前再次复位而触发回退。
 2. 重新连接 RTT。若新 APP 的 RTT 地址有变化，请在发布 V2 的应用目录重新运行 `./build.sh log --via jlink`。新 APP 在应用事件循环中自检并确认。**重连后核对目标版本号和 `state=confirmed`，两者都符合才算升级完成。** 如果新 APP 也带有演示 Shell，可用 `fw status` 再次查询。

@@ -67,7 +67,7 @@ CMake 配置过程用 `prepare` 生成 Kconfig 输出并获取构建使用的 Py
 
 生成的 MCUboot 应用用 `make-img` 发布 BOOT 和签名 APP，用 `make-img app-only` 单独发布同一签名 APP。用 `flash-run app-only` 直写兼容设备的 APP 主槽。
 
-创建时选入 `--pack support/mcuboot-shell` 才会生成 `fw` 命令和 `fw_send.py`。设备端用 `fw status` 查询版本和状态。PC 端通过 `rtt-shell` 的本地 `run` 入口运行 `python3 fw_send.py <APP.signed.bin>`，脚本收完并验签后打印试启动和复位命令。[用法和限制](../guides/mcuboot-workflow.md#试启动确认和回退)
+创建时选入 `--pack support/mcuboot-shell` 才会生成 `fw` 命令和 `fw_send.py`。设备端用 `fw status` 查询版本和状态。PC 端用 `python3 fw_send.py --shell-session ID APP.signed.bin` 共享 `log --via jlink` 开启的 RTT 会话。默认下发到 `ready`，加 `--activate` 后会验证候选归档、试启动并等待 APP 自检确认。 [用法和限制](../guides/mcuboot-workflow.md#试启动确认和回退)
 
 ## 环境诊断
 
