@@ -1,39 +1,39 @@
 {
   "repository": "https://github.com/xiaoapeng/rtt-shell",
-  "commit": "777974c4968c1f4abd556619e8628179e344c870",
+  "commit": "742276c3b876f9b0cca3d187ae3311a6d95df248",
   "terminal_dependency": "209cb0caabb7e9bb15a0272fd0bb61271e564b61",
-  "workflow": "https://github.com/xiaoapeng/rtt-shell/actions/runs/49863572143",
+  "workflow": "https://github.com/xiaoapeng/rtt-shell/actions/runs/49981468878",
   "status": "all readers built by the upstream GitHub Actions workflow",
   "readers": {
     "linux-x64/rtt-shell": {
       "origin": "github-actions",
-      "job": "https://github.com/xiaoapeng/rtt-shell/actions/runs/49863572143/job/153654608442",
-      "sha256": "04ee684e15a7d69c0f7c56434838b0565cc074afd9a8ce3a9342f6e3d1a1d2ce",
-      "size": 12347320
+      "job": "https://github.com/xiaoapeng/rtt-shell/actions/runs/49981468878/job/154063315917",
+      "sha256": "a770ea0d737d9101f14736174494fa62a94deeec4dd47fc8b143bfa7901069ef",
+      "size": 12503992
     },
     "linux-x86/rtt-shell": {
       "origin": "github-actions",
-      "job": "https://github.com/xiaoapeng/rtt-shell/actions/runs/49863572143/job/153654608383",
-      "sha256": "fbc186395e16d10d6db5516ead39762b85b2127717205478396365e22849f5f3",
-      "size": 9998972
+      "job": "https://github.com/xiaoapeng/rtt-shell/actions/runs/49981468878/job/154063316002",
+      "sha256": "6d1792e0206f0291d97981ceb26e28b342940b7d06d99a5327a0fc28992251e9",
+      "size": 10140024
     },
     "win-x64/rtt-shell.exe": {
       "origin": "github-actions",
-      "job": "https://github.com/xiaoapeng/rtt-shell/actions/runs/49863572143/job/153654608620",
-      "sha256": "6b151c0326ffbe94cb72dd206d731d16127494b8905a617b59fb9d55a396d7c1",
-      "size": 790528
+      "job": "https://github.com/xiaoapeng/rtt-shell/actions/runs/49981468878/job/154063315766",
+      "sha256": "2f2616421b7cf4a8c8fe0bd8d5aee5885f6ae6f709e4790cddb8d738d7549f63",
+      "size": 811008
     },
     "win-x86/rtt-shell.exe": {
       "origin": "github-actions",
-      "job": "https://github.com/xiaoapeng/rtt-shell/actions/runs/49863572143/job/153654608413",
-      "sha256": "06b04211bbb40cc33f4380f3a35fe7340070eca44f30f49631f1fe37f8898497",
-      "size": 638976
+      "job": "https://github.com/xiaoapeng/rtt-shell/actions/runs/49981468878/job/154063315877",
+      "sha256": "51501316cdc13d6b7d7e0c9cdb53f5c4364800b87d0ea2a207acc514e682eae3",
+      "size": 656896
     },
     "macos/rtt-shell": {
       "origin": "github-actions",
-      "job": "https://github.com/xiaoapeng/rtt-shell/actions/runs/49863572143/job/153654607766",
-      "sha256": "5ae9f3b7be28b10faa9a59d2652476bf5a671e2783971d5f6b2e189c0bddb63a",
-      "size": 1005256
+      "job": "https://github.com/xiaoapeng/rtt-shell/actions/runs/49981468878/job/154063315472",
+      "sha256": "9408caa8ae00383c2f9bf3200c808e2e904e3f5f1e677295691881ce045f34ff",
+      "size": 1025752
     }
   }
 }
