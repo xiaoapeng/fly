@@ -21,7 +21,7 @@ TEST_BASE = 0x21000000
 def install_driver(project, source):
     shutil.copyfile(Path(__file__).with_name(source), project / "app/biz/boot_confirm.c")
     with (project / "defconfig").open("a", encoding="utf-8") as config:
-        config.write("\nCONFIG_PACKAGE_MCUBOOT_UPDATE=y\n")
+        config.write("\nCONFIG_BOARD_UPDATE=y\n")
     with (project / "CMakeLists.txt").open("a", encoding="utf-8") as cmake:
         cmake.write(f"\ntarget_compile_definitions(fly_boot_engine PUBLIC TEST_BASE={TEST_BASE:#x}u)\n")
     model = SDK / "templates/tools/renode/models/frdm-mcxn947-core0.repl"
@@ -67,8 +67,8 @@ endforeach()
     run(["./build.sh", "loadconfig", "defconfig"], cwd=project, env=env)
     build(project, dict(env, FLY_MCUBOOT_VERSION="4.0.0+0"), "--no-export")
     config = (project / "build/config/.config").read_text(encoding="utf-8")
-    for name in ("MCUBOOT_UPDATE", "MCUBOOT_SHELL", "NSSHELL"):
-        require(f"CONFIG_PACKAGE_{name}=y" not in config, f"Unexpected {name} in stock candidate")
+    for name in ("BOARD_UPDATE", "PACKAGE_MCUBOOT_SHELL", "PACKAGE_NSSHELL"):
+        require(f"CONFIG_{name}=y" not in config, f"Unexpected {name} in stock candidate")
     manifest, _, _ = current(project, "default")
     images[4] = (manifest.parent / "APP.signed.bin").read_bytes()
     return images

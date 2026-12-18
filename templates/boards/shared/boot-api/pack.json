@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "id": "support/boot-api",
+  "kind": "support",
+  "label": "Board boot and image receiver API",
+  "config_requires": [
+    "CONFIG_BOARD_BOOT"
+  ],
+  "files": [
+    {
+      "source": "Kconfig",
+      "destination": "app/Kconfig"
+    },
+    {
+      "source": "include/board/fw_types.h",
+      "destination": "board/include/board/fw_types.h"
+    },
+    {
+      "source": "include/board/boot.h",
+      "destination": "board/include/board/boot.h",
+      "readme": "Read the running version and boot state, or override `board_boot_self_test()`."
+    },
+    {
+      "source": "include/board/update.h",
+      "destination": "board/include/board/update.h",
+      "readme": "Enable `CONFIG_BOARD_UPDATE` to receive a signed image and request a trial."
+    }
+  ],
+  "provides": [
+    "firmware/boot"
+  ]
+}

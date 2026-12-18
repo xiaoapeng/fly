@@ -45,12 +45,14 @@ def build(project, env, *arguments, expected_failure=False):
                cwd=project, env=env, expected_failure=expected_failure)
 
 
-def generate(root, env, template, *, enabled):
+def generate(root, env, template, *, enabled, no_tools=False):
     name = template + ("-signed" if enabled else "-plain")
     project = root / name
     arguments = [SDK / "fly.sh", "new", name, "--board", BOARD, "--template", template, "--output", project]
     if enabled:
         arguments.append("--mcuboot")
+    if no_tools:
+        arguments.append("--no-tools")
     run(arguments, cwd=root, env=env)
     return project
 
@@ -189,6 +191,21 @@ def verify_generated_signed_project(root, env, template):
           flush=True)
 
 
+def verify_standalone_boot(root, env):
+    project = generate(root, env, "baremetal", enabled=True, no_tools=True)
+    build(project, env)
+    secret = (project / ".fly-dev-keys/private.pem").read_bytes()
+    signed_release(project, "default", (1, 0, 0, 0), secret, env)
+    require(not (project / "image/exports").exists(), "A tool-free build exported a provider archive")
+    for target in ("fly_app", "fly_boot"):
+        symbols = run(["arm-none-eabi-objdump", "-t", "build/cmake/" + target], cwd=project, env=env)
+        require("_SEGGER_RTT" not in symbols, f"{target} unexpectedly depends on RTT")
+        if target == "fly_app":
+            require("board_boot_confirm" in symbols and "ns_loop_run" not in symbols,
+                    "Bare-metal confirmation must work without NanoSig")
+    print("baremetal: signed BOOT+APP without a probe, RTT or NanoSig PASS", flush=True)
+
+
 def verify_plain_project(root, env):
     env = dict(env, FLY_MCUBOOT_IMGTOOL=str(root / "unavailable-imgtool"))
     project = generate(root, env, TEMPLATES[0], enabled=False)
@@ -221,6 +238,7 @@ def main():
         require(run([imgtool, "version"], cwd=root, env=env).strip() == "2.5.0", "Expected imgtool 2.5.0")
         for template in TEMPLATES:
             verify_generated_signed_project(root, env, template)
+        verify_standalone_boot(root, env)
         verify_plain_project(root, env)
 
 

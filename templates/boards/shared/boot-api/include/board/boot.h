@@ -1,6 +1,6 @@
 /**
  * @file boot.h
- * @brief MCUboot 启动状态、应用自检与试运行确认。
+ * @brief 启动状态、应用自检与试运行确认。
  *
  * 在应用上下文中与固件接收操作串行调用。无需启用接收器。
  */
@@ -35,7 +35,7 @@ typedef struct {
     uint32_t build;           /**< 构建号。 */
 } board_boot_info_t;
 
-/** @return 从 MCUboot 启动记录读取的状态。 */
+/** @return 从启动记录读取的状态。 */
 board_boot_state_t board_boot_get_state(void);
 
 /** @param[out] info 非空，接收当前镜像版本、启动状态和 Flash 错误码。 */
@@ -54,7 +54,7 @@ board_fw_result_t board_boot_confirm(void);
  * @brief 由 board_boot_confirm() 同步调用的应用自检钩子。
  * @return 仅当当前版本满足确认条件时返回 true。
  * @note 默认弱实现检查向量表和镜像头。应用可定义同名函数加入业务检查。
- *       模板在试运行时定期重试，钩子须允许重复调用。
+ *       NanoSig 在试运行时定期重试，纯裸机在中断唤醒后重试。钩子须允许重复调用。
  */
 bool board_boot_self_test(void);
 

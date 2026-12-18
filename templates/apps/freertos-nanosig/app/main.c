@@ -14,7 +14,7 @@
 
 /** 应用任务栈大小，按 StackType_t 元素计数。 */
 #ifndef FLY_APP_STACK_WORDS
-#ifdef CONFIG_PACKAGE_MCUBOOT_APP
+#ifdef CONFIG_BOARD_BOOT
 /* 校验候选镜像会在当前任务栈执行签名验证。 */
 #define FLY_APP_STACK_WORDS 2048u
 #else

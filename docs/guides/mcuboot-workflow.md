@@ -1,6 +1,6 @@
 # 创建带 MCUboot 的应用
 
-`--mcuboot` 为 **FRDM-MCXN947 Core 0** 的 `baremetal-nanosig` 或 `freertos-nanosig` 工程生成 Bootloader 和签名 APP，并自动选择 J-Link 和 RTT。需要 Shell 下发固件时，额外选择 `--pack support/mcuboot-shell`。创建时省略该选项可继续生成普通应用。普通应用生成原生 BIN 和 HEX，构建时无须 MCUboot、签名工具和密钥。
+`--mcuboot` 为 **FRDM-MCXN947 Core 0** 的 `baremetal`、`baremetal-nanosig` 或 `freertos-nanosig` 工程生成 Bootloader 和签名 APP，并自动选择 J-Link 和 RTT。需要 Shell 下发固件时，选择 NanoSig 模板和 `--pack support/mcuboot-shell`。不选择 MCUboot 相关功能包时生成普通应用。普通应用生成原生 BIN 和 HEX，构建时无须 MCUboot、签名工具和密钥。
 
 ## 创建工程并准备开发密钥
 
@@ -18,7 +18,9 @@ fly.bat new signed-demo --board frdm-mcxn947-core0 --template baremetal-nanosig 
 cd ..\fly-project\signed-demo
 ```
 
-也可以运行 `./fly.sh new`，选择板卡和支持的模板，再勾选 **MCUboot (BOOT + signed APP, J-Link)**。MCUboot 工程使用 J-Link，生成器会拒绝搭配 Renode 或 `--no-tools`。
+也可以运行 `./fly.sh new`，选择板卡和支持的模板，再勾选 **MCUboot (BOOT + signed APP)**。要执行下文的烧录和日志命令，在菜单中同时勾选 J-Link。普通 MCUboot 工程可在 `menuconfig` 关闭 RTT，Shell 示例必须保留 RTT。Renode 工具包暂不支持该组合。
+
+**只生成签名归档**　使用 `--mcuboot --no-tools`，在应用根目录执行 `./build.sh make-img`。检查 `image/default/Release/` 下的归档包含 BOOT 和签名 APP。此组合不生成 J-Link ZIP，也没有探针烧录和日志命令。
 
 - 默认情况下，生成器为此工程创建 ECDSA-P256 开发密钥。私钥位于已加入忽略规则的 `.fly-dev-keys/private.pem`，用于本机测试。**立即安全离线备份未加密的私钥。** 提交或发布前检查交付内容，以免泄露私钥。
 - 若在生成之前已把 `FLY_MCUBOOT_SIGNING_KEY` 设为现有未加密 ECDSA-P256 私钥的绝对路径，生成器会导出并固定对应公钥。之后签名时也应提供原私钥。BOOT 从应用的 `mcuboot/public.pem` 获取信任公钥，安装包和历史归档可以保存公钥。生成新私钥无法恢复原有设备的签名信任。
@@ -39,7 +41,7 @@ cd ..\fly-project\signed-demo
 ./build.sh log
 ```
 
-`./build.sh log` 默认读取 APP 的 RTT。首次启动时可看到 `[APP] MCUboot version 1.0.0+0 state=confirmed`。选用 Shell 升级包时，也可以在当前终端输入 `fw status` 查询运行版本和确认状态。重新烧录或启动另一个读取工具前，先退出当前读取工具，释放探针。
+`./build.sh log` 默认读取 APP 的 RTT。纯裸机启动后输出 `boot ok`。NanoSig 工程首次启动时可看到 `[APP] MCUboot version 1.0.0+0 state=confirmed`。选用 Shell 升级包时，也可以在当前终端输入 `fw status` 查询运行版本和确认状态。重新烧录或启动另一个读取工具前，先退出当前读取工具，释放探针。
 
 要查看 BOOT 的启动、安装、回退或拒绝原因，请解压 `image/exports/jlink/default/` 下与板上固件匹配的 J-Link ZIP。在解压目录运行 `./log.sh --partition BOOT`，查看 APP 时改用 `./log.sh --partition APP`。Windows 使用 `log.bat --partition BOOT` 或 `log.bat --partition APP`。每次读取都会追加到解压目录的 `log.txt`。仅含 APP 的包没有 BOOT 符号。
 
@@ -93,9 +95,9 @@ python3 fw_send.py --shell-session 12345 /path/to/APP.signed.bin
 
 ## 接入产品和验收恢复
 
-**确认试运行**　模板的 [`app/biz/boot_confirm.c`](../../templates/features/mcuboot/boot_confirm.c) 在事件循环启动后调用 `board_boot_confirm()`，无需启用接收器或 Shell。产品可引入 `<board/boot.h>` 并定义 `bool board_boot_self_test(void)`，在必要外设、持久化数据及关键业务满足条件后返回 `true`。自检未通过时模板会定期重试，钩子应允许重复调用。[上游试启动与交换规则](https://docs.mcuboot.com/design.html#boot-swap-types)
+**确认试运行**　NanoSig 模板的 [`app/biz/boot_confirm.c`](../../templates/apps/shared/nanosig/app/biz/boot_confirm.c) 在事件循环启动后调用 `board_boot_confirm()`，无需启用接收器或 Shell。产品可引入 `<board/boot.h>` 并定义 `bool board_boot_self_test(void)`，在必要外设、持久化数据及关键业务满足条件后返回 `true`。NanoSig 定期重试自检。纯裸机模板在 `app/main.c` 初始化后尝试确认，自检未就绪时在中断唤醒后重试。若就绪条件随时间变化，应用须提供定时或外设中断来唤醒主循环。钩子应允许重复调用。[上游试启动与交换规则](https://docs.mcuboot.com/design.html#boot-swap-types)
 
-**接入自定义传输**　启用 `CONFIG_PACKAGE_MCUBOOT_UPDATE`，引入 [`<board/update.h>`](../../templates/features/mcuboot/include/board/update.h)。在应用上下文中串行调用[启动与接收接口](../reference/template-api.md#mcuboot-启动与固件接收)。
+**接入自定义传输**　启用 `CONFIG_BOARD_UPDATE`，引入 [`<board/update.h>`](../../templates/boards/shared/boot-api/include/board/update.h)。在应用上下文中串行调用[启动与接收接口](../reference/template-api.md#mcuboot-启动与固件接收)。
 
 1. 首次接收前调用 `board_update_init()`，用 `board_update_get_state()` 检查初始化是否失败。重复初始化会清空进度。
 2. 正常启动时将完整签名文件的字节数和 SHA-256 摘要传给 `board_update_begin()`，用 `board_update_write()` 按偏移顺序写入，最后调用 `board_update_finish()` 校验。每一步都应检查返回值，只有 `BOARD_FW_OK` 才继续。用 `board_update_get_info()` 读取接收进度。

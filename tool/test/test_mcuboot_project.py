@@ -54,14 +54,13 @@ class ProjectTests(unittest.TestCase):
             config = kconfiglib.Kconfig(str(menu))
         boot = config.syms[names[BOOT]]
         config.syms[names["board/" + BOARD]].set_value(2)
-        config.syms[names["app/baremetal"]].set_value(2)
-        self.assertEqual(boot.visibility, 0)
-        for template in ("baremetal-nanosig", "freertos-nanosig"):
+        for template in ("baremetal", "baremetal-nanosig", "freertos-nanosig"):
             config.syms[names["app/" + template]].set_value(2)
             self.assertEqual(boot.visibility, 2)
             self.assertEqual(boot.tri_value, 0)
             boot.set_value(2)
-            self.assertEqual(config.syms[names["tool/jlink"]].visibility, 0)
+            self.assertEqual(config.syms[names["tool/jlink"]].visibility, 2)
+            config.syms[names["tool/jlink"]].set_value(2)
             self.assertEqual(config.syms[names["tool/renode"]].visibility, 0)
             selected = [pack for pack, symbol in names.items() if config.syms[symbol].tri_value == 2]
             composition = from_registry(registry, selected, {})
@@ -71,17 +70,34 @@ class ProjectTests(unittest.TestCase):
     def test_plain_project_and_unsupported_combinations_need_no_imgtool(self):
         self.create("plain", "--pack", "tool/jlink")
         self.assertFalse((self.root / "plain/mcuboot").exists())
+        self.assertFalse((self.root / "plain/app/biz/boot_confirm.c").exists())
+        self.assertNotIn("boot_confirm.c", (self.root / "plain/README.md").read_text())
+        load_project(self.root / "plain")
         for header in ("boot.h", "update.h", "fw_types.h"):
             self.assertFalse((self.root / "plain/board/include/board" / header).exists(), header)
         self.assertFalse((self.root / "plain/.fly-dev-keys").exists())
         self.assertNotIn("MCUboot", (self.root / "plain/README.md").read_text(encoding="utf-8"))
         for option in (("--mcuboot",), ("--pack", BOOT)):
-            self.assertIn("Incompatible with app/baremetal", self.create("bad", *option, success=False, template="baremetal"))
-            self.assertIn("Incompatible with board/nucleo-f767zi", self.create("bad", *option, success=False, board="nucleo-f767zi"))
-            self.assertIn("tool/jlink", self.create("bad", *option, "--no-tools", success=False))
+            self.assertRegex(self.create("bad", *option, success=False, board="nucleo-f767zi"),
+                             "Incompatible with board/nucleo-f767zi|needs board/mcuboot")
             self.assertIn("Incompatible with tool/renode", self.create("bad", *option, "--pack", "tool/renode", success=False))
             self.assertIn("pip install imgtool==2.5.0", self.create("bad", *option, success=False))
         self.assertFalse((self.root / "bad").exists())
+
+    @unittest.skipUnless(IMGTOOL, "requires imgtool 2.5.0")
+    def test_baremetal_can_package_without_probe_log_or_event_loop(self):
+        self.env["FLY_MCUBOOT_IMGTOOL"] = IMGTOOL
+        self.create("standalone", "--mcuboot", "--no-tools", template="baremetal")
+        project = self.root / "standalone"
+        self.assertFalse(any(p.kind == "tool" for p in load_project(project).packs))
+        self.assertNotIn("CONFIG_PACKAGE_SEGGER_RTT=y", (project / "defconfig").read_text())
+        self.assertFalse((project / "app/biz/boot_confirm.c").exists())
+        self.assertFalse((project / "tool/jlink-boot.md").exists())
+        guide = (project / "mcuboot/README.md").read_text()
+        for command in ("flash-run", "./build.sh log", "--via jlink"):
+            self.assertNotIn(command, guide)
+        self.assertIn("board_boot_confirm()", (project / "app/main.c").read_text())
+        self.assertIn("app/nanosig", self.create("bad", "--pack", SHELL, template="baremetal", success=False))
 
     def test_manifest_restricts_extra_tools_and_only_overrides_freertos_heap(self):
         registry = discover(SDK / "templates")
@@ -126,13 +142,12 @@ class ProjectTests(unittest.TestCase):
             run_loadconfig(paths, defconfig)
             check_heap(28672)
             previous = [path.read_bytes() for path in files]
-            for symbol in ("CONFIG_PACKAGE_SEGGER_RTT", "CONFIG_PACKAGE_MCUBOOT_APP"):
-                with self.subTest(symbol=symbol):
-                    candidate.write_text(defaults.replace(f"{symbol}=y\n", "") + f"\n# {symbol} is not set\n",
-                                         encoding="utf-8")
-                    with self.assertRaisesRegex(ValueError, f"requires {symbol}=y"):
-                        run_loadconfig(paths, candidate)
-                    self.assertEqual([path.read_bytes() for path in files], previous)
+            symbol = "CONFIG_BOARD_BOOT"
+            candidate.write_text(defaults.replace(f"{symbol}=y\n", "") + f"\n# {symbol} is not set\n",
+                                 encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, f"requires {symbol}=y"):
+                run_loadconfig(paths, candidate)
+            self.assertEqual([path.read_bytes() for path in files], previous)
 
     @unittest.skipUnless(IMGTOOL, "requires imgtool 2.5.0")
     def test_shell_demo_installs_console_and_sender_only_when_selected(self):
@@ -214,18 +229,20 @@ class ProjectTests(unittest.TestCase):
         overview = (first / "README.md").read_text(encoding="utf-8")
         guide = (first / "mcuboot/README.md").read_text(encoding="utf-8")
         self.assertLess(overview.index("Back up board data"), overview.index("./build.sh make-img"))
-        for path in ("mcuboot/README.md", "board/include/board/boot.h", "board/include/board/update.h",
-                     "app/biz/boot_confirm.c"):
+        for path in ("mcuboot/README.md", "board/include/board/boot.h", "board/include/board/update.h"):
             self.assertIn(f"({path})", overview)
-        self.assertIn("CONFIG_PACKAGE_MCUBOOT_UPDATE", overview)
+        self.assertIn("(app/biz/boot_confirm.c)", overview)
+        self.assertIn("CONFIG_BOARD_UPDATE", overview)
         self.assertFalse((first / "mcuboot/shell.md").exists())
         for text in (overview, guide):
             self.assertNotIn("mcuboot.py", text)
             self.assertNotIn("fw_send.py", text)
             self.assertNotIn("./build.sh export", text)
+        self.assertIn("(tool/jlink-boot.md)", overview)
+        jlink = (first / "tool/jlink-boot.md").read_text(encoding="utf-8")
         for command in ("./build.sh make-img --via jlink --artifact",
                         "./log.sh --partition BOOT", "./log.sh --partition APP"):
-            self.assertIn(command, guide)
+            self.assertIn(command, jlink)
             self.assertNotIn(command, overview)
         private = first / ".fly-dev-keys/private.pem"
         digest = sha256(private.read_bytes()).digest()

@@ -2,7 +2,7 @@
 
 **先区分应用里保存的文件和构建时使用的 SDK。** [生成器](../../tool/python/project_new.py)按选包结果把工程骨架、包文件和清单复制到应用。应用保存 `fly.project.json` 和 `tool/packs/`，构建时从[选定的 SDK](../guides/sdk-setup-upgrade.md#使用本地-sdk)加载架构和组件。只更新 `fly.lock` 不会替换已复制的文件。
 
-以 FRDM-MCXN947 的 MCUboot 工程为例。[`board/boot.h`](../../templates/features/mcuboot/include/board/boot.h) 随工程生成。[板级 CMake](../../templates/boards/frdm-mcxn947-core0/board.cmake)指定适配脚本，[功能包](../../templates/features/mcuboot/project.cmake)在构建时从 SDK 加载 [`port.cmake`](../../templates/boards/frdm-mcxn947-core0/mcuboot/port.cmake)。升级后若声明与实现不匹配，用相同选项生成新工程，对照[迁移步骤](../guides/sdk-setup-upgrade.md#迁移早期板卡工程)核对两边的版本。
+以 FRDM-MCXN947 的 MCUboot 工程为例。[`board/boot.h`](../../templates/boards/shared/boot-api/include/board/boot.h) 随工程生成。[板级 CMake](../../templates/boards/frdm-mcxn947-core0/board.cmake)指定适配脚本，[功能包](../../templates/features/mcuboot/project.cmake)在构建时从 SDK 加载 [`port.cmake`](../../templates/boards/frdm-mcxn947-core0/mcuboot/port.cmake)。升级后若声明与实现不匹配，用相同选项生成新工程，对照[迁移步骤](../guides/sdk-setup-upgrade.md#迁移早期板卡工程)核对两边的版本。
 
 ## 从现象定位职责
 
@@ -18,7 +18,7 @@
 ## 核对跨包改动
 
 - **改板级接口**　例如修改 `board_log_write()`，从[声明](../../templates/boards/shared/board-api/include/board/log.h)追到[默认实现](../../templates/boards/shared/board-api/log.c)、[RTT 后端](../../templates/logging/rtt/sink.c)和 [nanosig 调用方](../../templates/apps/shared/nanosig/app/mid/nanosig_log.c)。[日志测试](../../tool/test/test_board_api.py)应能区分空后端和短写，并核对字符串接口返回实际写入量。
-- **改可选依赖**　以 RTT 为例，[FRDM 回归](../../tool/test/check_standalone_projects.py)在同一裸机构建目录关闭 RTT 再开启，两次都应链接成功，ELF 中的 `_SEGGER_RTT` 符号应先消失再恢复。对[要求 RTT 的 MCUboot 工程](../../templates/features/mcuboot/pack.json)，关闭后应在配置阶段被拒绝。
+- **改可选依赖**　以 RTT 为例，[FRDM 回归](../../tool/test/check_standalone_projects.py)在同一裸机构建目录关闭 RTT 再开启，两次都应链接成功，ELF 中的 `_SEGGER_RTT` 符号应先消失再恢复。对[要求 RTT 的 Shell 示例](../../templates/features/mcuboot-shell/pack.json)，关闭后应在配置阶段被拒绝。
 - **改资源生命周期**　修改 nanosig 入口时，用[失败模块](../../tool/test/fixtures/nanosig_rollback.c)检查回滚。Renode 日志应显示中间件先于驱动退出，驱动退出时默认 loop 仍可用。后续模块不启动，心跳不触发。入口再按[清理规则](../contributing/coding-style.md#多阶段资源清理)处理 loop 和运行时。
 
 按[影响范围](../../AGENTS.md#验证改动)选择检查。提交前分别说明新工程结果、已有应用是否需要迁移，以及哪些行为只在仿真或实板上验证过。
@@ -29,8 +29,12 @@
 
 **增量构建的规则校验**　[工程指纹](../../tool/python/project_actions.py)从已选包清单读取 CMake 入口，连同应用构建规则一起计算摘要。构建目录中的 CMake 缓存记录本次配置的规则，应用共享的动作索引还记录目录、构建类型和初始配置。切换构建目录可能只更新索引，单独恢复旧缓存也可能只回退规则。两处都要核对，否则打包可能沿用旧版本。若将来索引和缓存始终按构建目录一起生成、保存和恢复，再评估合并校验。
 
-**板级接口的边界**　应用入口、nanosig 日志适配和 [APP 确认模块](../../templates/features/mcuboot/boot_confirm.c)都要输出日志。将字节输出放在 `<board/log.h>` 后，调用方只依赖板级契约，具体后端可以随选包变化。事件循环的所有权仍在应用入口，直接调用 `ns_*` 能看清谁启动、谁回滚。迁移旧工程需要同时更新头文件、实现和调用方。引入新接口前，先确认它代表板卡能力还是组件自身的操作。
+**板级接口的边界**　应用入口、nanosig 日志适配和 [APP 确认模块](../../templates/apps/shared/nanosig/app/biz/boot_confirm.c)都要输出日志。将字节输出放在 `<board/log.h>` 后，调用方只依赖板级契约，具体后端可以随选包变化。事件循环的所有权仍在应用入口，直接调用 `ns_*` 能看清谁启动、谁回滚。迁移旧工程需要同时更新头文件、实现和调用方。引入新接口前，先确认它代表板卡能力还是组件自身的操作。
 
 **日志后端的取舍**　`board_log_write()` 返回后端接受的字节数。[根 CMake](../../templates/scaffold/CMakeLists.txt)拒绝同时启用多个后端，调用方能据此判断短写。代价是无法直接组合多个输出。若出现同一固件必须同时写入两个通道的需求，再评估由单个后端分发或放宽装配约束，并先确定两端写入量不同时应返回什么。
+
+**启动与升级**　[引擎](../../package/mcuboot/engine.cmake)组装上游库、可信公钥和接收器，板卡提供布局、Flash、跳转和默认自检。应用控制试启动确认时机及任务栈。通过选包决定链接哪份实现，出现运行时切换需求时再评估动态分派。发布包通过 `FLY_RELEASE_VERSION_ENV` 声明触发重配的同名环境变量和 CMake 缓存项。签名目标通过 `FLY_FIRMWARE_IMAGE_FORMAT` 和 `FLY_FIRMWARE_IMAGE_METADATA` 交付格式和元数据。
+
+**烧录前校验**　SDK 只调度内置的[签名镜像校验](../../package/mcuboot/release.py)。校验模块返回无需回读、需核对的 BOOT 地址与长度及摘要、或无法核对。J-Link 在线和离线路径都执行同一要求。无法核对时允许存档，禁止写入。新增镜像格式时先验证其签名、符号和烧录前置条件，再扩展 SDK 允许的格式。
 
 **共享 RTT 会话**　`rtt-shell` 持有探针，按命令行仲裁 IPC 与键盘，把同一份设备输出交给终端和脚本。升级脚本持有镜像校验、应答匹配和试启动流程，确认由 APP 自检决定。共用板端行编辑器时，键盘的未提交输入可以延迟自动化，Flash 操作期间普通命令也依次处理。若产品要求普通命令在擦写期间仍有确定的响应时限，再评估设备端独立的接收路径。 [共享会话的操作和验证](../guides/mcuboot-workflow.md#试启动确认和回退)

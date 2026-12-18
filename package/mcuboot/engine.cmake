@@ -51,7 +51,7 @@ function(fly_add_mcuboot_engine name)
     fly_add_target_map(${name})
 
     target_sources(${args_APP} PRIVATE "${dir}/boot_control.c")
-    if(CONFIG_PACKAGE_MCUBOOT_UPDATE)
+    if(CONFIG_BOARD_UPDATE)
         target_sources(${args_APP} PRIVATE "${dir}/update.c")
     endif()
     target_link_libraries(${args_APP} ${engine})
