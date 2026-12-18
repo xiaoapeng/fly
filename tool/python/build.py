@@ -309,10 +309,10 @@ def configure_project(paths, build_type=None, *, force=False, guided=False, defe
     build_tool = get_cmake_cache_value(paths.cmake, 'CMAKE_MAKE_PROGRAM')
     build_program = Path(build_tool).stem if build_tool else ''
     build_type = build_type or previous_type or 'Release'
-    release_version = os.environ.get('FLY_MCUBOOT_VERSION')
-    configured_version = get_cmake_cache_value(paths.cmake, 'FLY_MCUBOOT_VERSION') if release_version is not None else None
+    version_key = get_cmake_cache_value(paths.cmake, 'FLY_RELEASE_VERSION_ENV')
     configure = (
-        (configured_version is not None and release_version != configured_version)
+        (version_key and version_key in os.environ
+         and os.environ[version_key] != get_cmake_cache_value(paths.cmake, version_key))
         or force or not build_tool or previous_type != build_type
         or (build_program == 'ninja' and not (paths.cmake / 'build.ninja').is_file())
         or (build_program in ('make', 'gmake') and not (paths.cmake / 'Makefile').is_file())

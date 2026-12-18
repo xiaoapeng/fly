@@ -11,6 +11,8 @@ SDK = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(SDK / "tool/python"))
 
 import project_new
+sys.path.insert(0, str(SDK / "package/mcuboot"))
+import keygen
 from build import BuildPaths, run_loadconfig
 from template_packs import discover, from_registry
 
@@ -41,7 +43,7 @@ class RttRequiredConfigTests(unittest.TestCase):
         composition = from_registry(self.registry, selection, {})
         copies, config = project_new.project_inputs(SDK / "templates/scaffold", composition)
         lock = {"url": "https://example.invalid/sdk.git", "commit": "0" * 40}
-        with patch.object(project_new, "sdk_lock", return_value=lock), patch.object(project_new, "prepare_mcuboot_keys"):
+        with patch.object(project_new, "sdk_lock", return_value=lock), patch.object(keygen, "prepare_project"):
             project_new.generate(SDK, self.project, "app", composition, selection, {}, copies, config)
         return BuildPaths(SDK, self.project)
 
