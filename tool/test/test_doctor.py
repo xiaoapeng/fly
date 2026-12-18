@@ -7,6 +7,7 @@ from io import StringIO
 import json
 import os
 from pathlib import Path
+import platform
 import shlex
 import shutil
 import signal
@@ -92,8 +93,8 @@ class DoctorLauncherTests(unittest.TestCase):
         self.assertEqual(list(self.scratch.iterdir()), [])
         return output
 
-    def generate(self, *packs, default=None):
-        arguments = [SDK / 'fly.sh', 'new', 'doctor-test', '--board', 'frdm-mcxn947-core0',
+    def generate(self, *packs, default=None, board='frdm-mcxn947-core0'):
+        arguments = [SDK / 'fly.sh', 'new', 'doctor-test', '--board', board,
                      '--template', 'baremetal', '--output', self.project]
         for pack in packs:
             arguments.extend(['--pack', pack])
@@ -223,6 +224,24 @@ fi
                 self.assertIn('[UNVERIFIED] Target toolchain', output)
                 self.assertIn(entry.split(':', 1)[0], output)
                 self.assertEqual(before, self.snapshot())
+
+    @unittest.skipUnless(platform.system() == 'Darwin' and platform.machine() == 'arm64',
+                         'native macOS Arm64 compiler required')
+    def test_macos_probe_checks_requested_abi(self):
+        self.generate(board='host-macos-arm64')
+        self.environment['CFLAGS'] = '-O2 -pipe -arch arm64'
+        self.assertIn('[OK] Target toolchain', self.launch())
+        self.environment['CFLAGS'] = '-Wall -Wextra'
+        self.environment['CMAKE_OSX_ARCHITECTURES'] = 'arm64'
+        self.assertIn('[OK] Target toolchain', self.launch())
+        self.environment['CMAKE_OSX_ARCHITECTURES'] = 'x86_64'
+        output = self.launch(expected=1)
+        self.assertIn('[FAIL] Target toolchain', output)
+        self.assertIn('arm64-macos requires arm64. CMAKE_OSX_ARCHITECTURES requests x86_64.', output)
+        cache = self.project / 'build/cmake/CMakeCache.txt'
+        cache.parent.mkdir(parents=True)
+        cache.write_text('CMAKE_OSX_ARCHITECTURES:STRING=arm64\n', encoding='utf-8')
+        self.assertIn('[OK] Target toolchain', self.launch())
 
     def test_unaudited_architecture_cmake_is_never_invoked(self):
         sdk = self.root / 'sdk with unaudited architecture'
@@ -483,6 +502,20 @@ fi
 
 
 class PythonDoctorTests(unittest.TestCase):
+    def test_cflags_initialize_only_a_missing_cmake_cache_value(self):
+        architecture = SimpleNamespace(host_system=None)
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory)
+            with patch.dict(os.environ, {'CFLAGS': '-g -O2 -Wall -Wextra'}):
+                self.assertEqual(doctor._compiler_flags(cache, architecture), ['-g', '-O2', '-Wall', '-Wextra'])
+                (cache / 'CMakeCache.txt').write_text('CMAKE_C_FLAGS:STRING=\n', encoding='utf-8')
+                self.assertEqual(doctor._compiler_flags(cache, architecture), [])
+            (cache / 'CMakeCache.txt').unlink()
+            for flags in ('-nostdinc', '-Werror -Wframe-larger-than=16'):
+                with self.subTest(flags=flags), patch.dict(os.environ, {'CFLAGS': flags}):
+                    with self.assertRaisesRegex(doctor.ProbeTimeout, 'compiler flags in CFLAGS'):
+                        doctor._compiler_flags(cache, architecture)
+
     def test_prepared_and_disabled_fallback(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

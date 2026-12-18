@@ -73,6 +73,8 @@ CMake 配置过程用 `prepare` 生成 Kconfig 输出并获取构建使用的 Py
 
 在 SDK 目录运行 `./fly.sh doctor`。在应用目录运行 `./build.sh doctor`，或用 `./build.sh doctor --action flash-run --via renode` 单独检查仿真所需的本机条件。Windows 使用 `fly.bat` 和 `build.bat`。查询运行方式时，可以显式指定工具，也可沿用 `flash-run` 的默认提供者或唯一候选。
 
+应用的编译器探测优先使用构建目录中的 `CMAKE_C_FLAGS`，即使该项为空也沿用缓存。缺少该项时才从环境变量 `CFLAGS` 读取初值。macOS 宿主还会核对 `CMAKE_OSX_ARCHITECTURES`。如果自定义参数超出离线探测范围，诊断会报告 `UNVERIFIED`。请在同一环境运行实际构建，核对 `build/cmake/compile_commands.json` 中的参数。
+
 退出码 `0` 表示所查任务的本地条件已核实，或构建依赖可以在首次构建时自动准备。`1` 表示必要条件受阻或未验证，`2` 表示参数或提供者选择错误，`130` 表示用户中断。诊断只在临时目录探测本地工具和前置条件，不下载依赖、构建应用、检查固件或连接设备。[旧版 SDK 与启动器](../guides/sdk-setup-upgrade.md#旧版应用的环境排查)
 
 ## 交互式构建提示
