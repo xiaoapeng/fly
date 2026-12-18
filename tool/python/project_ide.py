@@ -7,7 +7,7 @@ import sys
 from hashlib import sha256
 from pathlib import Path
 
-from action_protocol import ActionError, ID_PATTERN, endpoint, read_json, write_json
+from action_protocol import ActionError, ID_PATTERN, endpoint, read_json
 from project_actions import Dispatcher, _endpoint_text, binding_key, project_fingerprint
 from vscode_project import (WORKSPACE_FOLDER, workspace_task, write_json_if_changed, write_owned_entries,
                             write_vscode_scaffold)
@@ -186,13 +186,12 @@ def write_debug_configs(project, sdk, build_dir, gdb_hint, *, build_type=None, e
             tasks.extend(profile_tasks)
     if any(item['input'] == 'artifact' for action in debug_actions for item in action['debug_profiles']) and not artifact:
         print('FLY: Run ./build.sh vscode --artifact <manifest.json> to add archive debug configurations.')
-    write_vscode_scaffold(project, dispatcher.composition)
+    write_vscode_scaffold(project, dispatcher.composition, debug_tasks=tasks,
+                          recognize_debug_task=lambda task: _is_unbound_debug_task(vscode, task))
     owners = vscode / 'fly-owned.json'
     if configs or (vscode / 'launch.json').is_file():
         write_owned_entries(vscode / 'launch.json', '0.2.0', 'configurations', 'name',
                             configs, owners, 'debug-launch')
-    write_owned_entries(vscode / 'tasks.json', '2.0.0', 'tasks', 'label', tasks, owners, 'debug-tasks',
-                        recognize_owned=lambda task: task in tasks or _is_unbound_debug_task(vscode, task))
 
 
 def main():

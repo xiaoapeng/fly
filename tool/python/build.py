@@ -380,15 +380,14 @@ def run_build(paths, build_type=None, jobs=None, tool_paths=(), *, started=None)
             update_vscode(paths, tool_paths)
             vscode = paths.project / '.vscode'
             if not configured:
-                if any(not (vscode / name).is_file() for name in ('launch.json', 'tasks.json')):
+                from vscode_project import write_vscode_tasks
+
+                if (not (vscode / 'launch.json').is_file() or not (vscode / 'tasks.json').is_file()
+                        or not write_vscode_tasks(paths.project, composition)):
                     from project_ide import write_debug_configs
 
                     write_debug_configs(paths.project, paths.sdk, paths.cmake,
                                         get_cmake_cache_value(paths.cmake, 'CMAKE_GDB'))
-                else:
-                    from vscode_project import write_vscode_scaffold
-
-                    write_vscode_scaffold(paths.project, composition)
         except (OSError, ValueError) as error:
             print(f'Could not update VS Code configuration: {error}', file=sys.stderr)
     jobs = jobs if jobs is not None else (os.cpu_count() or 1)

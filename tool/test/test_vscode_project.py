@@ -9,8 +9,24 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'python'))
 
 from action_protocol import read_json, write_json
+from build import BuildPaths, run_build
 from project_ide import write_debug_configs
 from vscode_project import workspace_task, write_owned_entries
+
+
+def fixture_composition(target_kind):
+    actions = {}
+    if target_kind == 'mcu':
+        actions[('flash-run', 'fixture')] = {}
+        actions[('debug', 'fixture')] = {'provider': 'fixture', 'debug_profiles': [{
+            'id': 'attach', 'input': 'build', 'server': 'owned', 'mode': 'attach',
+            'after_connect': [], 'vscode_fragment': 'attach.json',
+        }]}
+    return SimpleNamespace(
+        board=SimpleNamespace(data={'board': {'target_kind': target_kind}}),
+        app=SimpleNamespace(data={'app': {'firmware_target': 'app'}}),
+        actions=actions,
+    )
 
 
 class VscodeProjectTests(unittest.TestCase):
@@ -34,14 +50,7 @@ class VscodeProjectTests(unittest.TestCase):
                 write.assert_not_called()
 
     def test_shared_project_replaces_unbound_generated_tasks_and_keeps_user_entries(self):
-        composition = SimpleNamespace(
-            board=SimpleNamespace(data={'board': {'target_kind': 'mcu'}}),
-            app=SimpleNamespace(data={'app': {'firmware_target': 'app'}}),
-            actions={('debug', 'fixture'): {'provider': 'fixture', 'debug_profiles': [{
-                'id': 'attach', 'input': 'build', 'server': 'owned', 'mode': 'attach',
-                'after_connect': [], 'vscode_fragment': 'attach.json',
-            }]}},
-        )
+        composition = fixture_composition('mcu')
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             original, shared = root / 'original', root / 'shared'
@@ -86,6 +95,71 @@ class VscodeProjectTests(unittest.TestCase):
             with patch('vscode_project.write_json') as write:
                 generate(shared)
                 write.assert_not_called()
+
+    def test_build_keeps_complete_merge_snippets_for_commented_workspace_files(self):
+        for target_kind in ('host', 'mcu'):
+            with self.subTest(target_kind=target_kind), tempfile.TemporaryDirectory() as directory:
+                project = Path(directory).resolve()
+                paths = BuildPaths(project, project)
+                for name in ('build.sh', 'build.bat'):
+                    (project / name).touch()
+                write_json(project / 'attach.json', {'executable': '@FLY_EXECUTABLE@'})
+                write_json(paths.generated / 'actions.json', {
+                    'build_type': 'Debug', 'elf_path': str(paths.cmake / 'app'),
+                })
+                vscode = project / '.vscode'
+                vscode.mkdir()
+                settings = vscode / 'settings.json'
+                tasks = vscode / 'tasks.json'
+                custom_settings = b'{\n  // Keep custom editor settings\n  "editor.tabSize": 3\n}\n'
+                custom_tasks = b'{\n  // Keep local tasks\n  "tasks": [{"label": "My task", "command": "true"}]\n}\n'
+                settings.write_bytes(custom_settings)
+                tasks.write_bytes(custom_tasks)
+                launch = vscode / 'launch.json'
+                custom_launch = {'name': 'My debugger'}
+                write_json(launch, {'configurations': [custom_launch]})
+                composition = fixture_composition(target_kind)
+                dispatcher = SimpleNamespace(project=project, composition=composition,
+                                             gdb=lambda _: str(project / 'gdb'), require_tools=lambda *args: None)
+                compiler = (project / 'gcc').as_posix()
+                cmake = (project / 'cmake').as_posix()
+                cache = {'CMAKE_C_COMPILER': compiler, 'CMAKE_GENERATOR': 'Unix Makefiles',
+                         'CMAKE_COMMAND': cmake}
+
+                def first_configure(*args, **kwargs):
+                    write_debug_configs(project, project, paths.cmake, None)
+                    return True
+
+                with patch('build.enabled', return_value=False), patch('build.run_cmake'), \
+                        patch('build.get_cmake_cache_value', side_effect=lambda _directory, key: cache.get(key)), \
+                        patch('project_ide.Dispatcher', return_value=dispatcher), \
+                        patch('vscode_project.load_project', return_value=composition):
+                    with patch('build.configure_project', side_effect=first_configure):
+                        run_build(paths, 'Debug', jobs=1)
+                    snippet = read_json(vscode / 'fly-settings.json')
+                    self.assertEqual(snippet['cmake.configureSettings']['CMAKE_C_COMPILER'], compiler)
+                    self.assertEqual(snippet['cmake.generator'], 'Unix Makefiles')
+                    self.assertEqual(snippet['cmake.cmakePath'], cmake)
+                    self.assertIn(f'--query-driver={compiler}', snippet['clangd.arguments'])
+                    generated = read_json(vscode / 'fly-tasks.json')['tasks']
+                    task_commands = {tuple(task['args'][:1]) for task in generated}
+                    expected = {('setup',), ('vscode',), ('build',)}
+                    if target_kind == 'mcu':
+                        expected.update({('make-img',), ('flash-run',), ('debug',)})
+                        configs = read_json(launch)['configurations']
+                        self.assertIn(custom_launch, configs)
+                        attach = next(config for config in configs if config['name'] == 'FLY: fixture attach')
+                        for key in ('preLaunchTask', 'postDebugTask'):
+                            self.assertIn(attach[key], {task['label'] for task in generated})
+                    self.assertEqual(task_commands, expected)
+                    with patch('build.configure_project', return_value=False), patch('vscode_project.write_json') as write:
+                        run_build(paths, 'Debug', jobs=1)
+                        write.assert_not_called()
+
+                self.assertEqual(settings.read_bytes(), custom_settings)
+                self.assertEqual(tasks.read_bytes(), custom_tasks)
+                self.assertEqual(read_json(vscode / 'fly-settings.json'), snippet)
+                self.assertEqual(read_json(vscode / 'fly-tasks.json')['tasks'], generated)
 
 
 if __name__ == '__main__':
