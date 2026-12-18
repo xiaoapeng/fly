@@ -409,7 +409,8 @@ def toolchain_config(probes, sdk, architecture):
     for command, flags in (('add_compile_options', 'COMPILE_FLAGS'), ('add_link_options', 'LINK_FLAGS'),
                            ('add_definitions', 'COMPILE_FLAGS')):
         commands.extend([f'macro({command})', f'  set_property(GLOBAL APPEND PROPERTY {flags} ${{ARGV}})', 'endmacro()'])
-    includes = (sdk / 'cmake/tool-chain-general.cmake', architecture.directory / 'gcc-config.cmake',
+    # Match the include order in cmake/fly-configure.cmake.
+    includes = (architecture.directory / 'gcc-config.cmake', sdk / 'cmake/tool-chain-general.cmake',
                 sdk / 'cmake/arch-config.cmake')
     commands.extend(f'include({_cmake_quote(path.as_posix())})' for path in includes)
     commands.extend([
@@ -427,28 +428,57 @@ def toolchain_config(probes, sdk, architecture):
     return dict(line.split('=', 1) for line in output.read_text(encoding='utf-8').splitlines())
 
 
-def _cached_compiler_flags(cache):
-    if not cache:
-        return []
-    build_type = (get_cmake_cache_value(cache, 'CMAKE_BUILD_TYPE') or 'Release').upper()
+def _compiler_flags(cache, architecture):
+    def cached(key):
+        return get_cmake_cache_value(cache, key) if cache else None
+
+    build_type = (cached('CMAKE_BUILD_TYPE') or 'Release').upper()
     unsupported = ('CMAKE_C_COMPILER_ARG1', 'CMAKE_SYSROOT', 'CMAKE_SYSROOT_COMPILE', 'CMAKE_SYSROOT_LINK',
                    'CMAKE_OSX_SYSROOT', 'CMAKE_EXE_LINKER_FLAGS', f'CMAKE_EXE_LINKER_FLAGS_{build_type}')
     for key in unsupported:
-        if get_cmake_cache_value(cache, key):
+        if cached(key):
             raise ProbeTimeout(f'cached compiler setting {key} requires checking the actual CMake build')
+
+    # CMake uses CFLAGS to initialize a missing entry and preserves a cached empty value.
+    base_flags = cached('CMAKE_C_FLAGS')
+    base_key = 'CMAKE_C_FLAGS'
+    if base_flags is None:
+        base_key = 'CFLAGS'
+        base_flags = os.environ.get(base_key)
+    config_key = f'CMAKE_C_FLAGS_{build_type}'
     flags = []
-    for key in ('CMAKE_C_FLAGS', f'CMAKE_C_FLAGS_{build_type}'):
-        values = (get_cmake_cache_value(cache, key) or '').split()
-        if any(not re.fullmatch(r'-g|-O[0-3sgz]|-DNDEBUG', value) for value in values):
-            raise ProbeTimeout(f'cached compiler flags in {key} require checking the actual CMake build')
-        flags.extend(values)
+
+    def add_arch(key, target):
+        if not re.fullmatch(r'[A-Za-z0-9_]+', target):
+            raise ProbeTimeout(f'{key} requires checking the actual CMake build')
+        if target != architecture.cpu and (architecture.cpu, target) != ('arm64', 'arm64e'):
+            raise ValueError(f'{architecture.id} requires {architecture.cpu}. {key} requests {target}.')
+        flags.extend(('-arch', target))
+
+    for key, value in ((base_key, base_flags), (config_key, cached(config_key))):
+        tokens = iter((value or '').split())
+        for flag in tokens:
+            if flag == '-arch' and architecture.host_system == 'Darwin':
+                add_arch(key, next(tokens, ''))
+            # Source-specific warnings can reject the probe while the application builds.
+            elif re.fullmatch(r'-pipe|-g|-O[0-3sgz]|-DNDEBUG|-Wall|-Wextra|-Werror', flag):
+                flags.append(flag)
+            else:
+                raise ProbeTimeout(f'compiler flags in {key} require checking the actual CMake build')
+    if architecture.host_system == 'Darwin':
+        key = 'CMAKE_OSX_ARCHITECTURES'
+        architectures = cached(key)
+        if architectures is None:
+            architectures = os.environ.get(key, '')
+        for target in filter(None, architectures.split(';')):
+            add_arch(key, target)
     return flags
 
 
 def compiler_check(probes, sdk, architecture, *, cache=None):
     if architecture.host_system and architecture.host_system != platform.system():
         raise ValueError(f'{architecture.id} requires {architecture.host_system}, current system is {platform.system()}')
-    cached_flags = _cached_compiler_flags(cache)
+    flags = _compiler_flags(cache, architecture)
     settings = toolchain_config(probes, sdk, architecture)
     current = settings['CMAKE_C_COMPILER']
     cached = get_cmake_cache_value(cache, 'CMAKE_C_COMPILER') if cache else None
@@ -505,7 +535,7 @@ def compiler_check(probes, sdk, architecture, *, cache=None):
     compile_flags = [flag for flag in settings['COMPILE_FLAGS'].split(';') if flag]
     link_flags = [flag for flag in settings['LINK_FLAGS'].split(';') if flag]
     env = dict(os.environ, CCACHE_DISABLE='1')
-    status, output = probes.run([compiler, *cached_flags, *compile_flags, '-c', source, '-o', obj], timeout=3, env=env)
+    status, output = probes.run([compiler, *flags, *compile_flags, '-c', source, '-o', obj], timeout=3, env=env)
     if status or not obj.is_file():
         raise ValueError(f'{compiler} could not compile the target C headers (<stdint.h>, <stdlib.h>, <string.h>):\n'
                          f'{output}\nInstall the complete {architecture.toolchain} toolchain.')
@@ -513,7 +543,7 @@ def compiler_check(probes, sdk, architecture, *, cache=None):
     # our probe entry point, then exercise the same target C library selection.
     if '-nostartfiles' in link_flags:
         link_flags.append('-Wl,-e,main')
-    status, output = probes.run([compiler, *cached_flags, *link_flags, obj, '-o', binary], timeout=3, env=env)
+    status, output = probes.run([compiler, *flags, *link_flags, obj, '-o', binary], timeout=3, env=env)
     if status or not binary.is_file():
         raise ValueError(f'{compiler} could not link the target C library:\n{output}\n'
                          f'Install the complete {architecture.toolchain} toolchain and its target C library.')
