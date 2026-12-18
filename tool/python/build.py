@@ -16,6 +16,7 @@ from arch_registry import for_board, validate_choice
 from build_environment import configure_cli_output, prepare_python
 from build_actions import MissingPackageTarget, add_commands, execute as execute_action
 from build_reporting import built, header
+from cmake_package_targets import request as request_package_targets
 from firmware_payload import PACKAGE_RECEIPT
 from user_guidance import BuildOutput, describe_failure, emit, enabled, enter_application
 from project_actions import build_tree_lock, cmake_value, parse_endpoint, project_fingerprint
@@ -328,6 +329,8 @@ def configure_project(paths, build_type=None, *, force=False, guided=False, defe
     )
 
     if configure:
+        # 首次配置就记录自定义目标，避免首次打包重新求值应用的环境变量。
+        request_package_targets(paths.cmake)
         command = [
             'cmake', '-S', str(paths.project), '-B', str(paths.cmake),
             f'-DCMAKE_BUILD_TYPE:STRING={build_type}',
