@@ -4,20 +4,41 @@
   "kind": "support",
   "selectable": true,
   "label": "MCUboot update demo (nsshell over RTT)",
-  "dependencies": ["support/mcuboot"],
+  "dependencies": [
+    "support/mcuboot",
+    "tool/jlink"
+  ],
   "config_requires": [
+    "CONFIG_PACKAGE_SEGGER_RTT",
     "CONFIG_PACKAGE_NSSHELL",
     "CONFIG_PACKAGE_NSSHELL_RTT",
-    "CONFIG_PACKAGE_MCUBOOT_UPDATE",
+    "CONFIG_BOARD_UPDATE",
     "CONFIG_PACKAGE_MCUBOOT_SHELL"
   ],
-  "config_defaults": ["CONFIG_PACKAGE_SEGGER_RTT_DOWN_BUFFER_SIZE=256"],
+  "config_defaults": [
+    "CONFIG_PACKAGE_SEGGER_RTT_DOWN_BUFFER_SIZE=256"
+  ],
   "cmake": "mcuboot/console.cmake",
   "files": [
-    {"source": "fw_send.py", "destination": "fw_send.py"},
-    {"source": "README.md", "destination": "mcuboot/shell.md",
-     "readme": "Send a signed image with `fw_send.py` over the RTT console."},
-    {"source": "console.cmake", "destination": "mcuboot/console.cmake"},
-    {"source": "console.c", "destination": "app/mid/console.c"}
+    {
+      "source": "fw_send.py",
+      "destination": "fw_send.py"
+    },
+    {
+      "source": "README.md",
+      "destination": "mcuboot/shell.md",
+      "readme": "Send a signed image with `fw_send.py` over the RTT console."
+    },
+    {
+      "source": "console.cmake",
+      "destination": "mcuboot/console.cmake"
+    },
+    {
+      "source": "console.c",
+      "destination": "app/mid/console.c"
+    }
+  ],
+  "requires": [
+    "app/nanosig"
   ]
 }

@@ -16,25 +16,25 @@
 | [`board/time.h`](../../templates/boards/shared/cortex-m-timebase/include/board/time.h) | `bool board_time_init(void)` | [裸机 nanosig 入口](../../templates/apps/baremetal-nanosig/app/main.c)在 `board_init()` 后初始化 SysTick。返回 `false` 时尝试记录错误并停在空闲循环 |
 | `board/time.h` | `uint64_t board_time_now_us(void)` | 时基初始化成功后在主循环读取微秒计数，分辨率为 1 ms。在 `ns_init()` 前将此函数注册为 nanosig 时间源 |
 
-**日志后端**　[`board/log.c`](../../templates/boards/shared/board-api/log.c) 提供字符串适配和默认的空实现。未启用后端时两个接口都返回 0。选择 [J-Link](../../templates/tools/jlink/pack.json) 或 [Renode](../../templates/tools/renode/pack.json) 会引入 [RTT 日志包](../../templates/logging/rtt/pack.json)，默认开启 `CONFIG_PACKAGE_SEGGER_RTT`，由 [`sink.c`](../../templates/logging/rtt/sink.c) 向上行通道 0 写入。普通工程可在 `menuconfig` 中关闭它。[MCUboot](../../templates/features/mcuboot/pack.json) 要求启用 RTT。
+**日志后端**　[`board/log.c`](../../templates/boards/shared/board-api/log.c) 提供字符串适配和默认的空实现。未启用后端时两个接口都返回 0。选择 [J-Link](../../templates/tools/jlink/pack.json) 或 [Renode](../../templates/tools/renode/pack.json) 会引入 [RTT 日志包](../../templates/logging/rtt/pack.json)，默认开启 `CONFIG_PACKAGE_SEGGER_RTT`，由 [`sink.c`](../../templates/logging/rtt/sink.c) 向上行通道 0 写入。普通工程和 MCUboot 工程可在 `menuconfig` 中关闭它。[RTT Shell 示例](../../templates/features/mcuboot-shell/pack.json)要求启用 RTT。
 
 **时基与模块**　`board/timebase` 的 SysTick 实现只供裸机使用。重复初始化会清零计数。禁止在可抢占 SysTick 的中断内读时钟。FreeRTOS 自行管理 SysTick。应用入口创建、登记和销毁默认 loop，[业务模块](../../templates/apps/shared/nanosig/app/biz/heartbeat.c)借用它并显式传给连接接口。[模块启动与退出顺序](../../templates/README.md#nanosig-模块生命周期)
 
 ### MCUboot 启动与固件接收
 
-选择 `support/mcuboot` 后可查询启动状态和确认试运行。接收新镜像还需启用 `CONFIG_PACKAGE_MCUBOOT_UPDATE`。在应用上下文中串行调用以下接口，擦写和校验同步完成。[接入产品和验收恢复](../guides/mcuboot-workflow.md#接入产品和验收恢复)
+[启动接口包](../../templates/boards/shared/boot-api/pack.json)提供公共声明，使用 `CONFIG_BOARD_BOOT` 表示具备试运行确认能力。选择 `support/mcuboot` 后由 MCUboot 和板卡实现这些接口。接收新镜像还需启用 `CONFIG_BOARD_UPDATE`。在应用上下文中串行调用以下接口，擦写和校验同步完成。[接入产品和验收恢复](../guides/mcuboot-workflow.md#接入产品和验收恢复)
 
 | 头文件 | 接口 | 调用时机和结果 |
 | --- | --- | --- |
-| [`board/boot.h`](../../templates/features/mcuboot/include/board/boot.h) | `board_boot_get_state()`、`board_boot_get_info(&info)` | 返回 `board_boot_state_t` 或填充 `board_boot_info_t`，包括 `state`、`flash_error` 和当前版本号 `major.minor.revision+build` |
+| [`board/boot.h`](../../templates/boards/shared/boot-api/include/board/boot.h) | `board_boot_get_state()`、`board_boot_get_info(&info)` | 返回 `board_boot_state_t` 或填充 `board_boot_info_t`，包括 `state`、`flash_error` 和当前版本号 `major.minor.revision+build` |
 | `board/boot.h` | `board_boot_confirm()`、`board_boot_self_test()` | 试运行时确认当前镜像。确认函数调用自检钩子，返回 `true` 才写入确认记录。产品可覆盖默认弱实现 |
-| [`board/update.h`](../../templates/features/mcuboot/include/board/update.h) | `board_update_init()`、`board_update_get_state()`、`board_update_get_info(&info)` | 首次接收前初始化，无返回值，重复初始化会清空进度。查询返回 `board_update_state_t` 或填充 `board_update_info_t`，包括 `state`、已收字节数 `received`、总字节数 `total` 和 `flash_error` |
+| [`board/update.h`](../../templates/boards/shared/boot-api/include/board/update.h) | `board_update_init()`、`board_update_get_state()`、`board_update_get_info(&info)` | 首次接收前初始化，无返回值，重复初始化会清空进度。查询返回 `board_update_state_t` 或填充 `board_update_info_t`，包括 `state`、已收字节数 `received`、总字节数 `total` 和 `flash_error` |
 | `board/update.h` | `board_update_begin(total, sha256)`、`board_update_write(offset, data, length)`、`board_update_finish()` | 正常启动时擦除备用槽、顺序写入完整签名镜像、校验镜像。校验通过后进入就绪状态 |
 | `board/update.h` | `board_update_request_trial()`、`board_update_abort()` | 前者登记试启动，由调用方复位。后者放弃本次接收并清空进度，保留已写入的 Flash 数据，不能撤销已登记的试启动 |
 
 **分别查询启动和接收状态。** 申请试启动成功后，接收器已空闲，设备仍在等待复位。`fw status` 优先显示待重启、试运行或启动错误。
 
-| [启动状态](../../templates/boards/frdm-mcxn947-core0/mcuboot/boot_control.c) | [接收状态](../../templates/boards/frdm-mcxn947-core0/mcuboot/update.c) | [Shell 显示](../../package/mcuboot-shell/fw.c) |
+| [启动状态](../../package/mcuboot/src/boot_control.c) | [接收状态](../../package/mcuboot/src/update.c) | [Shell 显示](../../package/mcuboot-shell/fw.c) |
 | --- | --- | --- |
 | `BOARD_BOOT_NORMAL` | `BOARD_UPDATE_IDLE` | `confirmed` |
 | `BOARD_BOOT_NORMAL` | `BOARD_UPDATE_DOWNLOADING` | `downloading` |
@@ -44,7 +44,7 @@
 | `BOARD_BOOT_NORMAL` | `BOARD_UPDATE_ERROR` | `error` |
 | `BOARD_BOOT_ERROR` | 任意 | `error` |
 
-确认、开始接收、写入、校验、申请试启动和放弃接收均返回 [`board_fw_result_t`](../../templates/features/mcuboot/include/board/fw_types.h)。`BOARD_FW_OK` 为 0，其他值表示单次操作失败，不能按位组合。例如待重启和试运行期间调用 `board_update_abort()` 会返回 `BOARD_FW_E_BUSY`，自检未通过时 `board_boot_confirm()` 返回 `BOARD_FW_E_SELF_TEST`。
+确认、开始接收、写入、校验、申请试启动和放弃接收均返回 [`board_fw_result_t`](../../templates/boards/shared/boot-api/include/board/fw_types.h)。`BOARD_FW_OK` 为 0，其他值表示单次操作失败，不能按位组合。例如待重启和试运行期间调用 `board_update_abort()` 会返回 `BOARD_FW_E_BUSY`，自检未通过时 `board_boot_confirm()` 返回 `BOARD_FW_E_SELF_TEST`。
 
 ## 包的选择与配置
 

@@ -68,7 +68,7 @@ Windows 运行 `build.bat setup` 和 `build.bat build Debug`。`setup` 将锁定
 
 - **板卡和日志**　`support/board-api` 独占 `board/include/board/board.h`、`board/include/board/log.h`、`board/reset.c` 和 `board/log.c`。初始化、空闲和复位引入 `<board/board.h>`。原应用层日志迁至 `<board/log.h>`，字符串用 `board_log_write_str()`，字节用 `board_log_write()`。同步 nanosig 日志适配和所选日志包的实现，保证只有一个字节写入实现。
 - **裸机时基**　板卡依赖 `support/cortex-m-timebase` 时，同步 `board/timebase.cmake`、`board/time.c` 和 `board/include/board/time.h`。初始化用 `board_time_init()`，注册时间源用 `ns_baremetal_set_now_us(board_time_now_us)`。
-- **已有 MCUboot 工程**　板级适配由锁定的 SDK 提供。同步 `support/mcuboot` 的头文件、确认模块和工程脚本，沿用原来的签名信任关系和分区布局。按[新版接口](../reference/template-api.md#mcuboot-启动与固件接收)分别查询启动状态和接收进度，将自检钩子迁至 `board_boot_self_test()`。
+- **已有 MCUboot 工程**　先备份原私钥和板上数据。用原私钥按[迁移步骤](#迁移到-mcuboot-工程)生成新工程。FRDM 从 `offset-v1` 迁至 `offset-v2`，签名覆盖槽参数。首次迁移必须重写完整 BOOT 和 APP，旧 BOOT 无法接受新格式的单独 APP。接收器开关改用 `CONFIG_BOARD_UPDATE`。按[新版接口](../reference/template-api.md#mcuboot-启动与固件接收)分别查询启动状态和接收进度，将自检钩子迁至 `board_boot_self_test()`。
 
 合并后更新 `fly.lock`，安装或切换到锁定的 SDK，然后在应用根目录清理旧构建并重新加载配置。需要发布固件时，再运行 `./build.sh make-img`。
 
@@ -80,7 +80,7 @@ Windows 运行 `build.bat setup` 和 `build.bat build Debug`。`setup` 将锁定
 
 ### 迁移到 MCUboot 工程
 
-现有普通工程切换到 MCUboot 时，从新版 SDK 在独立目录创建同板卡、同模板的 MCUboot 工程。首批支持 FRDM-MCXN947 Core 0 的 `baremetal-nanosig` 和 `freertos-nanosig`。移入业务源码、组件配置和确有必要的板级改动，保留新工程的 BOOT/APP 目标、链接地址和签名配置。打开旧工程的 `menuconfig` 或仅更新 `fly.lock` 不会添加 MCUboot 的布局和启动代码。
+现有普通工程切换到 MCUboot 时，从新版 SDK 在独立目录创建同板卡、同模板的 MCUboot 工程。支持 FRDM-MCXN947 Core 0 的 `baremetal`、`baremetal-nanosig` 和 `freertos-nanosig`。移入业务源码、组件配置和确有必要的板级改动，保留新工程的 BOOT/APP 目标、链接地址和签名配置。打开旧工程的 `menuconfig` 或仅更新 `fly.lock` 不会添加 MCUboot 的布局和启动代码。
 
 旧 APP 原先从自己的启动地址运行。迁移后 APP 按主槽的地址链接和签名，预留次槽及交换状态区。核对持久化数据、旧配置或分区是否和这些区域重叠，并在首次用 `default` 包写入 BOOT + APP 前备份需要保留的数据。只有目标板已运行匹配 BOOT、APP 已确认且无更新事务时，才使用 `app-only` 直写 APP。
 

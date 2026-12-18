@@ -3,27 +3,36 @@
   "id": "support/mcuboot",
   "kind": "support",
   "selectable": true,
-  "label": "MCUboot (BOOT + signed APP, J-Link)",
+  "label": "MCUboot (BOOT + signed APP)",
   "compatibility": {
-    "apps": ["app/baremetal-nanosig", "app/freertos-nanosig"],
-    "tools": ["tool/jlink"]
+    "apps": [
+      "app/baremetal",
+      "app/baremetal-nanosig",
+      "app/freertos-nanosig"
+    ],
+    "tools": [
+      "tool/jlink"
+    ]
   },
-  "dependencies": ["support/rtt", "tool/jlink"],
-  "requires": ["board/mcuboot", "app/nanosig"],
-  "config_requires": ["CONFIG_PACKAGE_SEGGER_RTT", "CONFIG_PACKAGE_MCUBOOT_APP"],
-  "config_default_overrides": ["CONFIG_PACKAGE_FREERTOS_TOTAL_HEAP_SIZE=16384"],
+  "dependencies": [
+    "support/boot-api"
+  ],
+  "requires": [
+    "board/mcuboot"
+  ],
+  "config_default_overrides": [
+    "CONFIG_PACKAGE_FREERTOS_TOTAL_HEAP_SIZE=16384"
+  ],
   "cmake": "mcuboot/project.cmake",
   "files": [
-    {"source": "project.cmake", "destination": "mcuboot/project.cmake"},
-    {"source": "Kconfig", "destination": "app/Kconfig"},
-    {"source": "include/board/fw_types.h", "destination": "board/include/board/fw_types.h"},
-    {"source": "include/board/boot.h", "destination": "board/include/board/boot.h",
-     "readme": "Read the running version and boot state, or override `board_boot_self_test()`."},
-    {"source": "include/board/update.h", "destination": "board/include/board/update.h",
-     "readme": "Enable `CONFIG_PACKAGE_MCUBOOT_UPDATE` to receive a signed image and request a trial."},
-    {"source": "boot_confirm.c", "destination": "app/biz/boot_confirm.c",
-     "readme": "Review when the application confirms a trial after its self-test."},
-    {"source": "README.md", "destination": "mcuboot/README.md",
-     "before_build": "**The default MCUboot package contains BOOT and a signed APP.** Back up board data and the original signing key. Keep the private key out of version control. Check the flash layout and signing setup before continuing."}
+    {
+      "source": "project.cmake",
+      "destination": "mcuboot/project.cmake"
+    },
+    {
+      "source": "README.md",
+      "destination": "mcuboot/README.md",
+      "before_build": "**The default MCUboot package contains BOOT and a signed APP.** Back up board data and the original signing key. Keep the private key out of version control. Check the flash layout and signing setup before continuing."
+    }
   ]
 }

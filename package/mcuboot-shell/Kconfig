@@ -1,6 +1,6 @@
 config PACKAGE_MCUBOOT_SHELL
     bool "MCUboot fw commands for nsshell" if "$(FLY_REQUIRED_CONFIG_PACKAGE_MCUBOOT_SHELL)" != "y"
-    depends on PACKAGE_NSSHELL && PACKAGE_MCUBOOT_APP && PACKAGE_MCUBOOT_UPDATE
+    depends on PACKAGE_NSSHELL && BOARD_BOOT && BOARD_UPDATE
     default y if "$(FLY_REQUIRED_CONFIG_PACKAGE_MCUBOOT_SHELL)" = "y"
     help
         Register fw commands on all nsshell consoles for signed image

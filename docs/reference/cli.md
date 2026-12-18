@@ -9,7 +9,7 @@
 | `doctor` | 离线检查 SDK 的本地构建前置条件。交叉工具链、Renode 和 J-Link 单独报告。 |
 | `new` | 在终端打开生成菜单，选择新工程路径、板卡、APP 模板、兼容的功能包和工具包。 |
 | `new <name> --board BOARD --template TEMPLATE` | 用指定组合生成独立应用，默认写入 SDK 同级的 `fly-project/<name>/`。可用 `--output PATH` 指定目标目录。 |
-| `new <name> --board frdm-mcxn947-core0 --template TEMPLATE --mcuboot` | 生成带 BOOT 和签名 APP 的应用并自动选择 J-Link。模板可选 `baremetal-nanosig` 或 `freertos-nanosig`。 |
+| `new <name> --board frdm-mcxn947-core0 --template TEMPLATE --mcuboot` | 生成带 BOOT 和签名 APP 的应用，默认选择 J-Link。模板可选 `baremetal`、`baremetal-nanosig` 或 `freertos-nanosig`。 |
 | `keygen --output <新目录>` | 使用官方 imgtool 2.5.0 创建一对 MCUboot ECDSA-P256 开发密钥。不会替换任何已有路径。 |
 | `packs [--board BOARD] [--template TEMPLATE]` | 列出包、能力、依赖和工具动作。传入板卡或模板可筛选兼容组合。 |
 
@@ -25,7 +25,7 @@
 
 ### MCUboot 工程与开发密钥
 
-`new --mcuboot` 等同于 `new --pack support/mcuboot`，自动带入 J-Link。生成器使用 `FLY_MCUBOOT_SIGNING_KEY` 指定的现有私钥，或为新工程准备开发密钥。生成前提供私钥绝对路径可固定已有信任公钥。该组合只兼容 J-Link 工具包。构建时用环境变量 `FLY_MCUBOOT_VERSION` 设置签名版本，格式为 `MAJOR.MINOR.REVISION+BUILD`。 [新工程完整流程](../guides/mcuboot-workflow.md)
+`new --mcuboot` 默认选择 `support/mcuboot` 和 `tool/jlink`。仅需构建和打包时，用 `--mcuboot --no-tools` 或单独选 `--pack support/mcuboot`。生成器使用 `FLY_MCUBOOT_SIGNING_KEY` 指定的现有私钥，或为新工程准备开发密钥。生成前提供私钥绝对路径可固定已有信任公钥。当前可选的烧录工具为 J-Link。构建时用环境变量 `FLY_MCUBOOT_VERSION` 设置签名版本，格式为 `MAJOR.MINOR.REVISION+BUILD`。 [新工程完整流程](../guides/mcuboot-workflow.md)
 
 如需单独创建一对开发密钥，在 SDK 目录运行 `./fly.sh keygen --output ./dev-keys`，Windows 命令提示符运行 `fly.bat keygen --output .\dev-keys`。父目录须已存在，目标目录须尚未创建。可以选择 SDK、FLY 应用、Git 工作树内或其他位置。若 imgtool 2.5.0 未在 PATH 中，用 `FLY_MCUBOOT_IMGTOOL` 指定其路径。
 

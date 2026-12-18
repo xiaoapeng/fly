@@ -1,0 +1,11 @@
+config BOARD_BOOT
+    bool
+    default y if "$(FLY_REQUIRED_CONFIG_BOARD_BOOT)" = "y"
+
+config BOARD_UPDATE
+    bool "Application image receiver" if "$(FLY_REQUIRED_CONFIG_BOARD_UPDATE)" != "y"
+    default y if "$(FLY_REQUIRED_CONFIG_BOARD_UPDATE)" = "y"
+    depends on BOARD_BOOT
+    help
+        Build the signed image download API for an application-owned transport.
+        Trial boot confirmation is available independently of the receiver.

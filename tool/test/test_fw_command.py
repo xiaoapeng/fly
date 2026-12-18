@@ -172,7 +172,7 @@ class CommandTests(unittest.TestCase):
 
 board_fw_result_t confirm(void) { return board_boot_confirm(); }
 """
-            command = [CC, "-std=c11", "-Werror", "-I", work, "-I", ROOT / "templates/features/mcuboot/include",
+            command = [CC, "-std=c11", "-Werror", "-I", work, "-I", ROOT / "templates/boards/shared/boot-api/include",
                        "-x", "c", "-fsyntax-only", "-"]
             subprocess.run(command, input=source, text=True, check=True)
             result = subprocess.run(command, input=source + "void receive(void) { board_update_init(); }",
@@ -188,11 +188,11 @@ board_fw_result_t confirm(void) { return board_boot_confirm(); }
             (work / "nsshell/nanosig.h").write_text(SHELL, encoding="ascii")
             (work / "nanosig/nanosig_module.h").write_text(
                 "#define ns_biz_module_export(a,b)\nenum { NS_OK, NS_E_INVAL };\n", encoding="ascii")
-            (work / "autoconf.h").write_text("#define CONFIG_PACKAGE_MCUBOOT_UPDATE 1\n", encoding="ascii")
+            (work / "autoconf.h").write_text("#define CONFIG_BOARD_UPDATE 1\n", encoding="ascii")
             (work / "test.c").write_text(HARNESS, encoding="ascii")
             binary = work / "test.exe"
             subprocess.run([CC, "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", work,
-                            "-I", ROOT / "templates/features/mcuboot/include",
+                            "-I", ROOT / "templates/boards/shared/boot-api/include",
                             "-I", ROOT / "templates/boards/shared/board-api/include",
                             "-I", ROOT / "package/mcuboot-shell",
                             work / "test.c", "-o", binary], check=True)

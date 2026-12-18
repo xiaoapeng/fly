@@ -1,8 +1,8 @@
 /**
  * @file update.h
- * @brief MCUboot 候选镜像接收与试启动申请。
+ * @brief 候选镜像接收与试启动申请。
  *
- * 启用 CONFIG_PACKAGE_MCUBOOT_UPDATE 后，在应用上下文串行调用。
+ * 启用 CONFIG_BOARD_UPDATE 后，在应用上下文串行调用。
  * 擦写和校验同步完成，调用返回后可复用输入缓冲区。不得在中断中调用。
  */
 
@@ -11,7 +11,7 @@
 
 #include "autoconf.h"
 
-#if defined(CONFIG_PACKAGE_MCUBOOT_UPDATE)
+#if defined(CONFIG_BOARD_UPDATE)
 
 #include <stdint.h>
 

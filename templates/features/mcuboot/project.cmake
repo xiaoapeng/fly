@@ -8,7 +8,6 @@ set(trusted_key "${CMAKE_CURRENT_LIST_DIR}/public.pem")
 include("${FLY_TOP_DIR}/package/mcuboot/engine.cmake")
 fly_add_mcuboot_engine(fly_boot APP "${FLY_PACK_TARGET}" PUBLIC_KEY "${trusted_key}")
 
-target_sources("${FLY_PACK_TARGET}" PRIVATE "${FLY_WORKSPACE_DIR}/app/biz/boot_confirm.c")
 set(FLY_RELEASE_VERSION_ENV FLY_MCUBOOT_VERSION CACHE INTERNAL "Release version override")
 set(FLY_MCUBOOT_VERSION "1.0.0+0" CACHE STRING "Signed application version")
 if(DEFINED ENV{FLY_MCUBOOT_VERSION})
