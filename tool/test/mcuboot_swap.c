@@ -1,4 +1,9 @@
 /* 控制页和候选镜像只在 Renode 测试模型中映射。 */
+#include <autoconf.h>
+#ifdef CONFIG_PACKAGE_SCHEDULER_FREERTOS
+#include <FreeRTOS.h>
+#include <task.h>
+#endif
 #include <nanosig/nanosig_module.h>
 #include <board/board.h>
 #include <board/boot.h>
@@ -24,6 +29,11 @@ static void report(board_fw_result_t result)
     control[3] = info.state;
     control[4] = result;
     control[5] = boot.state;
+#ifdef CONFIG_PACKAGE_SCHEDULER_FREERTOS
+    /* 只记录当前启动以来的低水位。复位后任务和堆都重新创建。 */
+    control[6] = uxTaskGetStackHighWaterMark(NULL);
+    control[7] = xPortGetMinimumEverFreeHeapSize();
+#endif
     control[0] = 0;
 }
 
