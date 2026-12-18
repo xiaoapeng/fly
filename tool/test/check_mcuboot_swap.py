@@ -36,6 +36,9 @@ def prepare(project, env):
     shutil.copyfile(Path(__file__).with_name("mcuboot_k4_sim.c"), project / "k4_sim.c")
     with (project / "CMakeLists.txt").open("a", encoding="utf-8") as cmake:
         cmake.write("""
+if(TARGET freertos-config)
+    target_compile_definitions(freertos-config INTERFACE INCLUDE_uxTaskGetStackHighWaterMark=1)
+endif()
 target_sources(fly_boot_engine PRIVATE k4_sim.c)
 foreach(target fly_boot fly_app)
     target_link_options(${target} PRIVATE "-Wl,--wrap=FLASH_CMD_EraseSector,--wrap=FLASH_CMD_ProgramPhrase")
@@ -71,7 +74,7 @@ endforeach()
     return images
 
 
-def exercise(project, env, renode, images):
+def exercise(project, env, renode, images, *, freertos):
     model = SDK / "templates/tools/renode"
     shutil.copyfile(model / "rtt_monitor.py", project / "monitor.py")
     flash = bytearray(b"\xff" * 0x200000)
@@ -97,7 +100,7 @@ def exercise(project, env, renode, images):
             for start, end in regions:
                 verify(start, flash[start:end])
         for address in (0x2005fff0, TEST_BASE, TEST_BASE + 8, TEST_BASE + 12, TEST_BASE + 16,
-                        TEST_BASE + 20, TEST_BASE + 36):
+                        TEST_BASE + 20, TEST_BASE + 36, TEST_BASE + 24, TEST_BASE + 28):
             script.append(f"sysbus ReadDoubleWord {address:#x}")
         stages.append((label, [3, 0, version, state, result, boot_state], interrupted))
 
@@ -179,13 +182,17 @@ def exercise(project, env, renode, images):
     log = run([renode, "--console", "--disable-gui", "--plain", "--config", "renode.config",
                "-e", "include @swap.resc"], cwd=project, env=env).replace("\r", "")
     words = [int(x, 16) for x in re.findall(r"^0x([0-9A-Fa-f]+)$", log, re.MULTILINE)]
-    width = len(stages[0][1]) + 1
+    width = len(stages[0][1]) + 3  # interrupted address, free stack words and heap bytes
     require(len(words) == width * len(stages), f"Incomplete Renode output: {log[-1200:]}")
     for index, (label, expected, interrupted) in enumerate(stages):
         row = words[width * index:width * (index + 1)]
+        row, stack, heap = row[:-2], row[-2], row[-1]
         require(row[:-1] == expected, f"{label}: expected {expected}, got {row}")
         require(not interrupted or row[-1] != 0, f"{label}: reset injection did not fire")
         detail = f", reset after write/erase at {row[-1]:#x}" if interrupted else ""
+        if freertos:
+            require(stack and heap, f"{label}: no FreeRTOS margin (stack={stack} words, heap={heap} bytes)")
+            detail += f", minimum free stack={stack} words, heap={heap} bytes"
         print(f"{label}: V{row[2]}, state={row[3]}, boot={row[5]}, result={row[4]}{detail}")
     actual = [(int(a, 16), h) for a, h in re.findall(r"FLY_BIN_VERIFIED ([0-9a-f]+) ([0-9a-f]{64})", log)]
     require(actual == checks, f"Flash readback failed: {log[-1200:]}")
@@ -200,6 +207,8 @@ def exercise(project, env, renode, images):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--template", choices=TEMPLATES, default=TEMPLATES[0],
+                        help="Use freertos-nanosig to report task stack and heap low-water marks")
     parser.add_argument("--renode", default="renode")
     parser.add_argument("--imgtool", default=os.environ.get("FLY_MCUBOOT_IMGTOOL") or shutil.which("imgtool"))
     args = parser.parse_args()
@@ -209,5 +218,5 @@ if __name__ == "__main__":
     env = dict(os.environ, FLY_GUIDANCE="0")
     env.pop("FLY_MCUBOOT_SIGNING_KEY", None)
     with TemporaryDirectory(prefix="fly-swap-") as folder:
-        project = generate(Path(folder).resolve(), env, TEMPLATES[0], enabled=True)
-        exercise(project, env, args.renode, prepare(project, env))
+        project = generate(Path(folder).resolve(), env, args.template, enabled=True)
+        exercise(project, env, args.renode, prepare(project, env), freertos=args.template == "freertos-nanosig")

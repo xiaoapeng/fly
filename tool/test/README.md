@@ -106,7 +106,9 @@ python3 tool/test/check_mcuboot_project.py --imgtool "$tools/imgtool/bin/imgtool
 python3 tool/test/check_mcuboot_swap.py --imgtool "$tools/imgtool/bin/imgtool" --renode /path/to/renode
 ```
 
-脚本在临时目录生成 FRDM-MCXN947 Core 0 裸机 nanosig 工程和一次性开发密钥。V1 至 V3 启用接收接口，用测试驱动替代默认的自动确认模块。驱动从 Renode 额外映射的内存读取候选镜像，直接调用[启动与固件接收接口](../../docs/reference/template-api.md#mcuboot-启动与固件接收)，分别检查启动状态、接收状态和 MCUboot 槽尾记录。
+默认生成裸机 nanosig 工程。加 `--template freertos-nanosig` 可在 V1 至 V3 的每一步读取应用任务最少剩余栈字数和整个 FreeRTOS 堆最少剩余字节数。两个数值从每次启动重新统计，任何一项为零时检查失败。测试驱动不含业务负载和 RTT Shell，仿真结果不能直接用来缩减实板的栈或堆。
+
+脚本在临时目录生成 FRDM-MCXN947 Core 0 工程和一次性开发密钥。V1 至 V3 启用接收接口，用测试驱动替代默认的自动确认模块。驱动从 Renode 额外映射的内存读取候选镜像，直接调用[启动与固件接收接口](../../docs/reference/template-api.md#mcuboot-启动与固件接收)，分别检查启动状态、接收状态和 MCUboot 槽尾记录。
 
 - 同钥签名但布局错误、签名损坏的镜像均不能进入试启动。待试启动和试运行期间接收器为空闲，`board_update_abort()` 返回 `BOARD_FW_E_BUSY`，不能取消升级。
 - 下载中断后仍运行 V1，安装中断后试启动 V2。V2 覆盖 `board_boot_self_test()`，首次确认返回 `BOARD_FW_E_SELF_TEST`，启动状态保持试运行，接收器仍空闲。自检通过后再次确认，重启保留 V2。未确认的 V3 在回退中断后恢复 V2。
