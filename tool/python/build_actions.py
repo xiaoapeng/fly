@@ -253,9 +253,10 @@ def execute(paths, args, *, cache, configure, build_target, started=None):
             output = BuildOutput() if pack_guided else None
             inspect_targets = request_package_targets(paths.cmake)
             known = configured_package_targets(paths.project, paths.cmake, build_type) if inspect_targets else None
-            # An unknown entry may be newly declared by CMake, for example
-            # through a glob whose new files are not yet in the previous reply.
-            force = known is None or target not in known
+            # 旧目录可能没有 File API 回复。复用已登记的包，仅为未知目标（如新增的子目录规则）强制配置。
+            if known is None:
+                known = _sdk_packages(paths, cache)
+            force = target not in known
             try:
                 configure(paths, build_type, force=force, guided=pack_guided)
             except (OSError, ValueError, CalledProcessError):

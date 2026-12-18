@@ -89,8 +89,12 @@ add_custom_target(custom_make_img
 """, encoding='utf-8')
                 rules = project / 'publishers.cmake'
                 rules.write_text(f"""
+set(version "0.1.0")
+if(DEFINED ENV{{FLY_TEST_VERSION}})
+    set(version "$ENV{{FLY_TEST_VERSION}}")
+endif()
 fly_add_firmware_image(app-release IMAGE_NAME fixture CHIP test
-    FIRMWARE_LIST "APP:1.0.0:0x0:0x1000:{(project / 'raw.bin').as_posix()}")
+    FIRMWARE_LIST "APP:${{version}}:0x0:0x1000:{(project / 'raw.bin').as_posix()}")
 """, encoding='utf-8')
 
                 def configure(_, build_type, *, force, guided):
@@ -112,6 +116,17 @@ fly_add_firmware_image(app-release IMAGE_NAME fixture CHIP test
                         'build_reporting.enabled', return_value=True), patch('user_guidance.enabled', return_value=True):
                     dispatcher.return_value.composition.actions = {}
                     dispatcher.return_value.artifact.side_effect = load_artifact
+                    # Existing CLI and direct CMake builds may have no File API reply.
+                    with patch.dict(os.environ, {'FLY_TEST_VERSION': '2.1.3'}):
+                        configure(paths, 'Debug', force=True, guided=False)
+                    args.target = 'app-release'
+                    with patch('build_actions.enabled', return_value=False), redirect_stderr(io.StringIO()), \
+                            redirect_stdout(io.StringIO()) as out:
+                        execute(paths, args, **callbacks)
+                    manifest = Path(json.loads(out.getvalue())['manifest_path'])
+                    self.assertEqual(json.loads(manifest.read_text())['partitions'][0]['version'], 'v2.1.3')
+
+                    args.target = 'typo'
                     with redirect_stderr(io.StringIO()) as stderr, self.assertRaises(MissingPackageTarget) as failure:
                         execute(paths, args, **callbacks)
                     self.assertEqual(failure.exception.returncode, 1 if generator == 'Ninja' else 2)
