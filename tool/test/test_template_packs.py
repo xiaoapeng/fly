@@ -51,6 +51,16 @@ class TemplateCompositionTests(unittest.TestCase):
         }), encoding="utf-8")
         self.registry[pack_id] = read_pack(path)
 
+    def test_optional_file_is_resolved_per_combination_without_mutating_registry(self):
+        self.make_pack("app/fixture", ["app/confirm.c"], app=self.app)
+        self.make_pack("tool/fixture", provides=["fixture/confirmation"])
+        app = self.registry["app/fixture"]
+        app.data["files"][0]["if_provided"] = "fixture/confirmation"
+        for extra in ([], ["tool/fixture"], []):
+            composition = from_registry(self.registry, self.selection + extra, {})
+            self.assertEqual(bool(composition.app.data["files"]), bool(extra))
+            self.assertEqual(len(app.data["files"]), 1)
+
     def test_shared_dependency_is_resolved_once_in_stable_order(self):
         shared, feature, tool = "support/shared", "support/feature", "tool/fixture"
         symbol = "CONFIG_FIXTURE_REQUIRED"
