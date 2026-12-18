@@ -27,7 +27,7 @@ def project_fingerprints(project, *, generated=True, config='defconfig', composi
     """Hash the build rules once, then bind them to the requested Kconfig input."""
     digest = sha256()
     paths = [project / 'fly.project.json', project / 'CMakeLists.txt', project / 'app/CMakeLists.txt',
-             project / 'board/board.cmake', project / 'Kconfig']
+             project / 'board/board.cmake', project / 'Kconfig', project / 'partitions.json']
     if not generated:
         # Persisted IDE bindings use the original source-only digest order.
         paths.append(project / config)

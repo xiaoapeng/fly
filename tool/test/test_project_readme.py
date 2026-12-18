@@ -68,6 +68,9 @@ class ProjectReadmeTests(unittest.TestCase):
 
     def test_firmware_without_tools_is_only_built_and_packaged(self):
         readme = self.generate()
+        self.assertIn("./build.sh partitions", readme)
+        self.assertIn("application-workflow.md#配置应用存储分区", readme)
+        self.assertNotIn("To change the firmware layout, start in", readme)
         for expected in ("./build.sh make-img", "build.bat make-img", "final BIN", "No run tool", "app/main.c"):
             self.assertIn(expected, readme)
         for expected in ("board/include/board/board.h", "board/include/board/log.h", 'target_sources("${FLY_PACK_TARGET}"'):

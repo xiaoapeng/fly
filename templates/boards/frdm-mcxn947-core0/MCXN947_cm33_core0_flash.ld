@@ -36,17 +36,16 @@ RPMSG_SHMEM_SIZE = DEFINED(__use_shmem__) ? 0x2000 : 0;
 TEXT_START = DEFINED(__app_origin__) ? __app_origin__ :
              DEFINED(__qspi_xip__) ? 0x80001000 : 0x00000000; /* flexspi boot image start with 0x80000000 */
 TEXT_SIZE = DEFINED(__app_size__) ? __app_size__ :
-            DEFINED(__qspi_xip__) ? 0x0FFFF000 : 0x000C0000; /* flexspi boot image offset at 0x80001000 */
+            DEFINED(__flash_capacity__) ? __flash_capacity__ :
+            DEFINED(__qspi_xip__) ? 0x0FFFF000 : 0x00200000; /* flexspi boot image offset at 0x80001000 */
 
 /* Specify the memory areas */
 MEMORY
 {
   m_interrupts          (RX)  : ORIGIN = TEXT_START, LENGTH = 0x00000400
   m_text                (RX)  : ORIGIN = TEXT_START + 0x00000400, LENGTH = TEXT_SIZE - 0x00000400
-  m_core1_image         (RX)  : ORIGIN = 0x000C0000, LENGTH = 0x00040000
   m_data                (RW)  : ORIGIN = 0x20000000, LENGTH = 0x0004E000 - RPMSG_SHMEM_SIZE
   rpmsg_sh_mem          (RW)  : ORIGIN = 0x2004E000 - RPMSG_SHMEM_SIZE, LENGTH = RPMSG_SHMEM_SIZE
-  m_flash1              (RX)  : ORIGIN = 0x00100000, LENGTH = 0x00100000
   m_sramx               (RW)  : ORIGIN = 0x04000000, LENGTH = 0x00018000
   m_flash_config        (RX)  : ORIGIN = 0x80000400, LENGTH = 0x00000200
   m_usb_sram            (RW)  : ORIGIN = 0x400BA000, LENGTH = 0x00001000
@@ -55,15 +54,6 @@ MEMORY
 /* Define output sections */
 SECTIONS
 {
-  /* section for storing the secondary core image */
-  .core1_code :
-  {
-     . = ALIGN(4) ;
-    KEEP (*(.core1_code))
-     *(.core1_code*)
-     . = ALIGN(4) ;
-  } > m_core1_image
-
   /* NOINIT section for rpmsg_sh_mem */
   .noinit_rpmsg_sh_mem (NOLOAD) : ALIGN(4)
   {

@@ -264,7 +264,11 @@ def maintenance(composition, host):
         f"[Upgrade the SDK]({FLY_GUIDES}/sdk-setup-upgrade.md) · "
         f"[Build directly with CMake]({FLY_GUIDES}/application-workflow.md#直接运行-cmake)",
     ]
-    if not host:
+    if any(item["destination"] == "partitions.json" for item in composition.board.data["files"]):
+        result.append(f"Edit [`partitions.json`](partitions.json) to allocate Flash. "
+                      f"[Storage guide]({FLY_GUIDES}/application-workflow.md#配置应用存储分区). "
+                      "Append new entries to keep existing addresses stable. Reordering entries can move data.")
+    elif not host:
         result.append(f"To change the firmware layout, start in [`CMakeLists.txt`](CMakeLists.txt) "
                       f"and follow the [partition guide]({FLY_GUIDES}/application-workflow.md#配置固件分区).")
     if any("artifact" in action["inputs"] for action in composition.actions.values()):

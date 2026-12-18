@@ -488,6 +488,8 @@ def main():
     
     subparsers = parser.add_subparsers(dest='command', help='Command to execute.', required=False)
     subparsers.add_parser('prepare', help='Generate Kconfig output and report the build interpreter.')
+    partitions_help = 'Validate partitions.json and show the Flash layout without building.'
+    subparsers.add_parser('partitions', help=partitions_help, description=partitions_help)
 
     # Subparser for menuconfig
     parser_menuconfig = subparsers.add_parser('menuconfig', help='Open menuconfig UI.')
@@ -566,6 +568,8 @@ def main():
         launch_dir = Path.cwd()
         enter_application(paths.project, launch_dir)
         os.chdir(paths.project)
+        if args.command == 'partitions':
+            return subprocess.call([sys.executable, sdk / 'tool/python/partitions.py', '--project', paths.project])
         tool_paths = load_env(paths.sdk)
         if args.command == 'distclean':
             with build_tree_lock(paths.project):

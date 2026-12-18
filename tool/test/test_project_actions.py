@@ -80,6 +80,21 @@ class ActionContracts(unittest.TestCase):
             'label': name, 'files': [], **data,
         })
 
+    def test_partition_changes_invalidate_build_rules_symbols_and_ide_bindings(self):
+        from project_actions import project_fingerprints
+
+        layout = self.root / 'partitions.json'
+        write_json(layout, {'storage': {'params': '64K'}})
+        original = layout.stat().st_mtime_ns
+        rules, symbols = project_fingerprints(self.root, config='build/config/.config')
+        _, binding = project_fingerprints(self.root, generated=False)
+        write_json(layout, {'storage': {'params': '32K'}})
+        os.utime(layout, ns=(original, original))
+        new_rules, new_symbols = project_fingerprints(self.root, config='build/config/.config')
+        self.assertNotEqual(rules, new_rules)
+        self.assertNotEqual(symbols, new_symbols)
+        self.assertNotEqual(binding, project_fingerprints(self.root, generated=False)[1])
+
     def test_action_index_tracks_build_directory_and_configuration(self):
         from build import BuildPaths, action_index_changed
         from project_actions import project_fingerprints, write_index

@@ -66,7 +66,7 @@ class BoardProfileTests(unittest.TestCase):
         for suffix in (":boot-080", ":boot-64", ":boot-0", ":boot-81"):
             with self.subTest(suffix=suffix), self.assertRaises(ValueError):
                 layout_profile(base + suffix, 512 * 1024)
-        for slot in (0, 8192, 512 * 1024 + 1, 704 * 1024):
+        for slot in (0, 8192, 512 * 1024 + 1, 952 * 1024):
             with self.subTest(slot=slot), self.assertRaises(ValueError):
                 layout_profile(base + ":boot-80", slot)
 
@@ -178,7 +178,7 @@ fly_add_mcuboot_image(signed_app TARGET fly_app VERSION 1.2.3+4
                                           header_size=1024, slot_size=262144, align=16, trailer_size=8192,
                                           boot_address=0x8000, boot_capacity=0x8000, primary_address=0x10000)))
         for layout, slot, expected in (
-            (frdm, 720896, f"v1|{frdm}|1024|720896|16|8192".encode("ascii")),
+            (frdm, 983040, f"v1|{frdm}|1024|983040|16|8192".encode("ascii")),
             ("test:second", 262144, b"v1|test:second|1024|262144|16|8192"),
         ):
             with self.subTest(layout=layout):
