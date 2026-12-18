@@ -24,6 +24,8 @@ code --install-extension llvm-vs-code-extensions.vscode-clangd
 
 也可以在命令面板执行 **CMake: Select a Kit**，选择 **FLY** 后执行 **CMake: Configure**。CMake Tools 和应用脚本都从应用根目录配置，并使用 `build/cmake/`。使用 **CMake: Build** 编译，可选择 `default_make_img` 目标打包。
 
+换目录或克隆应用后，运行 **FLY: Configure** 重新生成本机调试绑定。FLY 会清理缺少绑定且仍与生成模板完全匹配的旧调试任务，保留用户修改过的条目。
+
 如果已有带注释的 VS Code 配置，FLY 会保留原文件并在 `.vscode/` 下生成 `fly-*.json`，供手动合并。
 
 ## 调试

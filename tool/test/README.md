@@ -30,6 +30,8 @@ python3 tool/test/check_standalone_projects.py --matrix config
 
 ### 复现 CI 作业
 
+**宿主失败排查**　`--matrix host` 分开报告环境诊断、编译链接和启动结果。`doctor` 失败后仍尝试构建，构建失败时跳过启动。任一阶段失败都会使矩阵失败。CMake 版本探测输出包含耗时，排查超时时请对照日志中的实际路径和 CI 后续启动耗时。
+
 **PR**　`kconfig` 用 `--matrix config` 检查全部兼容组合。复现 `arm-build` 时先跑[单元测试](#单元测试与实板验证)，再运行不带参数的脚本检查 FRDM 三个模板。Linux 和 Windows 分别运行 `--matrix host`。macOS 开发机可用同一命令本地验证。每个 PR 还会单独运行[首页快速开始](#quick-start)。
 
 ```sh
