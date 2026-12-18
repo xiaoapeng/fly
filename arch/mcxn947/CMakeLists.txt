@@ -162,3 +162,25 @@ target_sources(arch-mcxn947-core0 PRIVATE
     "${mcxn947_device_dir}/drivers/fsl_edma_soc.c"
     ${mcxn947_core_driver_sources}
 )
+
+# 在板卡配置阶段为已有 APP 或 MCUboot 引擎目标链接 K4 驱动。
+# 仅首次调用时获取源码并创建静态库，普通应用没有存储分区时无需调用。
+function(fly_link_mcxn947_flash target)
+    if(NOT TARGET mcxn947-flash)
+        fly_fetch_git_project(mcuboot-mcx-flash
+            GIT_REPOSITORY "https://github.com/nxp-mcuxpresso/mcuxsdk-core.git"
+            GIT_TAG "2893c6df8c59f5763476300b584907c4d59ff2e2"
+            SPARSE_PATHS drivers/flash_k4
+            SOURCE_DIR_VAR flash_source)
+        set(k4_dir "${flash_source}/drivers/flash_k4")
+        add_library(mcxn947-flash STATIC
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/mcx_flash.c" "${k4_dir}/fsl_k4_controller.c")
+        target_compile_options(mcxn947-flash PRIVATE -Os -g)
+        target_include_directories(mcxn947-flash PUBLIC
+            "${CMAKE_CURRENT_FUNCTION_LIST_DIR}" "${k4_dir}"
+            "$<TARGET_PROPERTY:arch-mcxn947-core0,INTERFACE_INCLUDE_DIRECTORIES>")
+        target_compile_definitions(mcxn947-flash PUBLIC FLASH_DRIVER_IS_FLASH_RESIDENT=1
+            "$<TARGET_PROPERTY:arch-mcxn947-core0,INTERFACE_COMPILE_DEFINITIONS>")
+    endif()
+    target_link_libraries(${target} mcxn947-flash)
+endfunction()

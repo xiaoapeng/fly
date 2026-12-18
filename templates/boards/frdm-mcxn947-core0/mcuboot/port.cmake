@@ -1,24 +1,15 @@
 include("${CMAKE_CURRENT_LIST_DIR}/layout.cmake")
 
 function(fly_configure_mcuboot_port name engine app)
-    fly_fetch_git_project(mcuboot-mcx-flash
-        GIT_REPOSITORY "https://github.com/nxp-mcuxpresso/mcuxsdk-core.git"
-        GIT_TAG "2893c6df8c59f5763476300b584907c4d59ff2e2"
-        SPARSE_PATHS drivers/flash_k4
-        SOURCE_DIR_VAR flash_source)
-    set(k4_dir "${flash_source}/drivers/flash_k4")
+    fly_link_mcxn947_flash(${engine})
     set(dir "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
     set(output "${CMAKE_CURRENT_BINARY_DIR}/mcuboot")
     configure_file("${dir}/layout.h.in" "${output}/layout.h" @ONLY)
     configure_file("${dir}/boot.ld.in" "${output}/boot.ld" @ONLY)
 
-    target_sources(${engine} PRIVATE
-        "${FLY_TOP_DIR}/arch/mcxn947/mcuboot/flash.c" "${k4_dir}/fsl_k4_controller.c")
+    target_sources(${engine} PRIVATE "${FLY_TOP_DIR}/arch/mcxn947/mcuboot/flash.c")
     # 上游 csupport 也提供 mcuboot_config，同名头文件必须优先使用板卡配置。
-    target_include_directories(${engine} BEFORE PUBLIC "${dir}" "${k4_dir}"
-        "$<TARGET_PROPERTY:arch-mcxn947-core0,INTERFACE_INCLUDE_DIRECTORIES>")
-    target_compile_definitions(${engine} PUBLIC FLASH_DRIVER_IS_FLASH_RESIDENT=1
-        "$<TARGET_PROPERTY:arch-mcxn947-core0,INTERFACE_COMPILE_DEFINITIONS>")
+    target_include_directories(${engine} BEFORE PUBLIC "${dir}")
 
     target_sources(${name} PRIVATE "${dir}/boot.c")
     # 布局和向量校验始终生效，只有记录拒绝原因的包装函数依赖 RTT。
