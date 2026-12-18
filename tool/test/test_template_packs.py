@@ -198,6 +198,24 @@ class TemplateCompositionTests(unittest.TestCase):
                 self.assertIn(second, errors.getvalue())
                 self.assertFalse(output.parent.exists())
 
+    def test_scaffold_python_cache_stays_in_sdk(self):
+        sdk = self.root / "sdk"
+        scripts = sdk / "templates/scaffold/tool/python"
+        shutil.copytree(SCAFFOLD, sdk / "templates/scaffold")
+        (scripts / "__pycache__").mkdir(exist_ok=True)
+        (scripts / "__pycache__/local.pyc").touch()
+        (scripts / "stale.pyc").touch()
+        output = self.root / "fixture"
+        args = Namespace(name="fixture", board="fixture", template="fixture", pack=None,
+                         no_tools=True, default=[], output=output)
+        with patch("project_new.for_board", return_value=Namespace(host_system="Linux")), \
+                redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+            self.assertEqual(run(sdk, self.registry, args), 0)
+        self.assertTrue((output / "tool/python/setup_fly.py").is_file())
+        self.assertFalse((output / "tool/python/__pycache__").exists())
+        self.assertFalse((output / "tool/python/stale.pyc").exists())
+        self.assertTrue((scripts / "__pycache__/local.pyc").exists())
+
     def test_failed_copy_cleans_partial_project_and_a_retry_can_generate(self):
         first, second = "app/shared.c", "app/mid/log.c"
         self.make_pack("app/fixture", [first, second], app=self.app)
