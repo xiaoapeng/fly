@@ -171,7 +171,7 @@ class ProjectTests(unittest.TestCase):
         private = project / ".fly-dev-keys/private.pem"
         public = project / "mcuboot/public.pem"
         verify = runpy.run_path(str(SDK / "package/mcuboot/mcuboot_image.py"))["verify_image"]
-        layout = "fly:frdm-mcxn947-core0:offset-v2"
+        layout = "fly:frdm-mcxn947-core0:offset"
         profile = layout_profile(layout)
         self.assertIsNotNone(profile)
         info = dict(header_size=0x400, slot_size=0x30000, align=16, version="1.0.0+0",

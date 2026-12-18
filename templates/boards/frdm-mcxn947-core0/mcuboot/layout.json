@@ -1,5 +1,5 @@
 {
-  "id": "fly:frdm-mcxn947-core0:offset-v2",
+  "id": "fly:frdm-mcxn947-core0:offset",
   "tlv_format": "geometry-v1",
   "chip": "MCXN947",
   "boot_address": 0,

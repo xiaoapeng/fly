@@ -13,7 +13,7 @@ The Bootloader trusts `mcuboot/public.pem`. A new key cannot restore the old tru
 **Back up board data before switching from a plain APP.** On FRDM-MCXN947 Core 0, this layout
 reserves `[0x0, 0x40000)` for BOOT and the primary slot and `[0x100000, 0x132000)` for updates.
 Move any settings or calibration data out of these regions and prepare erased swap status before
-loading the full `default` package. When migrating from offset-v1, install BOOT and APP together with the original signing key.
+loading the full `default` package. When changing the signed layout ID, install BOOT and APP together with the original signing key.
 To switch back to a plain APP, package and flash it from the plain project.
 
 ## Package the next version

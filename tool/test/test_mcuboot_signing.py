@@ -145,7 +145,7 @@ class SignedFirmwareTests(ArmFixture):
 
     def test_bound_layout_tlv_and_boot_target_fallback(self):
         verify = runpy.run_path(str(SDK / "package/mcuboot/mcuboot_image.py"))["verify_image"]
-        frdm = "fly:frdm-mcxn947-core0:offset-v2"
+        frdm = "fly:frdm-mcxn947-core0:offset"
         fixture = CMAKE.split("fly_add_mcuboot_image(")[0] + """
 add_custom_target(boot)
 set_target_properties(boot PROPERTIES FLY_FIRMWARE_IMAGES_TARGET boot
