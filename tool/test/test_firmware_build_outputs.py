@@ -140,6 +140,18 @@ fly_add_firmware_image(optional IMAGE_NAME fixture CHIP chip
                 self.run_cmake("--build", build, "-j", "2")
                 self.assertEqual({path: path.stat().st_mtime_ns for path in artifacts}, mtimes)
 
+                # A stripped ELF alone cannot recreate DWARF. Exercise both a
+                # normal build and direct packaging of a renamed nested ELF.
+                for target, symbols in (("all", debug), ("mixed_make_img", nested_debug)):
+                    original = symbols.read_bytes()
+                    symbols.unlink()
+                    self.run_cmake("--build", build, "--target", target, "-j", "2")
+                    self.assertEqual(symbols.read_bytes(), original)
+                mtimes = {path: path.stat().st_mtime_ns for path in (*artifacts, nested_elf, nested_debug)}
+                for target in ("default_make_img", "mixed_make_img"):
+                    self.run_cmake("--build", build, "--target", target, "-j", "2")
+                self.assertEqual({path: path.stat().st_mtime_ns for path in mtimes}, mtimes)
+
 
 if __name__ == "__main__":
     unittest.main()
