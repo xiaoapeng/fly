@@ -104,6 +104,8 @@ python3 tool/test/check_mcuboot_project.py --imgtool "$tools/imgtool/bin/imgtool
 
 ```sh
 python3 tool/test/check_mcuboot_swap.py --imgtool "$tools/imgtool/bin/imgtool" --renode /path/to/renode
+# 80 KiB BOOT、512 KiB 双槽，同时核对主槽后空闲区和 Flash 尾部
+python3 tool/test/check_mcuboot_swap.py --imgtool "$tools/imgtool/bin/imgtool" --renode /path/to/renode --custom-layout
 ```
 
 默认生成裸机 nanosig 工程。加 `--template freertos-nanosig` 可在 V1 至 V3 的每一步读取应用任务最少剩余栈字数和整个 FreeRTOS 堆最少剩余字节数。两个数值从每次启动重新统计，任何一项为零时检查失败。测试驱动不含业务负载和 RTT Shell，仿真结果不能直接用来缩减实板的栈或堆。
