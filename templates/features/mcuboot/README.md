@@ -10,10 +10,16 @@ Keep a secure offline backup of your original private key. The generated develop
 your own private key, set `FLY_MCUBOOT_SIGNING_KEY` to its absolute path again for signing.
 The Bootloader trusts `mcuboot/public.pem`. A new key cannot restore the old trust relationship.
 
-**Back up board data before switching from a plain APP.** On FRDM-MCXN947 Core 0, this layout
-reserves `[0x0, 0x40000)` for BOOT and the primary slot and `[0x100000, 0x132000)` for updates.
-Move any settings or calibration data out of these regions and prepare erased swap status before
-loading the full `default` package. When changing the signed layout ID, install BOOT and APP together with the original signing key.
+FRDM-MCXN947 Core 0 defaults to a 64 KiB BOOT and two 704 KiB image slots.
+The secondary area needs an extra 8 KiB swap sector. This leaves 312 KiB at the end of Flash.
+Set `APP_MCUBOOT_BOOT_KIB` or `APP_MCUBOOT_SLOT_KIB` at the top of `mcuboot/project.cmake`
+in multiples of 8 KiB. With only BOOT set, each slot gets 768 KiB minus BOOT.
+After packaging, check the resolved byte ranges in `build/cmake/mcuboot/layout.json`.
+
+**Back up board data before switching layouts.** The default ranges are
+`[0x0, 0xC0000)` and `[0x100000, 0x1B2000)`. Move settings and calibration data out
+of the selected ranges, erase swap status and install the full `default` package
+with the original signing key whenever the layout changes.
 To switch back to a plain APP, package and flash it from the plain project.
 
 ## Package the next version

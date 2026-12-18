@@ -93,15 +93,17 @@ def verify_boot_vectors(binary):
                 f"MCXN947 BOOT reserved vector at {offset:#x} must be zero")
 
 
-def signed_release(project, target, version, secret, env):
+def signed_release(project, target, version, secret, env, *, boot_kib=64, slot_kib=704):
     path, manifest, archive = current(project, target)
     parts = {part["name"]: part for part in manifest["partitions"]}
     require(set(parts) == ({"APP", "BOOT"} if target == "default" else {"APP"}),
             f"Unexpected partitions for {target}: {sorted(parts)}")
     app = parts["APP"]
-    require(int(app["address"], 16) == 0x10000 and int(app["objcopy"]["load_address"], 16) == 0x10400,
+    primary = boot_kib * 1024
+    require(int(app["address"], 16) == primary and int(app["objcopy"]["load_address"], 16) == primary + 0x400,
             "Signed APP slot or ELF load address changed")
-    require(app["bin"]["path"] == "APP.signed.bin" and app["mcuboot"]["slot_size"] == app["capacity"],
+    require(app["bin"]["path"] == "APP.signed.bin"
+            and app["mcuboot"]["slot_size"] == app["capacity"] == slot_kib * 1024,
             "The signed APP is missing or has the wrong slot capacity")
     require(app["version"] == f"v{version[0]}.{version[1]}.{version[2]}+{version[3]}",
             f"Wrong APP manifest version: {app['version']}")
@@ -122,7 +124,7 @@ def signed_release(project, target, version, secret, env):
         boot = parts["BOOT"]
         boot_image = payload.manifest_file(path, boot["bin"]).read_bytes()
         verify_boot_vectors(boot_image)
-        require(int(boot["address"], 16) == 0 and "mcuboot" not in boot
+        require(int(boot["address"], 16) == 0 and boot["capacity"] == primary and "mcuboot" not in boot
                 and boot_image == (build_dir / "fly_boot.bin").read_bytes(),
                 "Factory BOOT differs from the unmodified linked bootloader")
     require(all({"elf", "debug_file"} <= set(part["symbols"]) for part in parts.values()),
@@ -134,9 +136,38 @@ def signed_release(project, target, version, secret, env):
 def verify_offline_archive(archive_path, manifest_path, partitions, secret):
     verify_zip(archive_path, manifest_path, partitions, secret)
     with ZipFile(archive_path) as archive:
-        script = archive.read("download.jlink")
-        require(b'loadfile "APP.signed.bin" 0x10000' in script and b'loadfile "BOOT.bin" 0x0' in script,
+        lines = archive.read("download.jlink").decode().splitlines()
+        require([line for line in lines if line.startswith("loadfile ")] ==
+                [f'loadfile "{part["bin"]["path"]}" {part["address"]}' for part in partitions.values()],
                 "Offline export uses the wrong signed APP or BOOT addresses")
+        if "BOOT" not in partitions:
+            meta = partitions["APP"]["mcuboot"]
+            require(f'// BOOT 0x0 {meta["boot_size"]} {meta["boot_sha256"]}' in lines,
+                    "APP-only export did not require the matching installed BOOT")
+
+
+def verify_layout_overrides(project, env, secret):
+    script = project / "mcuboot/project.cmake"
+    original = script.read_text()
+    boot = "set(APP_MCUBOOT_BOOT_KIB 80)\n"
+    script.write_text(boot + original)
+    build(project, env, "--no-export")
+    signed_release(project, "default", (1, 0, 0, 0), secret, env, boot_kib=80, slot_kib=688)
+
+    script.write_text(boot + "set(APP_MCUBOOT_SLOT_KIB 512)\n" + original)
+    for target in ("default", "app-only"):
+        result = json.loads(build(project, env, target, "--via", "jlink").strip().splitlines()[-1])
+        path, parts, _ = signed_release(project, target, (1, 0, 0, 0), secret, env, boot_kib=80, slot_kib=512)
+        verify_offline_archive(Path(result["archive_path"]), path, parts, secret)
+
+    for setting in ("BOOT_KIB 81", "SLOT_KIB 513", "SLOT_KIB 712"):
+        script.write_text(f"set(APP_MCUBOOT_{setting})\n" + original)
+        output = run(["cmake", "-S", ".", "-B", "build/cmake"], cwd=project, env=env, expected_failure=True)
+        require("APP_MCUBOOT" in output, f"Unexpected failure rejecting {setting}")
+    script.write_text(original)
+    build(project, env, "--no-export")
+    signed_release(project, "default", (1, 0, 0, 0), secret, env)
+    print("MCUboot: automatic and explicit slot size, offline exports, invalid layouts and reset PASS", flush=True)
 
 
 def verify_generated_signed_project(root, env, template):
@@ -170,6 +201,8 @@ def verify_generated_signed_project(root, env, template):
     run(["cmake", "-S", ".", "-B", "build/cmake", "-U", "FLY_MCUBOOT_VERSION"], cwd=project, env=env)
     build(project, env, "--no-export")
     signed_release(project, "default", (1, 0, 0, 0), secret, env)
+    if template == TEMPLATES[0]:
+        verify_layout_overrides(project, env, secret)
 
     # Force historical export to recreate the provider ZIP without the private key.
     auto_zip.unlink()

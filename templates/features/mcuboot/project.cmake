@@ -1,3 +1,6 @@
+# 可选分区容量（KiB），未设置时采用板卡默认值。主槽与次槽使用相同的镜像容量。
+# set(APP_MCUBOOT_BOOT_KIB 80)
+# set(APP_MCUBOOT_SLOT_KIB 512)
 include("${FLY_TOP_DIR}/package/mcuboot/mcuboot.cmake")
 get_property(board_port TARGET "${FLY_PACK_TARGET}" PROPERTY FLY_BOARD_MCUBOOT_PORT)
 if(NOT board_port)

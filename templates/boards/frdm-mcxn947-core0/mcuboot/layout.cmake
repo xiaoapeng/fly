@@ -1,6 +1,17 @@
 # FRDM-MCXN947 core 0, internal Flash. Offset swap reserves sector 0 of slot 1.
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/layout.json")
-file(READ "${CMAKE_CURRENT_LIST_DIR}/layout.json" _layout)
+set(_profile "${CMAKE_CURRENT_LIST_DIR}/layout.json")
+set(_resolver "${FLY_TOP_DIR}/tool/python/mcuboot_layouts.py")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_profile}" "${_resolver}")
+# 签名、链接和离线校验共用同一套容量计算。配置值只从当前应用读取。
+set(_sizes)
+foreach(part IN ITEMS BOOT SLOT)
+    if(DEFINED APP_MCUBOOT_${part}_KIB)
+        list(APPEND _sizes "--${part}=${APP_MCUBOOT_${part}_KIB}")
+    endif()
+endforeach()
+execute_process(COMMAND "${Python3_EXECUTABLE}" -B "${_resolver}" "${_profile}" ${_sizes}
+    OUTPUT_VARIABLE _layout COMMAND_ERROR_IS_FATAL ANY)
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mcuboot/layout.json" CONTENT "${_layout}" @ONLY)
 string(JSON FLY_MCUBOOT_LAYOUT GET "${_layout}" id)
 string(JSON FLY_MCUBOOT_ALIGN GET "${_layout}" align)
 foreach(field IN ITEMS boot_address boot_capacity primary_address secondary_address header_size

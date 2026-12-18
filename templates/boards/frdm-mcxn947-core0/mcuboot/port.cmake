@@ -35,7 +35,7 @@ function(fly_configure_mcuboot_port name engine app)
     endif()
     set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS "${output}/boot.ld")
     set_property(TARGET ${name} PROPERTY FLY_MCUBOOT_LAYOUT "${FLY_MCUBOOT_LAYOUT}")
-    set_property(TARGET ${name} PROPERTY FLY_MCUBOOT_LAYOUT_PROFILE "${dir}/layout.json")
+    set_property(TARGET ${name} PROPERTY FLY_MCUBOOT_LAYOUT_PROFILE "${output}/layout.json")
 
     target_sources(${app} PRIVATE "${dir}/app_port.c")
     target_link_options(${app} BEFORE PRIVATE

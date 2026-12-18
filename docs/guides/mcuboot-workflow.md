@@ -26,13 +26,35 @@ cd ..\fly-project\signed-demo
 - 若在生成之前已把 `FLY_MCUBOOT_SIGNING_KEY` 设为现有未加密 ECDSA-P256 私钥的绝对路径，生成器会导出并固定对应公钥。之后签名时也应提供原私钥。BOOT 从应用的 `mcuboot/public.pem` 获取信任公钥，安装包和历史归档可以保存公钥。生成新私钥无法恢复原有设备的签名信任。
 - 项目使用官方 `imgtool==2.5.0`。缺少工具且启用了自动设置时，生成器会把它装进 SDK 的 `.venv`。离线环境可提前安装相同版本，再用 `FLY_MCUBOOT_IMGTOOL` 提供可执行文件的绝对路径。 [工具安装与配置](../../package/mcuboot/README.md#安装工具) · [imgtool 官方说明](https://docs.mcuboot.com/imgtool.html)
 
+## 配置分区大小
+
+[FRDM 默认布局](../../templates/boards/frdm-mcxn947-core0/mcuboot/layout.json)将主槽排到 Core 1 预留区之前，次槽从第二个 Flash Bank 开始。下表的结束地址不包含在分区内。
+
+| 区域 | 地址范围 | 容量 |
+| --- | --- | ---: |
+| BOOT | `0x000000–0x010000` | 64 KiB |
+| 主槽 | `0x010000–0x0C0000` | 704 KiB |
+| Core 1 预留 | `0x0C0000–0x100000` | 256 KiB |
+| offset 交换扇区 | `0x100000–0x102000` | 8 KiB |
+| 次槽镜像区 | `0x102000–0x1B2000` | 704 KiB |
+| 尾部未分配 | `0x1B2000–0x200000` | 312 KiB |
+
+次槽含交换扇区共占 712 KiB。每个镜像区末尾保留 8 KiB 状态区，签名镜像最多 696 KiB，含 1 KiB 头和签名等元数据。尾部空间未自动擦除或配置为存储区。
+
+需要调整时，在应用的 `mcuboot/project.cmake` 开头按需设置一项或两项。以下示例将 BOOT 改为 80 KiB，两个镜像区各改为 512 KiB。
+
+```cmake
+set(APP_MCUBOOT_BOOT_KIB 80)
+set(APP_MCUBOOT_SLOT_KIB 512)
+```
+
+容量按 8 KiB 对齐，BOOT 和主槽合计不能超过 768 KiB，镜像区必须大于状态区。只改 BOOT 时，主槽自动填满 Core 1 之前的剩余空间，次槽镜像区随主槽调整。显式缩小槽位会在主槽与 Core 1 之间留下空闲区。执行 `./build.sh make-img` 后，在 `build/cmake/mcuboot/layout.json` 核对最终地址和字节数。
+
+**更改布局前备份原签名私钥和板上数据。** 从旧的 192 KiB 槽迁移到默认布局时，先移走 `[0x40000, 0xC0000)` 和 `[0x132000, 0x1B2000)` 内的业务数据，升级会擦写这些区域。使用原密钥重新构建并安装完整 BOOT + APP，不能直接下发新布局的 APP。
+
 ## 首次构建与烧录
 
 默认签名版本为 `1.0.0+0`，格式为 `MAJOR.MINOR.REVISION+BUILD`。在应用目录运行 `./build.sh make-img`，生成包含 BOOT 和 APP 的通用包及 J-Link 离线 ZIP。也可以在配置后分别构建 `fly_boot` 和 `fly_app`，例如 `cmake --build build/cmake --target fly_boot`。
-
-**迁移前先核对数据布局并备份。** 本示例占用 BOOT 和主槽 `[0x0, 0x40000)`，升级时还会使用次槽 `[0x100000, 0x132000)`。如果普通工程在这些区域保存了配置、校准值或其他持久化数据，先迁移数据再烧录。工具不能自动区分旧程序与业务数据。
-
-[FRDM 布局](../../templates/boards/frdm-mcxn947-core0/mcuboot/layout.json)把次槽放在第二个 Flash Bank 的起点。主槽之后的 `[0x40000, 0xC0000)` 有 512 KiB，示例未分配给镜像。随后 `[0xC0000, 0x100000)` 的 256 KiB 由[链接脚本](../../templates/boards/frdm-mcxn947-core0/MCXN947_cm33_core0_flash.ld)预留给 Core 1。次槽首个 8 KiB 扇区供交换，候选镜像从 `0x102000` 写入。次槽后的 `[0x132000, 0x200000)` 还有 824 KiB。上述未分配区域不代表已擦除，使用前须核对产品的数据布局。
 
 从普通工程切换到 MCUboot 时，使用完整的 `default` 包。首次安装前按产品的烧录流程准备主槽和次槽，确保交换状态区已擦除。J-Link 直烧按归档地址写入分区，不额外清理槽尾。切回普通应用时，在普通工程中运行 `./build.sh make-img` 和 `./build.sh flash-run`。再次启用 MCUboot 时使用完整包。
 
