@@ -520,7 +520,7 @@ fly_add_firmware_image(bundle
     IMAGE_NAME "${FLY_FIRMWARE_NAME}"
     CHIP "${FLY_BOARD_CHIP}"
     FIRMWARE_LIST
-        "APP:${FLY_FIRMWARE_VERSION}:${FLY_FLASH_ADDRESS}:${FLY_FLASH_SIZE}:fly_app.bin"
+        "APP:${FLY_FIRMWARE_VERSION}:${FLY_FLASH_ADDRESS}:0x100000:fly_app.bin"
         "BOOT:1.2.3:0x00100000:${TEST_BOOT_CAPACITY}:${boot_bin}"
     SYMBOLS APP fly_app
     DEPENDS fly_app test_bootloader

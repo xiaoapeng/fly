@@ -9,7 +9,7 @@ import re
 import shutil
 from tempfile import TemporaryDirectory
 
-from check_mcuboot_project import SDK, TEMPLATES, build, current, generate, require, run
+from check_mcuboot_project import SDK, TEMPLATES, build, current, generate, require, run, write_layout
 from firmware_elf import ElfImage
 from mcuboot_layouts import layout_profile
 
@@ -33,9 +33,7 @@ def install_driver(project, source):
 
 def prepare(project, env, *, custom_layout):
     if custom_layout:
-        script = project / "mcuboot/project.cmake"
-        script.write_text("set(APP_MCUBOOT_SLOT_KIB 512)\nset(APP_MCUBOOT_BOOT_KIB 80)\n"
-                          + script.read_text(encoding="utf-8"), encoding="utf-8")
+        write_layout(project, boot="80K", slot="512K", storage={"params": "64K", "logs": "128K"})
     originals = {path: path.read_bytes() for path in (project / "defconfig", project / "app/biz/boot_confirm.c")}
     install_driver(project, "mcuboot_swap.c")
     shutil.copyfile(Path(__file__).with_name("mcuboot_k4_sim.c"), project / "k4_sim.c")
@@ -59,7 +57,7 @@ endforeach()
             app = parts["APP"]
             meta = app["mcuboot"]
             primary = int(app["address"], 16)
-            boot_kib, slot_kib = (80, 512) if custom_layout else (64, 704)
+            boot_kib, slot_kib = (80, 512) if custom_layout else (64, 960)
             require(primary == parts["BOOT"]["capacity"] == boot_kib * 1024
                     and app["capacity"] == meta["slot_size"] == slot_kib * 1024,
                     f"Expected {boot_kib} KiB BOOT and {slot_kib} KiB slot, got {primary} and {app['capacity']} bytes")
@@ -97,11 +95,11 @@ def exercise(project, env, renode, images, primary, meta, *, freertos):
     sector, slot = meta["trailer_size"], meta["slot_size"]
     secondary = layout_profile(meta["layout"], slot)["secondary_address"]
     candidate = secondary + sector
-    require(secondary == 0x100000 and sector == 8192, "Unexpected Core 1 boundary or offset sector")
+    require(secondary == 0x100000 and sector == 8192, "Unexpected Bank 1 boundary or offset sector")
     print(f"APP at {primary:#x}, candidate at {candidate:#x}, {slot // 1024} KiB slots")
-    regions = [(0xc0000, secondary), (candidate + slot, len(flash))]
-    if primary + slot < 0xc0000:
-        regions.append((primary + slot, 0xc0000))
+    regions = [(candidate + slot, len(flash))]
+    if primary + slot < secondary:
+        regions.append((primary + slot, secondary))
     for start, end in regions:
         flash[start:end] = hashlib.shake_256(str(start).encode()).digest(end - start)
     (project / "seed.bin").write_bytes(flash)
@@ -242,7 +240,7 @@ if __name__ == "__main__":
     parser.add_argument("--template", choices=TEMPLATES, default=TEMPLATES[0],
                         help="Use freertos-nanosig to report task stack and heap low-water marks")
     parser.add_argument("--custom-layout", action="store_true",
-                        help="Exercise an 80 KiB BOOT and 512 KiB slots, including the gap before Core 1")
+                        help="Exercise an 80 KiB BOOT and 512 KiB slots, including storage and free space")
     parser.add_argument("--renode", default="renode")
     parser.add_argument("--imgtool", default=os.environ.get("FLY_MCUBOOT_IMGTOOL") or shutil.which("imgtool"))
     args = parser.parse_args()

@@ -127,6 +127,38 @@ quick-demo_firmware_Release_default_APP-v1.2.3_BOOT-v1.0.0_499fe71408e1.zip
 
 日志实时显示并追加到解压目录的 `log.txt`。每次启动日志都会写入会话时间。地址取自这份归档的 ELF 或配套调试文件，历史包再导出时也沿用其对应符号。只有一个不同地址时会自动使用，并显示对应分区。多个地址时会列出分区、版本和地址。用 `log.bat --partition APP` 或 `./log.sh --partition APP` 选择分区，或用 `--scan` 让 RTT 工具扫描。没有可用地址时直接走扫描。RTT 读取器即时保存完整日志行，结束时追加已显示但尚未换行的末段。按 Ctrl+C 结束会话。读取故障和日志落盘故障会给出诊断并返回非零状态。
 
+### 配置应用存储分区
+
+在新生成的 FRDM-MCXN947 Core 0 应用中编辑根目录的 `partitions.json`，运行 `./build.sh partitions`（Windows 用 `build.bat partitions`）查看结果，无须编译或连接板卡。板卡创建工程时只复制一次模板。之后以应用文件为准。
+
+```json
+{
+  "boot": "64K",
+  "slot": "auto",
+  "storage": {
+    "params": "64K",
+    "logs": "128K"
+  }
+}
+```
+
+普通工程只用 `storage`，其余空间给 APP。启用 MCUboot 时，`boot` 和 `slot` 决定[双槽布局](mcuboot-workflow.md#配置分区大小)。容量可用正整数字节或以 `K`、`M` 结尾的整数，分别按 1024 和 1048576 换算。每个分区的起止位置都要落在实际擦除边界上。FRDM 的擦除单位为 8 KiB。
+
+工具按文件中出现的顺序，从 Flash 末尾向前分配 `storage`。上例的 `params` 从 `0x1F0000` 开始，`logs` 从 `0x1D0000` 开始。名称以英文字母开头，可含数字和下划线，转大写后不能重名或与接口常量冲突。`reserved` 作为分区名也可读写。存储区不参与固件打包，构建不会初始化其内容。
+
+**已有设备请先备份数据。** 新分区追加在列表末尾可保持现有分区地址。不要让编辑器自动排序。调整顺序或容量可能移动已有数据，即使槽大小没变，签名校验也不会识别数据布局变化。先比较旧版和新版的分区表，再安排数据迁移。
+
+保存后执行 `./build.sh make-img`。只要 `storage` 非空，应用就可以通过 [`<board/flash.h>`](../reference/template-api.md#应用存储接口) 使用分区标识。例如以下函数读取参数区开头的数据。
+
+```c
+#include <board/flash.h>
+
+static board_flash_result_t read_params(void *data, uint32_t size)
+{
+    return board_flash_read(BOARD_FLASH_PARAMS, 0, data, size);
+}
+```
+
 ### 配置固件分区
 
 在应用根目录的 `CMakeLists.txt` 中，每次调用 `fly_add_firmware_image()` 声明一份可独立发布的固件包。一个包可以包含多个分区，芯片型号由 `CHIP` 提供。

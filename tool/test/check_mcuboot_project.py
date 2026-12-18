@@ -93,7 +93,7 @@ def verify_boot_vectors(binary):
                 f"MCXN947 BOOT reserved vector at {offset:#x} must be zero")
 
 
-def signed_release(project, target, version, secret, env, *, boot_kib=64, slot_kib=704):
+def signed_release(project, target, version, secret, env, *, boot_kib=64, slot_kib=960):
     path, manifest, archive = current(project, target)
     parts = {part["name"]: part for part in manifest["partitions"]}
     require(set(parts) == ({"APP", "BOOT"} if target == "default" else {"APP"}),
@@ -146,25 +146,36 @@ def verify_offline_archive(archive_path, manifest_path, partitions, secret):
                     "APP-only export did not require the matching installed BOOT")
 
 
-def verify_layout_overrides(project, env, secret):
-    script = project / "mcuboot/project.cmake"
-    original = script.read_text()
-    boot = "set(APP_MCUBOOT_BOOT_KIB 80)\n"
-    script.write_text(boot + original)
-    build(project, env, "--no-export")
-    signed_release(project, "default", (1, 0, 0, 0), secret, env, boot_kib=80, slot_kib=688)
+def write_layout(project, *, boot="64K", slot="auto", storage=None):
+    layout = dict(boot=boot, slot=slot, storage=storage or {})
+    (project / "partitions.json").write_text(json.dumps(layout), encoding="utf-8")
 
-    script.write_text(boot + "set(APP_MCUBOOT_SLOT_KIB 512)\n" + original)
+
+def verify_layout_overrides(project, env, secret):
+    config = project / "partitions.json"
+    original = config.read_text(encoding="utf-8")
+    write_layout(project, boot="80K")
+    build(project, env, "--no-export")
+    signed_release(project, "default", (1, 0, 0, 0), secret, env, boot_kib=80, slot_kib=944)
+
+    storage = {"params": "64K", "logs": "128K"}
+    write_layout(project, storage=storage)
+    build(project, env, "--no-export")
+    # Bank 1 has 1024 KiB minus the offset sector and 192 KiB user data.
+    signed_release(project, "default", (1, 0, 0, 0), secret, env, slot_kib=824)
+
+    write_layout(project, boot="80K", slot="512K", storage=storage)
     for target in ("default", "app-only"):
         result = json.loads(build(project, env, target, "--via", "jlink").strip().splitlines()[-1])
         path, parts, _ = signed_release(project, target, (1, 0, 0, 0), secret, env, boot_kib=80, slot_kib=512)
         verify_offline_archive(Path(result["archive_path"]), path, parts, secret)
 
-    for setting in ("BOOT_KIB 81", "SLOT_KIB 513", "SLOT_KIB 712"):
-        script.write_text(f"set(APP_MCUBOOT_{setting})\n" + original)
+    for setting in ({"boot": "81K"}, {"slot": "513K"}, {"slot": "968K"},
+                    {"slot": "832K", "storage": storage}, {"storage": {"params": "1K"}}):
+        write_layout(project, **setting)
         output = run(["cmake", "-S", ".", "-B", "build/cmake"], cwd=project, env=env, expected_failure=True)
-        require("APP_MCUBOOT" in output, f"Unexpected failure rejecting {setting}")
-    script.write_text(original)
+        require("partitions.json" in output, f"Unexpected failure rejecting {setting}")
+    config.write_text(original, encoding="utf-8")
     build(project, env, "--no-export")
     signed_release(project, "default", (1, 0, 0, 0), secret, env)
     print("MCUboot: automatic and explicit slot size, offline exports, invalid layouts and reset PASS", flush=True)

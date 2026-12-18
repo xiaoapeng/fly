@@ -174,7 +174,7 @@ class ProjectTests(unittest.TestCase):
         layout = "fly:frdm-mcxn947-core0:offset"
         profile = layout_profile(layout)
         self.assertIsNotNone(profile)
-        info = dict(header_size=0x400, slot_size=0xb0000, align=16, version="1.0.0+0",
+        info = dict(header_size=0x400, slot_size=0xf0000, align=16, version="1.0.0+0",
                     public_key=public.read_text(), boot_size=8, boot_sha256="0" * 64,
                     trailer_size=0x2000, layout=layout)
         raw = self.root / "payload.bin"
@@ -182,13 +182,13 @@ class ProjectTests(unittest.TestCase):
 
         def sign(profile):
             subprocess.run([IMGTOOL, "sign", "-k", private, "--version", "1.0.0+0", "--pad-header",
-                            "--header-size", "1024", "--align", "16", "--slot-size", "720896",
+                            "--header-size", "1024", "--align", "16", "--slot-size", "983040",
                             "--custom-tlv", "0xa0", profile, raw, signed], check=True, capture_output=True)
             return signed.read_bytes()
 
         with patch.dict(os.environ, FLY_MCUBOOT_IMGTOOL=IMGTOOL):
             raw.write_bytes(bytes(256))
-            geometry = f"v1|{layout}|1024|720896|16|8192"
+            geometry = f"v1|{layout}|1024|983040|16|8192"
             other = sign(geometry.replace("frdm-mcxn947-core0", "other-board"))
             subprocess.run([IMGTOOL, "verify", "-k", public, signed], check=True, capture_output=True)
             with self.assertRaisesRegex(ValueError, "protected layout TLV"):
@@ -197,7 +197,7 @@ class ProjectTests(unittest.TestCase):
                 verify(sign(layout), info, profile)
             # DER ECDSA signatures vary by a few bytes. Adjust the raw payload
             # until both complete signed files hit their exact test boundary.
-            for wanted in (0xae000, 0xae001):
+            for wanted in (0xee000, 0xee001):
                 size = wanted - 1024 - (8 + len(geometry)) - 80 - 71
                 for _ in range(64):
                     raw.write_bytes(bytes(size))
@@ -207,7 +207,7 @@ class ProjectTests(unittest.TestCase):
                     size += wanted - len(data)
                 self.assertEqual(len(data), wanted)
                 subprocess.run([IMGTOOL, "verify", "-k", public, signed], check=True, capture_output=True)
-                if wanted == 0xae000:
+                if wanted == 0xee000:
                     self.assertEqual(verify(data, info, profile), raw.read_bytes())
                 else:
                     with self.assertRaisesRegex(ValueError, "exceeds slot capacity"):

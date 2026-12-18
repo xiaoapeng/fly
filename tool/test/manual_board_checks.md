@@ -15,7 +15,7 @@ cd ../fly-project/board-smoke
 ./build.sh capabilities --build-type Debug
 ```
 
-**通过条件**　构建生成 `build/cmake/fly_app` 和 `build/cmake/fly_app.bin`。`image/default/Debug/CURRENT.json` 指向的工件目录含 `manifest.json`、最终 `APP.bin` 和配对的符号文件，同级有 ZIP。清单中 `APP` 的起始地址为 `0x0`，容量为 786432 字节，固件版本为 `v0.1.0`。保存清单及工具状态输出。 [打包说明](../../docs/guides/application-workflow.md#打包固件)
+**通过条件**　构建生成 `build/cmake/fly_app` 和 `build/cmake/fly_app.bin`。`image/default/Debug/CURRENT.json` 指向的工件目录含 `manifest.json`、最终 `APP.bin` 和配对的符号文件，同级有 ZIP。清单中 `APP` 的起始地址为 `0x0`，容量为 2097152 字节，固件版本为 `v0.1.0`。保存清单及工具状态输出。 [打包说明](../../docs/guides/application-workflow.md#打包固件)
 
 ## 2. 烧录、复位并读取 RTT
 

@@ -20,6 +20,18 @@
 
 **时基与模块**　`board/timebase` 的 SysTick 实现只供裸机使用。重复初始化会清零计数。禁止在可抢占 SysTick 的中断内读时钟。FreeRTOS 自行管理 SysTick。应用入口创建、登记和销毁默认 loop，[业务模块](../../templates/apps/shared/nanosig/app/biz/heartbeat.c)借用它并显式传给连接接口。[模块启动与退出顺序](../../templates/README.md#nanosig-模块生命周期)
 
+### 应用存储接口
+
+FRDM-MCXN947 Core 0 的 [`storage`](../guides/application-workflow.md#配置应用存储分区) 非空时，应用可包含 [`<board/flash.h>`](../../templates/boards/frdm-mcxn947-core0/include/board/flash.h)。分区标识按名称生成，如 `BOARD_FLASH_PARAMS`，编号不能跨固件持久化。仅用户分区有标识。初始化后在应用上下文串行调用，与 OTA 擦写互斥，不在中断中调用。偏移相对分区起点，单位为字节。
+
+| 函数 | 使用约束 |
+| --- | --- |
+| `board_flash_get_info` | 查询容量、写入粒度和擦除值 |
+| `board_flash_get_sector` | 查询指定偏移处的扇区起点和大小，逐扇区遍历时使用本次返回的大小 |
+| `board_flash_read` | 读取指定范围，成功返回 `BOARD_FLASH_OK` |
+| `board_flash_write` | 先擦后写。偏移和长度都按写入粒度对齐。返回已验证的字节数，检查是否短写，首个单元失败返回负错误码 |
+| `board_flash_erase` | 只擦除完整扇区。越界或边界未对齐时不擦除，硬件错误可能已经擦除前面的扇区 |
+
 ### MCUboot 启动与固件接收
 
 [启动接口包](../../templates/boards/shared/boot-api/pack.json)提供公共声明，使用 `CONFIG_BOARD_BOOT` 表示具备试运行确认能力。选择 `support/mcuboot` 后由 MCUboot 和板卡实现这些接口。接收新镜像还需启用 `CONFIG_BOARD_UPDATE`。在应用上下文中串行调用以下接口，擦写和校验同步完成。[接入产品和验收恢复](../guides/mcuboot-workflow.md#接入产品和验收恢复)

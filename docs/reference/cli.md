@@ -38,6 +38,7 @@
 | `doctor [--action flash-run [--via PROVIDER]]` | 离线检查当前应用的构建前置条件，或单独检查选定运行方式的本机条件。 |
 | `setup` | 按 `fly.lock` 安装或更新 SDK。若使用本地 SDK 覆盖，检查所选版本。 |
 | `build [type] [-j N]` | 配置并编译应用，`-j` 或 `--jobs` 指定并行作业数。 |
+| `partitions` | 在支持分区配置的应用中校验根目录的 `partitions.json`，显示 Flash 分区地址和容量。无需编译或连接开发板。 |
 | `menuconfig` | 打开终端 Kconfig 菜单。Windows 的 Python 环境需要 `windows-curses`。 |
 | `loadconfig <file>` | 加载配置文件并重新生成 `build/config/`。 |
 | `saveconfig [name]` | 保存最小配置。文件路径相对于应用目录，默认为 `defconfig`。 |

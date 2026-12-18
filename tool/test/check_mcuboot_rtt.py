@@ -62,7 +62,7 @@ def prepare_app(root):
     linker = app / "board/MCXN947_cm33_core0_flash.ld"
     text = linker.read_text()
     for old, new in (("0x80001000 : 0x00000000;", "0x80001000 : 0x00010400;"),
-                     ("0x0FFFF000 : 0x000C0000;", "0x0FFFF000 : 0x0002FC00;")):
+                     ("0x0FFFF000 : 0x00200000;", "0x0FFFF000 : 0x0002FC00;")):
         require(text.count(old) == 1, "MCX linker layout changed")
         text = text.replace(old, new)
     linker.write_text(text)
