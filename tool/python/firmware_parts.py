@@ -5,6 +5,8 @@ import re
 from typing import NamedTuple
 
 
+# APP-only artifacts without a checkable BOOT may be archived but never programmed.
+BOOT_UNAVAILABLE = object()
 FIRMWARE_PART_FORMAT = "NAME:VERSION:ADDRESS:CAPACITY:BIN"
 _UNSIGNED_NUMBER = re.compile(r"[0-9]+|0[xX][0-9a-fA-F]+")
 

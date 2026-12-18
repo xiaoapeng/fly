@@ -22,6 +22,9 @@ from firmware_parts import parse_firmware_parts
 from firmware_zip import publish_new_zip, select_zip_path, zip_name_candidates
 
 
+# The only signed format in schema 3. Neither CLI arguments nor archive
+# metadata may supply the verifier path.
+_SIGNED_FORMAT = "mcuboot"
 SCHEMA_VERSION = 3
 OBJCOPY_ARGS = ("--strip-debug", "--strip-unneeded", "-O", "binary")
 OBJCOPY_RULE_VERSION = 1
@@ -146,28 +149,32 @@ def _capacity_failed(name, actual, limit):
 
 
 def _bin_name(part):
-    suffix = ".signed.bin" if "mcuboot" in part else ".bin"
+    suffix = ".signed.bin" if _SIGNED_FORMAT in part else ".bin"
     return part["name"] + suffix
+
+
+def _signed_release():
+    path = Path(__file__).resolve().parents[2] / "package/mcuboot/release.py"
+    if not path.is_file():
+        raise ArtifactError("Signed image support is missing from this SDK")
+    return runpy.run_path(str(path))
 
 
 def _symbol_input(part, binary):
     """Return the bytes covered by the ELF and their physical load address."""
-    address = int(part["address"], 16)
-    if "mcuboot" not in part:
-        return binary, address
-    # Only the SDK's own optional verifier may unwrap a signed image. Never
-    # take a module name or code path from the archive being checked.
-    verifier = Path(__file__).resolve().parents[2] / "package/mcuboot/mcuboot_image.py"
-    from mcuboot_layouts import layout_profile
+    if _SIGNED_FORMAT in part:
+        return _signed_release()["symbol_input"](part, binary)
+    return binary, int(part["address"], 16)
 
-    metadata = part["mcuboot"]
-    profile = layout_profile(metadata.get("layout")) if isinstance(metadata, dict) else None
-    payload = runpy.run_path(str(verifier))["verify_image"](binary, metadata, layout_profile=profile)
-    if part["version"] != "v" + metadata["version"] or part["capacity"] != metadata["slot_size"]:
-        raise ValueError("MCUboot version or slot capacity differs from partition")
-    if address % metadata["align"]:
-        raise ValueError("MCUboot slot address is not aligned")
-    return payload, address + metadata["header_size"]
+
+def boot_requirement(manifest):
+    """For a verified archive return None, BOOT_UNAVAILABLE or (address, size, sha256)."""
+    if not any(_SIGNED_FORMAT in part for part in manifest["partitions"]):
+        return None
+    try:
+        return _signed_release()["boot_requirement"](manifest)
+    except ValueError as error:
+        raise ArtifactError(str(error)) from error
 
 
 def _verify_partition(manifest_path, part, claimed):
@@ -218,8 +225,8 @@ def _validate_ranges(partitions):
     binaries = set()
     regions = []
     for part in partitions:
-        signed = isinstance(part, dict) and "mcuboot" in part
-        _keys(part, _PARTITION_FIELDS + (" mcuboot" if signed else ""), "partition")
+        signed = isinstance(part, dict) and _SIGNED_FORMAT in part
+        _keys(part, _PARTITION_FIELDS + (" " + _SIGNED_FORMAT if signed else ""), "partition")
         name = _string(part["name"], "partition name", _NAME)
         if name.casefold() in names:
             raise ArtifactError(f"Repeated partition {name!r}")
@@ -524,7 +531,7 @@ def _matches_inputs(archived, requested, snapshot, tool_version):
         if any(part[field] != spec[field] for field in ("version", "address", "capacity", "origin")):
             return False
         raw, elf, debug_name, debug = snapshot[name]
-        if part.get("mcuboot") != spec.get("mcuboot") or part["bin"] != _record(Path(_bin_name(spec)), raw):
+        if part.get(_SIGNED_FORMAT) != spec.get(_SIGNED_FORMAT) or part["bin"] != _record(Path(_bin_name(spec)), raw):
             return False
         symbols = None
         if elf is not None:
@@ -571,22 +578,25 @@ def _cache_lookup(output, key, requested, snapshot, objcopy, tool_version):
 
 
 def create_payload(project_root, *, target, build_type, chip, firmware_name,
-                   firmware_parts, symbols=None, external_symbols=None, mcuboot=None, objcopy=None, receipt=None):
+                   firmware_parts, symbols=None, external_symbols=None, image_metadata=None, objcopy=None, receipt=None):
     """Package final binaries and paired symbols, then publish one artifact atomically."""
     project_root = Path(project_root).resolve(strict=True)
     for value, field in ((target, "target"), (build_type, "build type"), (chip, "chip")):
         _string(value, field, _NAME)
     _validate_firmware_name(firmware_name)
-    mcuboot = mcuboot or {}
-    parts = parse_firmware_parts(firmware_parts, signed_partitions=mcuboot)
+    image_metadata = image_metadata or {}
+    for name, (image_format, _) in image_metadata.items():
+        if image_format != _SIGNED_FORMAT:
+            raise ArtifactError(f"Partition {name}: unsupported image format {image_format!r}")
+    parts = parse_firmware_parts(firmware_parts, signed_partitions=image_metadata)
     if not parts:
         raise ArtifactError("Expected at least one firmware partition")
     symbols = symbols or {}
     external_symbols = external_symbols or {}
     if symbols.keys() & external_symbols.keys():
         raise ArtifactError("A partition cannot declare both built and external symbols")
-    if mcuboot.keys() - symbols.keys():
-        raise ArtifactError("MCUboot partitions require matching project symbols")
+    if image_metadata.keys() - symbols.keys():
+        raise ArtifactError("Signed partitions require matching project symbols")
     all_symbols = {**symbols, **external_symbols}
     if all_symbols.keys() - {part.bin_name for part in parts}:
         raise ArtifactError("Symbol declaration refers to an unknown partition")
@@ -604,8 +614,9 @@ def create_payload(project_root, *, target, build_type, chip, firmware_name,
             "origin": "built" if part.bin_name in symbols else "external",
             "symbols": None, "objcopy": None,
         }
-        if part.bin_name in mcuboot:
-            record["mcuboot"] = _read_json(mcuboot[part.bin_name])
+        if part.bin_name in image_metadata:
+            image_format, metadata = image_metadata[part.bin_name]
+            record[image_format] = _read_json(metadata)
         manifest["partitions"].append(record)
     manifest["partitions"].sort(key=lambda part: part["name"])
     _validate_ranges(manifest["partitions"])
@@ -731,7 +742,7 @@ def main():
     parser.add_argument("--firmware-parts", nargs="+", required=True)
     parser.add_argument("--symbols", nargs=3, action="append", default=[], metavar=("NAME", "ELF", "DEBUG"))
     parser.add_argument("--external-symbols", nargs=3, action="append", default=[], metavar=("NAME", "ELF", "DEBUG"))
-    parser.add_argument("--mcuboot", nargs=2, action="append", default=[], metavar=("NAME", "METADATA"))
+    parser.add_argument("--image-metadata", nargs=3, action="append", default=[], metavar=("NAME", "FORMAT", "METADATA"))
     parser.add_argument("--objcopy")
     options = vars(parser.parse_args())
     try:
@@ -741,10 +752,10 @@ def main():
             if len(symbols) != len(pairs):
                 raise ArtifactError("Repeated symbols declaration")
             options[field] = symbols
-        signed = options["mcuboot"]
-        options["mcuboot"] = dict(signed)
-        if len(options["mcuboot"]) != len(signed):
-            raise ArtifactError("Repeated MCUboot declaration")
+        entries = options["image_metadata"]
+        options["image_metadata"] = {name: (fmt, path) for name, fmt, path in entries}
+        if len(options["image_metadata"]) != len(entries):
+            raise ArtifactError("Repeated image metadata declaration")
         receipt = os.environ.get(PACKAGE_RECEIPT)
         print(json.dumps(create_payload(**options, receipt=Path(receipt) if receipt else None)))
     except (OSError, ValueError) as error:

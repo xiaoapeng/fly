@@ -22,7 +22,7 @@ SDK = Path(__file__).resolve().parents[2]
 JLINK = SDK / "templates/tools/jlink"
 sys.path.insert(0, str(SDK / "tool/python"))
 
-from firmware_payload import OBJCOPY_ARGS, ArtifactError, create_payload, load_artifact
+from firmware_payload import OBJCOPY_ARGS, ArtifactError, boot_requirement, create_payload, load_artifact
 from provider_runtime import ProviderError
 
 
@@ -261,19 +261,19 @@ exit 0
         app = dict(name="APP", address="0x10000", bin=dict(size=4000),
                    mcuboot=dict(boot_size=4, boot_sha256=digest, layout="fly:frdm-mcxn947-core0:offset-v1"))
         manifest = dict(chip="MCXN947", partitions=[app])
-        self.assertEqual(provider._boot_requirement(manifest), (0, 4, digest))
-        with self.assertRaisesRegex(ProviderError, "Incompatible MCUboot layout"):
-            provider._boot_requirement(dict(manifest, chip="other"))
+        self.assertEqual(boot_requirement(manifest), (0, 4, digest))
+        with self.assertRaisesRegex(ArtifactError, "Incompatible MCUboot layout"):
+            boot_requirement(dict(manifest, chip="other"))
         boot = dict(name="BOOT", address="0x0", bin=dict(size=4, sha256=digest))
         manifest["partitions"].append(boot)
-        self.assertIsNone(provider._boot_requirement(manifest))
+        self.assertIsNone(boot_requirement(manifest))
         app["mcuboot"]["layout"] = "another-board"
-        self.assertIsNone(provider._boot_requirement(manifest))
-        with self.assertRaisesRegex(ProviderError, "permits only APP"):
-            provider._boot_requirement(dict(manifest, partitions=[app, boot, dict(name="DATA")]))
+        self.assertIsNone(boot_requirement(manifest))
+        with self.assertRaisesRegex(ArtifactError, "permits only APP"):
+            boot_requirement(dict(manifest, partitions=[app, boot, dict(name="DATA")]))
         boot["bin"]["size"] += 1
-        with self.assertRaisesRegex(ProviderError, "different BOOT"):
-            provider._boot_requirement(manifest)
+        with self.assertRaisesRegex(ArtifactError, "different BOOT"):
+            boot_requirement(manifest)
 
     def test_unverifiable_app_only_is_exportable_without_programming_commands(self):
         for meta in ({"version": "1.0.0"}, dict(layout="unknown", boot_size=4, boot_sha256=sha256(b"BOOT").hexdigest())):
@@ -281,7 +281,7 @@ exit 0
                 app = dict(name="APP", address="0x10000", mcuboot=meta,
                            bin=dict(path="APP.signed.bin", size=4, sha256=sha256(b"test").hexdigest()))
                 manifest = dict(chip="MCXN947", partitions=[app])
-                commands = provider._offline_commands([app], provider._boot_requirement(manifest))
+                commands = provider._offline_commands([app], boot_requirement(manifest))
                 self.assertTrue(commands.startswith("qc\n// BOOT unavailable\n"))
                 self.assertNotIn("loadfile", commands)
                 with self.assertRaisesRegex(ProviderError, "Cannot verify APP-only BOOT binding"):
