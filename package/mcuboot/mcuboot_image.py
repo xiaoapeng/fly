@@ -13,6 +13,9 @@ import sys
 from tempfile import TemporaryDirectory
 
 
+IMGTOOL_VERSION = "2.5.0"
+IMGTOOL_REQUIREMENT = f"imgtool=={IMGTOOL_VERSION}"
+
 # Unprotected TLVs emitted by imgtool 2.5.0 in the supported profile:
 # area header, SHA256, KEYHASH, ECDSASIG header and variable DER signature.
 _SIGNED_TLVS = struct.Struct("<HH HH32s HH32s HH")
@@ -22,7 +25,7 @@ _P256_SPKI = bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d030107034200
 class ImgtoolError(ValueError):
     def __init__(self, reason, code="TOOL_FAILED"):
         self.code = code
-        super().__init__(f"{reason}. Install imgtool==2.5.0 or set FLY_MCUBOOT_IMGTOOL to its executable")
+        super().__init__(f"{reason}. Install {IMGTOOL_REQUIREMENT} or set FLY_MCUBOOT_IMGTOOL to its executable")
 
 
 def sdk_imgtool():
@@ -54,13 +57,13 @@ def _imgtool(*args):
             "getpub": "check FLY_MCUBOOT_SIGNING_KEY (unencrypted ECDSA-P256 PEM required)",
             "sign": "check the private key and slot capacity including swap status space",
             "verify": "image signature or public key is invalid",
-        }.get(args[0], "install imgtool==2.5.0")
+        }.get(args[0], f"install {IMGTOOL_REQUIREMENT}")
         raise ValueError(f"MCUboot imgtool {args[0]} failed: {hint}")
     return result.stdout
 
 
 def _check_imgtool_version():
-    if _imgtool("version").strip() != b"2.5.0":
+    if _imgtool("version").strip() != IMGTOOL_VERSION.encode("ascii"):
         raise ImgtoolError("Unsupported MCUboot imgtool version")
 
 

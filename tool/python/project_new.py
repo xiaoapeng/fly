@@ -417,7 +417,8 @@ def creation_guidance(destination, composition):
 def prepare_mcuboot_keys(sdk_dir, destination):
     sys.path.insert(0, str(sdk_dir / "package/mcuboot"))
     from keygen import generate as create_pair
-    from mcuboot_image import ImgtoolError, _check_imgtool_version, export_public_key, sdk_imgtool
+    from mcuboot_image import (IMGTOOL_REQUIREMENT, ImgtoolError, _check_imgtool_version,
+                               export_public_key, sdk_imgtool)
 
     if (not os.environ.get("FLY_MCUBOOT_IMGTOOL") and not sdk_imgtool().is_file()
             and not shutil.which("imgtool") and os.environ.get("FLY_AUTO_SETUP_PY", "1") == "1"):
@@ -427,17 +428,18 @@ def prepare_mcuboot_keys(sdk_dir, destination):
         with file_lock(sdk_dir / ".cache/python-venv.lock"):
             if not sdk_imgtool().is_file():
                 if not (venv / "pyvenv.cfg").is_file() or not python.is_file():
-                    raise ValueError("SDK virtual environment unavailable. Install imgtool==2.5.0 or set FLY_MCUBOOT_IMGTOOL.")
-                print("MCUboot: installing imgtool==2.5.0 in the SDK virtual environment.", flush=True)
+                    raise ValueError(f"SDK virtual environment unavailable. Install {IMGTOOL_REQUIREMENT} "
+                                     "or set FLY_MCUBOOT_IMGTOOL.")
+                print(f"MCUboot: installing {IMGTOOL_REQUIREMENT} in the SDK virtual environment.", flush=True)
                 subprocess.run([str(python), "-I", "-m", "pip", "install",
-                                "--disable-pip-version-check", "imgtool==2.5.0"], check=True)
+                                "--disable-pip-version-check", IMGTOOL_REQUIREMENT], check=True)
 
     try:
         _check_imgtool_version()
     except ImgtoolError as error:
         command = ("py -m venv fly-imgtool && fly-imgtool\\Scripts\\activate.bat" if os.name == "nt"
                    else "python3 -m venv fly-imgtool && . fly-imgtool/bin/activate")
-        raise ValueError(f"{error}. Run {command} && python -m pip install imgtool==2.5.0 "
+        raise ValueError(f"{error}. Run {command} && python -m pip install {IMGTOOL_REQUIREMENT} "
                          "then retry in the same terminal.") from error
     private = os.environ.get("FLY_MCUBOOT_SIGNING_KEY")
     public = destination / "mcuboot/public.pem"
