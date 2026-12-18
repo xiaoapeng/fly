@@ -9,7 +9,7 @@ import stat
 import subprocess
 import sys
 
-from mcuboot_image import ImgtoolError, _check_imgtool_version, _imgtool, export_public_key
+from mcuboot_image import IMGTOOL_VERSION, ImgtoolError, _check_imgtool_version, _imgtool, export_public_key
 
 
 def destination(path):
@@ -84,7 +84,7 @@ def generate(output):
         except ImgtoolError:
             raise
         except ValueError:
-            raise ValueError("Could not verify the new key pair. Check imgtool 2.5.0 and retry") from None
+            raise ValueError(f"Could not verify the new key pair. Check imgtool {IMGTOOL_VERSION} and retry") from None
         create_file(output / "public.pem", created, public.encode("ascii"))
     except BaseException:
         # Never recursively remove the destination or another creator's files.
