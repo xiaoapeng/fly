@@ -15,6 +15,15 @@ WORKSPACE_FOLDER = '${workspaceFolder}'
 WORKSPACE_BUILD = f'{WORKSPACE_FOLDER}/build/cmake'
 
 
+def write_json_if_changed(path, value):
+    try:
+        if read_json(path) == value:
+            return
+    except (FileNotFoundError, ValueError):
+        pass
+    write_json(path, value)
+
+
 def _update_json(path, generated, merge):
     try:
         previous = json.loads(path.read_text(encoding='utf-8-sig'))
@@ -24,7 +33,7 @@ def _update_json(path, generated, merge):
         updated = generated
     except ValueError:
         snippet = path.with_name(f'fly-{path.name}')
-        snippet.write_text(json.dumps(generated, indent=4, ensure_ascii=False) + '\n', encoding='utf-8')
+        write_json_if_changed(snippet, generated)
         print(f'Kept {path}. Merge the FLY entries from {snippet}.', file=sys.stderr)
         return False
 
@@ -48,7 +57,7 @@ def _merge_named_entries(existing, generated, key):
     return [*merged, *pending.values()]
 
 
-def write_owned_entries(path, version, kind, key, generated, owners, group):
+def write_owned_entries(path, version, kind, key, generated, owners, group, *, recognize_owned=None):
     try:
         state = read_json(owners)
     except (OSError, ValueError):
@@ -58,29 +67,42 @@ def write_owned_entries(path, version, kind, key, generated, owners, group):
     previous_owned = state.get(group, [])
     if not isinstance(previous_owned, list):
         previous_owned = []
-    accepted = []
+    accepted = list(generated)
 
     def merge(previous, _):
         if not isinstance(previous, dict) or not isinstance(previous.get(kind, []), list):
             raise ValueError(f'Expected a {kind} configuration')
-        retained = [entry for entry in previous.get(kind, []) if entry not in previous_owned]
+        entries = previous.get(kind, [])
+        managed = [isinstance(entry, dict) and isinstance(entry.get(key), str)
+                   and (entry in previous_owned or (recognize_owned is not None and recognize_owned(entry)))
+                   for entry in entries]
+        retained = [entry for entry, owned in zip(entries, managed) if not owned]
         names = {entry[key] for entry in retained
                  if isinstance(entry, dict) and isinstance(entry.get(key), str)}
+        user_default_build = any(
+            isinstance(entry.get('group'), dict) and entry['group'].get('kind') == 'build'
+            and entry['group'].get('isDefault') for entry in retained if isinstance(entry, dict)
+        )
+        accepted.clear()
         for item in generated:
             if item[key] in names:
                 print(f'Kept user {kind} entry {item[key]!r} in {path}.', file=sys.stderr)
                 continue
-            if item[key] == 'FLY: Build' and any(
-                    isinstance(entry.get('group'), dict) and entry['group'].get('kind') == 'build'
-                    and entry['group'].get('isDefault') for entry in retained if isinstance(entry, dict)):
+            if item[key] == 'FLY: Build' and user_default_build:
                 item = dict(item, group='build')
             accepted.append(item)
-        return {'version': version, **previous, kind: [*retained, *accepted]}
+
+        pending = {item[key]: item for item in accepted}
+        merged = []
+        for entry, owned in zip(entries, managed):
+            if not owned:
+                merged.append(entry)
+            elif entry.get(key) in pending:
+                merged.append(pending.pop(entry[key]))
+        return {'version': version, **previous, kind: [*merged, *pending.values()]}
 
     proposal = {'version': version, kind: generated}
-    if not path.exists():
-        accepted.extend(generated)
-    if _update_json(path, proposal, merge):
+    if _update_json(path, proposal, merge) and state.get(group) != accepted:
         state[group] = accepted
         write_json(owners, state)
 
@@ -97,12 +119,13 @@ def workspace_task(label, arguments):
     }
 
 
-def _write_tasks(project):
+def _write_tasks(project, composition):
     project = Path(project)
     if not ((project / 'build.sh').is_file() and (project / 'build.bat').is_file()):
         return
 
-    composition = load_project(project)
+    if composition is None:
+        composition = load_project(project)
     tasks = [
         workspace_task('FLY: Setup', ('setup',)),
         workspace_task('FLY: Configure', ('vscode',)),
@@ -118,7 +141,7 @@ def _write_tasks(project):
 
     vscode = project / '.vscode'
     write_owned_entries(vscode / 'tasks.json', '2.0.0', 'tasks', 'label', tasks,
-                        vscode / 'fly-owned.json', 'base-tasks')
+                        vscode / 'fly-owned.json', 'base-tasks', recognize_owned=tasks.__contains__)
 
 
 def _cmake_settings(build_dir):
@@ -133,8 +156,8 @@ def _cmake_settings(build_dir):
     }
 
 
-def write_vscode_scaffold(project):
-    _write_tasks(project)
+def write_vscode_scaffold(project, composition=None):
+    _write_tasks(project, composition)
     settings = _cmake_settings(WORKSPACE_BUILD)
     _update_json(project / '.vscode' / 'settings.json', settings,
                  lambda previous, _: previous)
@@ -220,5 +243,3 @@ def write_vscode_project(project, cmake_dir, cache, tool_paths):
         kits = [{'name': 'FLY', 'compilers': compilers}]
         _update_json(vscode / 'cmake-kits.json', kits,
                      lambda previous, generated: _merge_named_entries(previous, generated, 'name'))
-
-    _write_tasks(project)
