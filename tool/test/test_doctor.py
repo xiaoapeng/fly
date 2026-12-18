@@ -1,7 +1,9 @@
 """Doctor exit semantics, offline probes, and non-mutating launcher behavior."""
 
+from contextlib import redirect_stdout
 import hashlib
 import importlib.util
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -16,10 +18,11 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-
 SDK = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(SDK / 'tool/python'))
+sys.path.insert(0, str(SDK / 'tool/test'))
 
+import check_standalone_projects as standalone
 import doctor
 from project_actions import Dispatcher
 
@@ -28,6 +31,38 @@ resolver_spec = importlib.util.spec_from_file_location(
 )
 resolver = importlib.util.module_from_spec(resolver_spec)
 resolver_spec.loader.exec_module(resolver)
+
+
+class HostDoctorRegressionTests(unittest.TestCase):
+    def test_cmake_version_timeout_preserves_host_build_and_startup_results(self):
+        project = SDK / 'test-host-application'
+        error = '[UNVERIFIED] CMake: cmake did not respond before its probe deadline'
+        executable = project / ('build/cmake/fly_app.exe' if os.name == 'nt' else 'build/cmake/fly_app')
+        for build_failed in (False, True):
+            with self.subTest(build_failed=build_failed):
+                results = [
+                    (0, 'Check prerequisites offline'),
+                    (0, 'Check prerequisites offline'),
+                    (1, error),
+                    (2 if build_failed else 0, 'test build output'),
+                ]
+                if not build_failed:
+                    results.append((0, 'boot ok\n'))
+                completed = [subprocess.CompletedProcess([], status, text) for status, text in results]
+                output = StringIO()
+                with patch.object(standalone.subprocess, 'run', side_effect=completed) as run, \
+                        patch.object(standalone, 'check_build_outputs'), redirect_stdout(output):
+                    failures = standalone.check_host_project(SDK, project, 'baremetal', 'Debug')
+                self.assertIn(error, output.getvalue())
+                self.assertIn(f'{project.name}: native doctor', failures)
+                if build_failed:
+                    self.assertIn(f'{project.name}: Debug compile and link', failures)
+                    self.assertIn('native executable startup SKIP (build failed)', output.getvalue())
+                    self.assertEqual(run.call_count, 4)
+                else:
+                    self.assertIn('Debug compile and link PASS', output.getvalue())
+                    self.assertIn('native executable startup PASS', output.getvalue())
+                    self.assertEqual(run.call_args.args[0], [str(executable)])
 
 
 @unittest.skipUnless(os.name == 'posix' and shutil.which('cmake') and shutil.which('git'),
@@ -154,6 +189,25 @@ fi
         self.environment['DOCTOR_TEST_COMPILER'] = 'cold'
         output = self.launch()
         self.assertIn('[OK] Target toolchain', output)
+
+    def test_slow_cmake_version_is_within_startup_budget(self):
+        self.toolchain()
+        self.generate()
+        cmake = shlex.quote(shutil.which('cmake'))
+        stub = self.stub('cmake', f'if [ "$1" = --version ]; then command -p sleep 3; fi\nexec {cmake} "$@"\n')
+        output = self.launch()
+        self.assertIn('[OK] CMake: cmake version ', output)
+        self.assertIn(f'at {stub} (', output)
+        self.assertIn('[OK] Target toolchain', output)
+
+    def test_cmake_version_timeout_respects_remaining_budget(self):
+        stub = self.stub('cmake', 'exec sleep 30\n')
+        with patch.object(doctor.shutil, 'which', return_value=str(stub)):
+            started = monotonic()
+            with doctor.probe_workspace(0.5) as probes:
+                with self.assertRaisesRegex(doctor.ProbeTimeout, r'cmake did not respond .* checking version'):
+                    doctor.cmake_check(probes)
+            self.assertLess(monotonic() - started, 3)
 
     def test_unknown_cached_compiler_flags_make_readiness_unverified(self):
         self.toolchain()

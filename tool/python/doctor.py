@@ -24,6 +24,7 @@ from template_packs import PACKAGE_ID, discover as discover_packs, local_path, m
 
 SDK = Path(__file__).resolve().parents[2]
 MIN_CMAKE = (3, 21)
+CMAKE_VERSION_TIMEOUT = 6
 COMPILER_VERSION_TIMEOUT = 6
 C_SOURCE = '''#include <stdint.h>
 #include <stdlib.h>
@@ -208,6 +209,16 @@ def version_check(probes, name, *, minimum=None, timeout=2):
         if tuple(map(int, number.groups())) < minimum:
             raise ValueError(f'{path} requires version {".".join(map(str, minimum))} or later ({first_line(output)})')
     return f'{first_line(output)} at {path}'
+
+
+def cmake_check(probes):
+    started = monotonic()
+    try:
+        # A cold start can exceed the short probe limit on CI runners.
+        detail = version_check(probes, 'cmake', minimum=MIN_CMAKE, timeout=CMAKE_VERSION_TIMEOUT)
+    except ProbeTimeout as error:
+        raise ProbeTimeout(f'{error} ({monotonic() - started:.2f}s checking version)') from error
+    return 'OK', f'{detail} ({monotonic() - started:.2f}s checking version)'
 
 
 def python_check(probes, sdk, build_python=None):
@@ -631,7 +642,7 @@ def _run(sdk, project, options, sdk_info=None, *, build_python=None):
         if selected is None:
             report.line('OK', 'Python', f'{platform.python_version()} at {sys.executable}')
             report.inspect('Git', lambda: ('OK', version_check(probes, 'git')))
-            cmake = report.inspect('CMake', lambda: ('OK', version_check(probes, 'cmake', minimum=MIN_CMAKE)))
+            cmake = report.inspect('CMake', lambda: cmake_check(probes))
             report.inspect('Build program', lambda: cmake_builder(probes, cache))
             report.inspect('Python packages', lambda: python_check(probes, sdk, build_python))
             if dispatcher:
