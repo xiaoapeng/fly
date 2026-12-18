@@ -17,7 +17,6 @@ from urllib.parse import urlsplit
 from arch_registry import for_board
 from build_environment import configure_cli_output, prepare_python
 from project_readme import render, tool_name
-from file_lock import file_lock
 from template_packs import (
     ACTIONS, DEFCONFIG_TOKEN, WINDOWS_RESERVED, AvailablePacks, assignment, board_values,
     dependency_order, discover, from_registry, local_path, project_pack_path, require,
@@ -414,47 +413,6 @@ def creation_guidance(destination, composition):
     return f"{detail}Next · {label}\n  {enter} && {launcher} {command}"
 
 
-def prepare_mcuboot_keys(sdk_dir, destination):
-    sys.path.insert(0, str(sdk_dir / "package/mcuboot"))
-    from keygen import generate as create_pair
-    from mcuboot_image import (IMGTOOL_REQUIREMENT, ImgtoolError, _check_imgtool_version,
-                               export_public_key, sdk_imgtool)
-
-    if (not os.environ.get("FLY_MCUBOOT_IMGTOOL") and not sdk_imgtool().is_file()
-            and not shutil.which("imgtool") and os.environ.get("FLY_AUTO_SETUP_PY", "1") == "1"):
-        prepare_python(sdk_dir)
-        venv = sdk_dir / ".venv"
-        python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-        with file_lock(sdk_dir / ".cache/python-venv.lock"):
-            if not sdk_imgtool().is_file():
-                if not (venv / "pyvenv.cfg").is_file() or not python.is_file():
-                    raise ValueError(f"SDK virtual environment unavailable. Install {IMGTOOL_REQUIREMENT} "
-                                     "or set FLY_MCUBOOT_IMGTOOL.")
-                print(f"MCUboot: installing {IMGTOOL_REQUIREMENT} in the SDK virtual environment.", flush=True)
-                subprocess.run([str(python), "-I", "-m", "pip", "install",
-                                "--disable-pip-version-check", IMGTOOL_REQUIREMENT], check=True)
-
-    try:
-        _check_imgtool_version()
-    except ImgtoolError as error:
-        command = ("py -m venv fly-imgtool && fly-imgtool\\Scripts\\activate.bat" if os.name == "nt"
-                   else "python3 -m venv fly-imgtool && . fly-imgtool/bin/activate")
-        raise ValueError(f"{error}. Run {command} && python -m pip install {IMGTOOL_REQUIREMENT} "
-                         "then retry in the same terminal.") from error
-    private = os.environ.get("FLY_MCUBOOT_SIGNING_KEY")
-    public = destination / "mcuboot/public.pem"
-    if private is not None:
-        if not Path(private).is_absolute() or not Path(private).is_file():
-            raise ValueError("Restore FLY_MCUBOOT_SIGNING_KEY from backup and specify its absolute path.")
-        public.write_text(export_public_key(private), encoding="ascii")
-    else:
-        keys = destination / ".fly-dev-keys"
-        create_pair(keys)
-        shutil.copyfile(keys / "public.pem", public)
-        with (destination / ".gitignore").open("a", encoding="utf-8") as ignore:
-            ignore.write("\n/.fly-dev-keys/\n")
-
-
 def generate(sdk_dir, destination, name, composition, selection, defaults, copies, config):
     lock = sdk_lock(sdk_dir)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -486,7 +444,9 @@ def generate(sdk_dir, destination, name, composition, selection, defaults, copie
         readme.write_text(content, encoding="utf-8")
 
         if mcuboot_selected(composition):
-            prepare_mcuboot_keys(sdk_dir, destination)
+            sys.path.insert(0, str(sdk_dir / "package/mcuboot"))
+            from keygen import prepare_project
+            prepare_project(sdk_dir, destination)
         write_json(destination / "fly.lock", lock)
         if os.name == "nt":
             (destination / ".fly-root").write_text(f"{sdk_dir}\n", encoding="utf-8")

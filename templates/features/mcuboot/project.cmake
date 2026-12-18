@@ -22,6 +22,7 @@ fly_add_board_mcuboot(fly_boot APP "${FLY_PACK_TARGET}"
     PUBLIC_KEY "${trusted_key}")
 target_sources("${FLY_PACK_TARGET}" PRIVATE "${FLY_WORKSPACE_DIR}/app/biz/boot_confirm.c")
 
+set(FLY_RELEASE_VERSION_ENV FLY_MCUBOOT_VERSION CACHE INTERNAL "Release version override")
 set(FLY_MCUBOOT_VERSION "1.0.0+0" CACHE STRING "Signed application version")
 if(DEFINED ENV{FLY_MCUBOOT_VERSION})
     set(FLY_MCUBOOT_VERSION "$ENV{FLY_MCUBOOT_VERSION}" CACHE STRING "Signed application version" FORCE)
