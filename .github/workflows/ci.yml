@@ -123,7 +123,18 @@ jobs:
           python3 -m venv .venv
           .venv/bin/python -m pip install kconfiglib requests
       - name: Build generated Linux project
-        run: .venv/bin/python tool/test/check_standalone_projects.py --matrix host
+        run: |
+          # List candidates without starting CMake before the first doctor probe.
+          type -a cmake || true
+          .venv/bin/python tool/test/check_standalone_projects.py --matrix host
+      - name: Measure repeat CMake startup
+        if: ${{ !cancelled() }}
+        run: |
+          if cmake_path=$(command -v cmake); then
+            printf 'Resolved CMake: %s\n' "$(readlink -f "$cmake_path")"
+            time timeout --kill-after=1s 6s "$cmake_path" --version ||
+              printf 'Repeat CMake probe exit status: %s\n' "$?"
+          fi
 
   host-macos:
     name: host-macos

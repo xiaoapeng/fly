@@ -1160,24 +1160,65 @@ target_sources("${FLY_PACK_TARGET}" PRIVATE
     print("GD32E535 official GPIO and RCU compile and link: PASS", flush=True)
 
 
+def check_host_project(sdk, project, template, build_type):
+    failures = []
+
+    def check(stage, action, *arguments):
+        label = f"{project.name}: {stage}"
+        try:
+            action(*arguments)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            print(f"{label} FAIL\n{error}", flush=True)
+            failures.append(label)
+            return False
+        print(f"{label} PASS", flush=True)
+        return True
+
+    def check_help(directory, launcher):
+        help_text = run(entrypoint(directory, launcher, "doctor", "--help"), directory, timeout=30)
+        if "prerequisites offline" not in help_text:
+            raise RuntimeError(f"Unexpected {launcher} doctor help:\n{help_text}")
+
+    def diagnose():
+        diagnosis = run(entrypoint(project, "build", "doctor"), project, timeout=30)
+        if "[OK] Target toolchain:" not in diagnosis or "Build prerequisites met" not in diagnosis:
+            raise RuntimeError(f"{project.name} did not verify its native toolchain:\n{diagnosis}")
+        # Keep the CMake path, version, and launch time even when diagnosis succeeds.
+        print(diagnosis.rstrip(), flush=True)
+
+    def build():
+        run(entrypoint(project, "build", "build", build_type, "-j", "2"), project)
+        check_build_outputs(sdk, project, host=True)
+
+    def startup():
+        executable = project / "build/cmake" / ("fly_app.exe" if os.name == "nt" else "fly_app")
+        output = run([str(executable)], project, timeout=15)
+        expected_log = template_manifest(sdk, template)["app"]["expected_log"]
+        lines = output.splitlines()
+        if any(message not in lines for message in expected_log):
+            raise RuntimeError(f"{project.name} did not emit its expected startup log {expected_log!r}:\n{output}")
+
+    for directory, launcher in ((sdk, "fly"), (project, "build")):
+        check(f"{launcher} doctor help", check_help, directory, launcher)
+    check("native doctor", diagnose)
+    if check(f"{build_type} compile and link", build):
+        check("native executable startup", startup)
+    else:
+        print(f"{project.name}: native executable startup SKIP (build failed)", flush=True)
+    return failures
+
+
 def check_board_build(sdk, workspace, board, template, build_type, *, startup_only_licensed=False):
     name = f"{board['id']}-{template}"
     project = workspace / name
     generate(sdk, project, project_name_from_path(project), board["id"], template)
-    host = board["target_kind"] == "host"
-    if host:
-        for directory, launcher in ((sdk, "fly"), (project, "build")):
-            help_text = run(entrypoint(directory, launcher, "doctor", "--help"), directory, timeout=30)
-            if "prerequisites offline" not in help_text:
-                raise RuntimeError(f"Unexpected {launcher} doctor help:\n{help_text}")
-        diagnosis = run(entrypoint(project, "build", "doctor"), project, timeout=30)
-        if "[OK] Target toolchain:" not in diagnosis or "Build prerequisites met" not in diagnosis:
-            raise RuntimeError(f"{name} did not verify its native toolchain:\n{diagnosis}")
-        print(f"{name}: native doctor and launcher help PASS", flush=True)
+    if board["target_kind"] == "host":
+        print(f"{name}: project generation PASS", flush=True)
+        return check_host_project(sdk, project, template, build_type)
     if startup_only_licensed:
         use_archive_free_startup(project)
     run(entrypoint(project, "build", "build", build_type, "-j", "2"), project)
-    cache = check_build_outputs(sdk, project, host=host)
+    cache = check_build_outputs(sdk, project)
     if board["id"] == "gd32f103rc" and template == "baremetal":
         check_gd32f10x_variants(project)
     if board["id"] == "gd32e535vet6" and template == "baremetal" and not startup_only_licensed:
@@ -1185,14 +1226,7 @@ def check_board_build(sdk, workspace, board, template, build_type, *, startup_on
     if board["id"] == "stm32h750vb":
         check_h750_build(project, build_type, cache)
     print(f"{name}: {build_type} compile and link PASS", flush=True)
-    if host:
-        executable = project / "build/cmake" / ("fly_app.exe" if os.name == "nt" else "fly_app")
-        output = run([str(executable)], project, timeout=15)
-        expected_log = template_manifest(sdk, template)["app"]["expected_log"]
-        lines = output.splitlines()
-        if any(message not in lines for message in expected_log):
-            raise RuntimeError(f"{name} did not emit its expected startup log {expected_log!r}:\n{output}")
-        print(f"{name}: native executable startup PASS", flush=True)
+    return []
 
 
 def check_nanosig_rollback(sdk, project, build_type, options, original_artifact_id):
@@ -1344,16 +1378,19 @@ def check_matrix(sdk, workspace, matrix, build_type, *, startup_only_licensed=Fa
         if not board["templates"]:
             raise RuntimeError(f"{board['id']}: no compatible APP templates for the {matrix} matrix")
     smoke_coverage = check_frdm_templates(sdk, workspace, build_type) if matrix == "arm" else set()
+    failures = []
     for board in selected:
         for template in board["templates"]:
             if matrix == "config":
                 check_generated_config(sdk, workspace, board, template)
             elif (board["id"], template) not in smoke_coverage:
-                check_board_build(sdk, workspace, board, template, build_type,
-                                  startup_only_licensed=startup_only_licensed)
+                failures.extend(check_board_build(sdk, workspace, board, template, build_type,
+                                                  startup_only_licensed=startup_only_licensed))
         print(f"{board['id']}: {len(board['templates'])} checked, {len(board['skipped'])} skipped", flush=True)
     if matrix in ("config", "host"):
         check_registered_template(sdk, workspace, build_type=build_type if matrix == "host" else None)
+    if failures:
+        raise RuntimeError("Standalone host checks failed:\n" + "\n".join(failures))
 
 
 def main():
