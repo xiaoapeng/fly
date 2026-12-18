@@ -8,6 +8,7 @@
 #include <board/boot.h>
 #include <board/update.h>
 #include "profile.h"
+#include "flash_status.h"
 #include "bootutil_priv.h"
 #include "bootutil/bootutil_public.h"
 #include "tinycrypt/sha256.h"
@@ -20,7 +21,6 @@ static const struct flash_area *secondary;
 static board_update_state_t state = BOARD_UPDATE_ERROR;
 static uint32_t received, total;
 static uint8_t expected[32];
-extern uint32_t mcx_flash_error;
 
 static board_fw_result_t fail(board_fw_result_t result)
 {
@@ -51,7 +51,7 @@ void board_update_get_info(board_update_info_t *info)
         .state = state,
         .received = received,
         .total = total,
-        .flash_error = mcx_flash_error,
+        .flash_error = port_flash_error(),
     };
 }
 
@@ -64,7 +64,8 @@ board_fw_result_t board_update_begin(uint32_t size, const uint8_t sha256[32])
         size > SLOT_SIZE - SECTOR_SIZE) return BOARD_FW_E_ARGUMENT;
     memcpy(expected, sha256, sizeof(expected));
     total = size;
-    received = mcx_flash_error = 0;
+    received = 0;
+    port_clear_flash_error();
     state = BOARD_UPDATE_DOWNLOADING;
     if (flash_area_erase(secondary, 0, SECONDARY_SIZE)) return fail(BOARD_FW_E_FLASH);
     return BOARD_FW_OK;

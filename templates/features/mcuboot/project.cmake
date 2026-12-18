@@ -1,15 +1,3 @@
-# Dependencies are fetched only by projects that selected MCUboot.
-include("${FLY_TOP_DIR}/cmake/fetch_git_project.cmake")
-fly_fetch_git_project(mcuboot
-    GIT_REPOSITORY "https://github.com/mcu-tools/mcuboot.git"
-    GIT_TAG "725d63c9d5bc1bb572d802e7a768daf504186daf"
-    SPARSE_PATHS boot/bootutil ext/tinycrypt sim/mcuboot-sys/csupport
-    SOURCE_DIR_VAR boot_source)
-fly_fetch_git_project(mcuboot-mbedtls
-    GIT_REPOSITORY "https://github.com/Mbed-TLS/mbedtls.git"
-    GIT_TAG "2ca6c285a0dd3f33982dd57299012dacab1ff206"
-    SPARSE_PATHS include library
-    SOURCE_DIR_VAR mbedtls_source)
 include("${FLY_TOP_DIR}/package/mcuboot/mcuboot.cmake")
 get_property(board_port TARGET "${FLY_PACK_TARGET}" PROPERTY FLY_BOARD_MCUBOOT_PORT)
 if(NOT board_port)
@@ -17,11 +5,10 @@ if(NOT board_port)
 endif()
 include("${board_port}")
 set(trusted_key "${CMAKE_CURRENT_LIST_DIR}/public.pem")
-fly_add_board_mcuboot(fly_boot APP "${FLY_PACK_TARGET}"
-    MCUBOOT_DIR "${boot_source}" MBEDTLS_DIR "${mbedtls_source}"
-    PUBLIC_KEY "${trusted_key}")
-target_sources("${FLY_PACK_TARGET}" PRIVATE "${FLY_WORKSPACE_DIR}/app/biz/boot_confirm.c")
+include("${FLY_TOP_DIR}/package/mcuboot/engine.cmake")
+fly_add_mcuboot_engine(fly_boot APP "${FLY_PACK_TARGET}" PUBLIC_KEY "${trusted_key}")
 
+target_sources("${FLY_PACK_TARGET}" PRIVATE "${FLY_WORKSPACE_DIR}/app/biz/boot_confirm.c")
 set(FLY_RELEASE_VERSION_ENV FLY_MCUBOOT_VERSION CACHE INTERNAL "Release version override")
 set(FLY_MCUBOOT_VERSION "1.0.0+0" CACHE STRING "Signed application version")
 if(DEFINED ENV{FLY_MCUBOOT_VERSION})

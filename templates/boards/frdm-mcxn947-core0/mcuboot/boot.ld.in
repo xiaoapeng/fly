@@ -12,7 +12,7 @@ SECTIONS {
     } > FLASH
 
     .rtt (NOLOAD) : { KEEP(*(.bss._SEGGER_RTT)) } > RAM
-    ASSERT(_SEGGER_RTT == ORIGIN(RAM), "Unexpected Boot RTT address")
+    ASSERT(DEFINED(_SEGGER_RTT) ? _SEGGER_RTT == ORIGIN(RAM) : 1, "Unexpected Boot RTT address")
 
     .data : {
         _data = .;
