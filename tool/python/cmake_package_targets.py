@@ -21,14 +21,17 @@ def request(build_dir):
     return True
 
 
-def configured_package_targets(project, build_dir, build_type):
+def configured_package_targets(project, build_dir, build_type, *, on_missing=None):
     """Return names inferred from target spelling, without assuming they publish."""
     reply = build_dir / '.cmake/api/v1/reply'
     index = max(reply.glob('index-*.json'), default=None)
     if index is None:
-        return None
+        return on_missing
     try:
-        responses = read_json(index)['reply'][CLIENT]
+        replies = read_json(index)['reply']
+        if CLIENT not in replies:
+            return on_missing
+        responses = replies[CLIENT]
         model = read_json(reply / responses['codemodel-v2']['jsonFile'])
         inputs = read_json(reply / responses['cmakeFiles-v1']['jsonFile'])
         for document in (model, inputs):

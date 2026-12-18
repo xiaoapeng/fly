@@ -252,11 +252,11 @@ def execute(paths, args, *, cache, configure, build_target, started=None):
             receipt = Path(scratch) / 'receipt.json'
             output = BuildOutput() if pack_guided else None
             inspect_targets = request_package_targets(paths.cmake)
-            known = configured_package_targets(paths.project, paths.cmake, build_type) if inspect_targets else None
-            # 旧目录可能没有 File API 回复。复用已登记的包，仅为未知目标（如新增的子目录规则）强制配置。
-            if known is None:
-                known = _sdk_packages(paths, cache)
-            force = target not in known
+            # 只有未查询过目标的旧目录才能回退到缓存。已有回复一旦过期，即使包名未变也要重读规则。
+            known = _sdk_packages(paths, cache)
+            if inspect_targets:
+                known = configured_package_targets(paths.project, paths.cmake, build_type, on_missing=known)
+            force = known is None or target not in known
             try:
                 configure(paths, build_type, force=force, guided=pack_guided)
             except (OSError, ValueError, CalledProcessError):
