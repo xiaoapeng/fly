@@ -24,7 +24,7 @@ def write_json_if_changed(path, value):
     write_json(path, value)
 
 
-def _update_json(path, generated, merge):
+def _update_json(path, generated, merge, *, fallback=True):
     try:
         previous = json.loads(path.read_text(encoding='utf-8-sig'))
         updated = merge(previous, generated)
@@ -32,9 +32,10 @@ def _update_json(path, generated, merge):
         previous = None
         updated = generated
     except ValueError:
-        snippet = path.with_name(f'fly-{path.name}')
-        write_json_if_changed(snippet, generated)
-        print(f'Kept {path}. Merge the FLY entries from {snippet}.', file=sys.stderr)
+        if fallback:
+            snippet = path.with_name(f'fly-{path.name}')
+            write_json_if_changed(snippet, generated)
+            print(f'Kept {path}. Merge the FLY entries from {snippet}.', file=sys.stderr)
         return False
 
     if previous != updated:
@@ -58,16 +59,23 @@ def _merge_named_entries(existing, generated, key):
 
 
 def write_owned_entries(path, version, kind, key, generated, owners, group, *, recognize_owned=None):
+    _write_owned_entry_groups(path, version, kind, key, {group: generated}, owners,
+                              recognize_owned=recognize_owned)
+
+
+def _write_owned_entry_groups(path, version, kind, key, groups, owners, *, recognize_owned=None, fallback=True):
     try:
         state = read_json(owners)
     except (OSError, ValueError):
         state = {}
     if not isinstance(state, dict):
         state = {}
-    previous_owned = state.get(group, [])
-    if not isinstance(previous_owned, list):
-        previous_owned = []
-    accepted = list(generated)
+    previous_owned = []
+    for group in groups:
+        entries = state.get(group)
+        if isinstance(entries, list):
+            previous_owned.extend(entries)
+    accepted = dict(groups)
 
     def merge(previous, _):
         if not isinstance(previous, dict) or not isinstance(previous.get(kind, []), list):
@@ -83,16 +91,18 @@ def write_owned_entries(path, version, kind, key, generated, owners, group, *, r
             isinstance(entry.get('group'), dict) and entry['group'].get('kind') == 'build'
             and entry['group'].get('isDefault') for entry in retained if isinstance(entry, dict)
         )
-        accepted.clear()
-        for item in generated:
-            if item[key] in names:
-                print(f'Kept user {kind} entry {item[key]!r} in {path}.', file=sys.stderr)
-                continue
-            if item[key] == 'FLY: Build' and user_default_build:
-                item = dict(item, group='build')
-            accepted.append(item)
+        pending = {}
+        for group, items in groups.items():
+            accepted[group] = []
+            for item in items:
+                if item[key] in names:
+                    print(f'Kept user {kind} entry {item[key]!r} in {path}.', file=sys.stderr)
+                    continue
+                if item[key] == 'FLY: Build' and user_default_build:
+                    item = dict(item, group='build')
+                pending[item[key]] = item
+                accepted[group].append(item)
 
-        pending = {item[key]: item for item in accepted}
         merged = []
         for entry, owned in zip(entries, managed):
             if not owned:
@@ -101,10 +111,13 @@ def write_owned_entries(path, version, kind, key, generated, owners, group, *, r
                 merged.append(pending.pop(entry[key]))
         return {'version': version, **previous, kind: [*merged, *pending.values()]}
 
-    proposal = {'version': version, kind: generated}
-    if _update_json(path, proposal, merge) and state.get(group) != accepted:
-        state[group] = accepted
+    proposal = {'version': version, kind: [item for items in groups.values() for item in items]}
+    if not _update_json(path, proposal, merge, fallback=fallback):
+        return False
+    if any(state.get(group) != items for group, items in accepted.items()):
+        state.update(accepted)
         write_json(owners, state)
+    return True
 
 
 def workspace_task(label, arguments):
@@ -119,11 +132,7 @@ def workspace_task(label, arguments):
     }
 
 
-def _write_tasks(project, composition):
-    project = Path(project)
-    if not ((project / 'build.sh').is_file() and (project / 'build.bat').is_file()):
-        return
-
+def _base_tasks(project, composition):
     if composition is None:
         composition = load_project(project)
     tasks = [
@@ -138,10 +147,27 @@ def _write_tasks(project, composition):
             continue
         tasks.append(workspace_task(f'FLY: {name.capitalize()} ({provider})',
                                     (action_command(name), '--via', provider)))
+    return tasks
+
+
+def write_vscode_tasks(project, composition=None, *, debug_tasks=None, recognize_debug_task=None):
+    groups = {}
+    if (project / 'build.sh').is_file() and (project / 'build.bat').is_file():
+        groups['base-tasks'] = _base_tasks(project, composition)
+    if debug_tasks is not None:
+        groups['debug-tasks'] = debug_tasks
+    if not groups:
+        return True
+
+    def recognize_owned(task):
+        return (any(task in items for items in groups.values())
+                or (recognize_debug_task is not None and recognize_debug_task(task)))
 
     vscode = project / '.vscode'
-    write_owned_entries(vscode / 'tasks.json', '2.0.0', 'tasks', 'label', tasks,
-                        vscode / 'fly-owned.json', 'base-tasks', recognize_owned=tasks.__contains__)
+    # Only the full generation has enough data for a complete merge snippet.
+    return _write_owned_entry_groups(vscode / 'tasks.json', '2.0.0', 'tasks', 'label', groups,
+                                     vscode / 'fly-owned.json', recognize_owned=recognize_owned,
+                                     fallback=debug_tasks is not None)
 
 
 def _cmake_settings(build_dir):
@@ -156,11 +182,13 @@ def _cmake_settings(build_dir):
     }
 
 
-def write_vscode_scaffold(project, composition=None):
-    _write_tasks(project, composition)
-    settings = _cmake_settings(WORKSPACE_BUILD)
-    _update_json(project / '.vscode' / 'settings.json', settings,
-                 lambda previous, _: previous)
+def write_vscode_scaffold(project, composition=None, *, debug_tasks=(), recognize_debug_task=None):
+    write_vscode_tasks(project, composition, debug_tasks=debug_tasks, recognize_debug_task=recognize_debug_task)
+    vscode = project / '.vscode'
+    settings = vscode / 'settings.json'
+    # Keep a merge snippet that may already contain the configured toolchain.
+    if not settings.is_file() or not (vscode / 'fly-settings.json').is_file():
+        _update_json(settings, _cmake_settings(WORKSPACE_BUILD), lambda previous, _: previous)
 
 
 def _merge_settings(previous, generated):
