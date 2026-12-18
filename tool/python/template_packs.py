@@ -325,7 +325,9 @@ def read_pack(path):
         owner = {"board": "board", "cpu": "board", "app": "app"}.get(namespace, kind)
         require(owner == kind, path, f"{kind} pack cannot provide {capability!r}")
     for item in array(data["files"], path, "files", lambda value: isinstance(value, dict)):
-        fields(item, path, "file", ("source", "destination"), ("readme", "before_build"))
+        fields(item, path, "file", ("source", "destination"), ("readme", "before_build", "if_provided"))
+        if "if_provided" in item:
+            require(matches(CAPABILITY, item["if_provided"]), path, "Invalid file capability")
         for key in ("source", "destination"):
             require(valid_relpath(item[key]), path, f"Invalid file {key}: {item[key]!r}")
         for key in ("readme", "before_build"):
@@ -458,10 +460,21 @@ def check_file_references(pack):
     return paths
 
 
+def _select_files(pack, available):
+    """Resolve optional files once for placement, README links and installed-project checks."""
+    files = pack.data["files"]
+    selected = [item for item in files if "if_provided" not in item or item["if_provided"] in available]
+    if len(selected) == len(files):
+        return pack
+    return Pack(pack.path, dict(pack.data, files=selected))
+
+
 def compose(get_pack, selection, defaults):
     array(selection, "fly.project.json", "packs", lambda value: matches(PACKAGE_ID, value), nonempty=True, unique=True)
     require(isinstance(defaults, dict), "fly.project.json", "defaults must be an object")
     packs = dependency_order(get_pack, selection)
+    available = {capability for pack in packs for capability in pack.data.get("provides", [])}
+    packs = tuple(_select_files(pack, available) for pack in packs)
     selected = {pack.id: pack for pack in packs}
     by_kind = {kind: [pack for pack in packs if pack.kind == kind] for kind in ("board", "app")}
     require(all(len(items) == 1 and items[0].id in selection for items in by_kind.values()), "fly.project.json",
@@ -470,7 +483,6 @@ def compose(get_pack, selection, defaults):
     require(all(selected[pack_id].kind != "support" or selected[pack_id].selectable
                 for pack_id in selection), "fly.project.json",
             "Support packs are selected by dependency")
-    available = {capability for pack in packs for capability in pack.data.get("provides", [])}
     tools = {pack.id for pack in packs if pack.kind == "tool"}
     actions = {}
     owners = {}

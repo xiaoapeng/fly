@@ -21,6 +21,7 @@
 | 要表达的约束 | 清单字段 |
 | --- | --- |
 | 板卡或 APP 提供什么，使用方需要什么 | `provides` 和 `requires` 按能力匹配。用 `compatibility.boards` 和 `compatibility.apps` 限定板卡和 APP。`compatibility.tools` 限定允许的工具（含间接依赖），需要自动引入工具时用 `dependencies`。 |
+| 仅在具备某能力时复制文件 | `files[].if_provided` 指定单个能力。组合解析时筛选文件，生成、README 和再次加载工程使用同一结果。例如 [NanoSig 确认模块](apps/shared/nanosig/pack.json)只在具备 `firmware/boot` 时安装。 |
 | 一起引入或互斥的包 | `dependencies` 和 `conflicts` 引用包 ID。共享实现通常作为 `support` 依赖引入。 |
 | 源码必需的 Kconfig 项 | 在使用方的顶层 `config_requires` 列出必须为 `y` 的符号。APP 指定调度器，[共享运行时](apps/shared/nanosig/pack.json)要求 nanosig。 |
 | 用户可调整的初值 | APP 用 `app.config_defaults`，`support` 包用顶层 `config_defaults`。`support` 包用 `config_default_overrides` 覆盖板卡、支持包或 APP 已设置的初值，未设置的符号会跳过。APP 通过 `app.board_bindings` 声明 `@TOKEN@` 对应的板卡字段和类型。 |
