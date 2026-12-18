@@ -78,6 +78,18 @@ class ActionContracts(unittest.TestCase):
             'label': name, 'files': [], **data,
         })
 
+    def test_action_index_tracks_build_directory_and_configuration(self):
+        from build import BuildPaths, action_index_changed
+        from project_actions import write_index
+
+        paths = BuildPaths(self.dispatch.sdk, self.root)
+        for directory, kind, changed in ((paths.cmake, 'Release', False),
+                                         (self.root / 'alt', 'Release', True),
+                                         (paths.cmake, 'Debug', True)):
+            with self.subTest(directory=directory, kind=kind):
+                write_index(self.root, directory, kind, directory / 'fly_app')
+                self.assertEqual(action_index_changed(paths, 'Release'), changed)
+
     def test_archive_consumers_only_match_the_receiving_chip(self):
         raw = self.root / 'raw.bin'
         raw.write_bytes(b'FIRMWARE')
