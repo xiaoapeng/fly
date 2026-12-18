@@ -23,19 +23,38 @@ from file_lock import LockBusy, file_lock as lock_file
 from template_packs import load_project, local_path, project_pack_path, read_pack
 
 
-def project_fingerprint(project, *, generated=True, config='defconfig'):
+def project_fingerprints(project, *, generated=True, config='defconfig', composition=None):
+    """Hash the build rules once, then bind them to the requested Kconfig input."""
     digest = sha256()
     paths = [project / 'fly.project.json', project / 'CMakeLists.txt', project / 'app/CMakeLists.txt',
-             project / 'board/board.cmake', project / 'Kconfig', project / config]
-    if generated:
-        paths.append(project / 'build/config/.config.cmake')
+             project / 'board/board.cmake', project / 'Kconfig']
+    if not generated:
+        # Persisted IDE bindings use the original source-only digest order.
+        paths.append(project / config)
     paths.extend(sorted((project / 'tool/packs').rglob('*.json')))
     paths.extend(sorted((project / 'tool/packs').rglob('*.cmake')))
-    for path in paths:
+    if generated:
+        paths.append(project / 'build/config/.config.cmake')
+        # Installed scripts need not live under tool/packs. Use the same entries
+        # that write_cmake passes to the application, including support packages.
+        composition = composition or load_project(project)
+        paths.extend(project / pack.data['cmake'] for pack in composition.packs if pack.data.get('cmake'))
+
+    def update(path):
         if path.is_file():
             digest.update(path.relative_to(project).as_posix().encode())
             digest.update(sha256(path.read_bytes()).digest())
-    return digest.hexdigest()
+
+    for path in dict.fromkeys(paths):
+        update(path)
+    rules = digest.hexdigest()
+    if generated:
+        update(project / config)
+    return rules, digest.hexdigest()
+
+
+def project_fingerprint(project, *, generated=True, config='defconfig'):
+    return project_fingerprints(project, generated=generated, config=config)[1]
 
 
 def _symbol_fingerprint(project):
@@ -61,9 +80,10 @@ def write_cmake(project, output):
     composition = load_project(project)
     board, app = composition.board, composition.app
     board_data = board.data['board']
+    rules, symbols = project_fingerprints(project, config='build/config/.config', composition=composition)
     values = {
         'FLY_PACK_TARGET': app.data['app']['firmware_target'],
-        'FLY_PACK_SYMBOL_FINGERPRINT': _symbol_fingerprint(project),
+        'FLY_PACK_SYMBOL_FINGERPRINT': symbols,
         'FLY_BOARD_ID': board.id, 'FLY_BOARD_CHIP': board_data['chip'] or '',
         'FLY_BOARD_CORE_ID': board_data['core']['id'],
         'FLY_BOARD_CLOCK_HZ': board_data['clock_hz'] or '',
@@ -71,6 +91,7 @@ def write_cmake(project, output):
         'FLY_PACK_APP_CMAKE': app.data.get('cmake', ''),
     }
     lines = [f'set({key} {cmake_value(value)})' for key, value in values.items()]
+    lines.append(f'set(FLY_PROJECT_RULES_HASH {rules} CACHE INTERNAL "Application build inputs")')
     for name, kind in [('FLY_PACK_SUPPORT_CMAKE', 'support'), ('FLY_PACK_TOOLS_CMAKE', 'tool')]:
         entries = [pack.data['cmake'] for pack in composition.packs
                    if pack.kind == kind and pack.data.get('cmake')]
@@ -97,7 +118,7 @@ def write_index(project, build_dir, build_type, elf):
     write_json(output, {
         'schema_version': 1, 'build_type': build_type,
         'build_dir': str(build_dir), 'elf_path': str(elf),
-        'fingerprint': project_fingerprint(project),
+        'fingerprint': project_fingerprints(project, composition=composition)[1],
         'actions': list(composition.actions.values()),
         'defaults': composition.defaults,
     })

@@ -1,6 +1,8 @@
 """Contract regressions for template pack actions, independent of device tools."""
 
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -80,15 +82,61 @@ class ActionContracts(unittest.TestCase):
 
     def test_action_index_tracks_build_directory_and_configuration(self):
         from build import BuildPaths, action_index_changed
-        from project_actions import write_index
+        from project_actions import project_fingerprints, write_index
 
         paths = BuildPaths(self.dispatch.sdk, self.root)
+        paths.cmake.mkdir(parents=True)
+        cache = paths.cmake / 'CMakeCache.txt'
+        rules, _ = project_fingerprints(self.root)
+        cache.write_text(f'FLY_PROJECT_RULES_HASH:INTERNAL={rules}\n')
+        self.assertTrue(action_index_changed(paths, 'Release'))  # Legacy tree without an index.
         for directory, kind, changed in ((paths.cmake, 'Release', False),
                                          (self.root / 'alt', 'Release', True),
                                          (paths.cmake, 'Debug', True)):
             with self.subTest(directory=directory, kind=kind):
                 write_index(self.root, directory, kind, directory / 'fly_app')
                 self.assertEqual(action_index_changed(paths, 'Release'), changed)
+
+    @unittest.skipUnless(shutil.which('cmake'), 'CMake is required')
+    def test_pack_script_and_build_tree_rollback_invalidate_actions(self):
+        from build import BuildPaths, action_index_changed
+        from project_actions import write_cmake, write_index
+
+        paths = BuildPaths(self.dispatch.sdk, self.root)
+        (self.root / 'CMakeLists.txt').write_text(
+            'cmake_minimum_required(VERSION 3.21)\nproject(fixture NONE)\n'
+            'include("${CMAKE_BINARY_DIR}/fly-packs.cmake")\n')
+
+        def configure():
+            write_cmake(self.root, paths.cmake / 'fly-packs.cmake')
+            subprocess.run(['cmake', '-S', self.root, '-B', paths.cmake], check=True,
+                           capture_output=True, timeout=30)
+
+        script = self.root / 'feature/project.cmake'
+        script.parent.mkdir()
+        script.write_text('set(version 1)\n')
+        self.make_pack('support/feature', selectable=True, cmake='feature/project.cmake',
+                       files=[{'source': 'project.cmake', 'destination': 'feature/project.cmake'}])
+        project = read_json(self.root / 'fly.project.json')
+        project['packs'].append('support/feature')
+        write_json(self.root / 'fly.project.json', project)
+        cache = paths.cmake / 'CMakeCache.txt'
+        configure()
+        write_index(self.root, paths.cmake, 'Release', paths.cmake / 'fly_app')
+        self.assertFalse(action_index_changed(paths, 'Release'))
+
+        original = script.stat().st_mtime_ns
+        script.write_text('set(version 2)\n')
+        os.utime(script, ns=(original, original))
+        self.assertTrue(action_index_changed(paths, 'Release'))
+        # Restore only the old build tree: actions.json already identifies the
+        # new configuration, but this CMake cache still describes version 1.
+        write_index(self.root, paths.cmake, 'Release', paths.cmake / 'fly_app')
+        self.assertTrue(action_index_changed(paths, 'Release'))
+        configure()
+        self.assertFalse(action_index_changed(paths, 'Release'))
+        cache.unlink()
+        self.assertTrue(action_index_changed(paths, 'Release'))
 
     def test_archive_consumers_only_match_the_receiving_chip(self):
         raw = self.root / 'raw.bin'
