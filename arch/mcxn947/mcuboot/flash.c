@@ -1,8 +1,10 @@
-/* MCUboot Flash map for Core 0. No mapping for BOOT, Core 1 or user data. */
-#include <string.h>
+/**
+ * @file flash.c
+ * @brief MCUboot 仅能通过此映射访问主槽和次槽，不提供 BOOT 和用户存储分区。
+ */
 #include <flash_map_backend/flash_map_backend.h>
 #include <sysflash/sysflash.h>
-#include "fsl_k4_controller.h"
+#include "mcx_flash.h"
 #include "layout.h"
 #include "boot_log.h"
 
@@ -13,7 +15,6 @@ static const struct flash_area slots[] = {
     {.fa_id = FLASH_AREA_IMAGE_PRIMARY(0), .fa_off = PRIMARY_BASE, .fa_size = SLOT_SIZE},
     {.fa_id = FLASH_AREA_IMAGE_SECONDARY(0), .fa_off = SECONDARY_BASE, .fa_size = SECONDARY_SIZE},
 };
-uint32_t mcx_flash_error;
 
 int flash_area_open(uint8_t id, const struct flash_area **out)
 {
@@ -69,60 +70,18 @@ int flash_area_read(const struct flash_area *area, uint32_t off, void *dest, uin
         boot_log_read_error();
         return -1;
     }
-    memcpy(dest, (const void *)(area->fa_off + off), n);
-    return 0;
-}
-
-/* NXP's K4 command sequences run from .ramfunc while the bank is busy.
- * Never reuse a phrase for a second write, even for 1->0 changes (ECC). */
-static int command(uint32_t address, uint32_t *phrase)
-{
-    uint32_t primask = __get_PRIMASK();
-    __disable_irq();
-    /* The FMU command engine needs FRO_12MHz even with the CPU on the PLL.
-     * Same operation as CLOCK_SetupClockCtrl(), also available before APP init. */
-    SYSCON->CLOCK_CTRL |= SYSCON_CLOCK_CTRL_FRO12MHZ_ENA_MASK;
-    __DSB();
-    uint32_t nvm = SYSCON->NVM_CTRL;
-    SYSCON->NVM_CTRL = nvm | SYSCON_NVM_CTRL_DIS_FLASH_CACHE_MASK;
-    __DSB();
-    __ISB();
-    status_t rc = phrase ? FLASH_CMD_ProgramPhrase(FMU0, address, phrase)
-                         : FLASH_CMD_EraseSector(FMU0, address);
-    SYSCON->NVM_CTRL |= SYSCON_NVM_CTRL_CLR_FLASH_CACHE_MASK;
-    __DSB();
-    SYSCON->NVM_CTRL = nvm;
-    __DSB();
-    __ISB();
-    __set_PRIMASK(primask);
-    if (rc != kStatus_FLASH_Success) {
-        mcx_flash_error = rc;
-        return -1;
-    }
+    mcx_flash_read(area->fa_off + off, dest, n);
     return 0;
 }
 
 int flash_area_write(const struct flash_area *area, uint32_t off, const void *src, uint32_t n)
 {
     if (!within(area, off, n) || off % WRITE_SIZE || n % WRITE_SIZE) return -1;
-    const uint32_t erased[4] = {UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX};
-    for (uint32_t i = 0; i < n; i += WRITE_SIZE) {
-        uint32_t address = area->fa_off + off + i;
-        const void *current = (const void *)address;
-        uint32_t phrase[4];
-        memcpy(phrase, (const uint8_t *)src + i, sizeof(phrase));
-        if (memcmp(current, phrase, sizeof(phrase)) == 0) continue;
-        if (memcmp(current, erased, sizeof(erased)) != 0 || command(address, phrase) ||
-            memcmp(current, phrase, sizeof(phrase)) != 0) return -1;
-    }
-    return 0;
+    return mcx_flash_write(area->fa_off + off, src, n) == n ? 0 : -1;
 }
 
 int flash_area_erase(const struct flash_area *area, uint32_t off, uint32_t n)
 {
     if (!within(area, off, n) || off % SECTOR_SIZE || n % SECTOR_SIZE) return -1;
-    for (uint32_t i = 0; i < n; i += SECTOR_SIZE) {
-        if (command(area->fa_off + off + i, NULL)) return -1;
-    }
-    return 0;
+    return mcx_flash_erase(area->fa_off + off, n);
 }
