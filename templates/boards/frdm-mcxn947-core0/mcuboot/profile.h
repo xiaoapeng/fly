@@ -10,7 +10,7 @@
 struct profile_tlv {
     struct image_tlv_info info;
     struct image_tlv tlv;
-    uint8_t value[sizeof(LAYOUT_ID) - 1];
+    uint8_t value[sizeof(LAYOUT_TLV) - 1];
 } __attribute__((packed));
 
 static inline bool profile_matches(const struct image_header *hdr, uint32_t base, uint32_t limit)
@@ -24,7 +24,7 @@ static inline bool profile_matches(const struct image_header *hdr, uint32_t base
     return profile->info.it_magic == IMAGE_TLV_PROT_INFO_MAGIC &&
            profile->info.it_tlv_tot == sizeof(*profile) && profile->tlv.it_type == 0xa0 &&
            profile->tlv.it_len == sizeof(profile->value) &&
-           memcmp(profile->value, LAYOUT_ID, sizeof(profile->value)) == 0;
+           memcmp(profile->value, LAYOUT_TLV, sizeof(profile->value)) == 0;
 }
 
 static inline bool profile_vectors_valid(const struct image_header *hdr, uint32_t base)

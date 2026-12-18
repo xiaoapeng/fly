@@ -56,7 +56,7 @@ endforeach()
     imgtool = env["FLY_MCUBOOT_IMGTOOL"]
     run([imgtool, "sign", "-k", ".fly-dev-keys/private.pem", "--version", "5.0.0+0",
          "--header-size", "1024", "--pad-header", "--slot-size", "196608", "--align", "16",
-         "--custom-tlv", "0xA0", "fly:frdm-mcxn947-core0:offset-v2",
+         "--custom-tlv", "0xA0", "v1|fly:frdm-mcxn947-core0:offset-v2|1024|196608|16|8208",
          "build/cmake/fly_app.bin", "incompatible.bin"], cwd=project, env=env)
     run([imgtool, "verify", "-k", "mcuboot/public.pem", "incompatible.bin"], cwd=project, env=env)
 

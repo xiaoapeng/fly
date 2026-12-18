@@ -21,10 +21,6 @@
       "destination": "board/clock_config.c"
     },
     {
-      "source": "mcuboot/legacy-layout.json",
-      "destination": "board/mcuboot-layout.json"
-    },
-    {
       "source": "include/clock_config.h",
       "destination": "board/include/clock_config.h"
     }

@@ -1,6 +1,6 @@
 {
-  "id": "fly:frdm-mcxn947-core0:offset-v1",
-  "tlv_format": "legacy-id",
+  "id": "fly:frdm-mcxn947-core0:offset-v2",
+  "tlv_format": "geometry-v1",
   "chip": "MCXN947",
   "boot_address": 0,
   "boot_capacity": 65536,

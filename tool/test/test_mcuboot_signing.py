@@ -60,9 +60,9 @@ class BoardProfileTests(unittest.TestCase):
     def test_duplicate_layout_id_cannot_override_another_board(self):
         with TemporaryDirectory() as root, patch("mcuboot_layouts._BOARDS", Path(root)):
             for board in ("one", "two"):
-                profile = Path(root) / board / "mcuboot/legacy-layout.json"
+                profile = Path(root) / board / "mcuboot/layout.json"
                 profile.parent.mkdir(parents=True)
-                profile.write_text(json.dumps({"id": "test:shared", "tlv_format": "legacy-id"}))
+                profile.write_text(json.dumps({"id": "test:shared", "tlv_format": "geometry-v1"}))
             with self.assertRaisesRegex(ValueError, "Duplicate MCUboot layout ID"):
                 layout_profile("test:shared")
 
@@ -145,14 +145,14 @@ class SignedFirmwareTests(ArmFixture):
 
     def test_bound_layout_tlv_and_boot_target_fallback(self):
         verify = runpy.run_path(str(SDK / "package/mcuboot/mcuboot_image.py"))["verify_image"]
-        legacy = "fly:frdm-mcxn947-core0:offset-v1"
+        frdm = "fly:frdm-mcxn947-core0:offset-v2"
         fixture = CMAKE.split("fly_add_mcuboot_image(")[0] + """
 add_custom_target(boot)
 set_target_properties(boot PROPERTIES FLY_FIRMWARE_IMAGES_TARGET boot
     FLY_FIRMWARE_BIN_FILE "${CMAKE_SOURCE_DIR}/boot.bin")
 if(BOOT_LAYOUT)
     set_target_properties(boot PROPERTIES FLY_MCUBOOT_LAYOUT "${BOOT_LAYOUT}"
-        FLY_MCUBOOT_LAYOUT_PROFILE "${FLY_SDK_DIR}/templates/boards/frdm-mcxn947-core0/mcuboot/legacy-layout.json")
+        FLY_MCUBOOT_LAYOUT_PROFILE "${FLY_SDK_DIR}/templates/boards/frdm-mcxn947-core0/mcuboot/layout.json")
 endif()
 fly_add_mcuboot_image(signed_app TARGET fly_app VERSION 1.2.3+4
     HEADER_SIZE 0x400 SLOT_SIZE ${SLOT_SIZE} ALIGN 16 TRAILER_SIZE 8192
@@ -165,13 +165,13 @@ fly_add_mcuboot_image(signed_app TARGET fly_app VERSION 1.2.3+4
                                           header_size=1024, slot_size=262144, align=16, trailer_size=8192,
                                           boot_address=0x8000, boot_capacity=0x8000, primary_address=0x10000)))
         for layout, slot, expected in (
-            (legacy, 196608, legacy.encode("ascii")),
+            (frdm, 196608, f"v1|{frdm}|1024|196608|16|8192".encode("ascii")),
             ("test:second", 262144, b"v1|test:second|1024|262144|16|8192"),
         ):
             with self.subTest(layout=layout):
                 self.configure(f"-DPUBLIC_KEY={self.public}", f"-DSLOT_SIZE={slot}",
-                               f"-DBOOT_LAYOUT={legacy}" if layout == legacy else "-DBOOT_LAYOUT=",
-                               "-DLAYOUT_ARGS=" if layout == legacy else f"-DLAYOUT_ARGS=LAYOUT;{layout};LAYOUT_PROFILE;{second}")
+                               f"-DBOOT_LAYOUT={frdm}" if layout == frdm else "-DBOOT_LAYOUT=",
+                               "-DLAYOUT_ARGS=" if layout == frdm else f"-DLAYOUT_ARGS=LAYOUT;{layout};LAYOUT_PROFILE;{second}")
                 self.invoke("cmake", "--build", self.build, "--target", "signed_app")
                 data = (self.build / "signed_app.signed.bin").read_bytes()
                 metadata = json.loads((self.build / "signed_app.mcuboot.json").read_text())
@@ -184,9 +184,8 @@ fly_add_mcuboot_image(signed_app TARGET fly_app VERSION 1.2.3+4
                     self.assertEqual(verify(data, metadata, profile), raw)
                     part = dict(address="0x10000", version="v1.2.3+4", capacity=slot, mcuboot=metadata)
                     self.assertEqual(payload._symbol_input(part, data), (raw, 0x10400))
-                    if layout == legacy:
-                        with self.assertRaisesRegex(ValueError, "protected layout TLV"):
-                            verify(data, metadata)
+                    if layout == frdm:
+                        self.assertEqual(verify(data, metadata), raw)
                     else:
                         self.assertIsNone(profile)
                         with patch("mcuboot_layouts._BOARDS", self.directory):
@@ -196,13 +195,13 @@ fly_add_mcuboot_image(signed_app TARGET fly_app VERSION 1.2.3+4
                             with self.assertRaisesRegex(ValueError, "layout profile"):
                                 verify(data, metadata, {**registered, "align": 8})
                         with self.assertRaisesRegex(ValueError, "layout profile"):
-                            verify(data, metadata, layout_profile(legacy))
+                            verify(data, metadata, layout_profile(frdm))
                     for change in (dict(layout="test:other"), dict(slot_size=slot + 16),
                                    dict(trailer_size=8208), dict(align=8), dict(layout="bad|id")):
                         with self.assertRaisesRegex(ValueError, "layout"):
                             verify(data, {**metadata, **change}, profile)
         result = self.invoke("cmake", "-S", self.project, "-B", self.build,
-                             f"-DBOOT_LAYOUT={legacy}", failed=True)
+                             f"-DBOOT_LAYOUT={frdm}", failed=True)
         self.assertIn("LAYOUT conflicts", result)
         result = self.invoke("cmake", "-S", self.project, "-B", self.build,
                              f"-DLAYOUT_ARGS=LAYOUT_PROFILE;{self.project / 'other.json'}", failed=True)

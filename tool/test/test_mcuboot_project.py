@@ -156,7 +156,7 @@ class ProjectTests(unittest.TestCase):
         private = project / ".fly-dev-keys/private.pem"
         public = project / "mcuboot/public.pem"
         verify = runpy.run_path(str(SDK / "package/mcuboot/mcuboot_image.py"))["verify_image"]
-        layout = "fly:frdm-mcxn947-core0:offset-v1"
+        layout = "fly:frdm-mcxn947-core0:offset-v2"
         profile = layout_profile(layout)
         self.assertIsNotNone(profile)
         info = dict(header_size=0x400, slot_size=0x30000, align=16, version="1.0.0+0",
@@ -173,17 +173,20 @@ class ProjectTests(unittest.TestCase):
 
         with patch.dict(os.environ, FLY_MCUBOOT_IMGTOOL=IMGTOOL):
             raw.write_bytes(bytes(256))
-            other = sign("fly:other-board:offset-v1")
+            geometry = f"v1|{layout}|1024|196608|16|8192"
+            other = sign(geometry.replace("frdm-mcxn947-core0", "other-board"))
             subprocess.run([IMGTOOL, "verify", "-k", public, signed], check=True, capture_output=True)
             with self.assertRaisesRegex(ValueError, "protected layout TLV"):
                 verify(other, info, profile)
+            with self.assertRaisesRegex(ValueError, "protected layout TLV"):
+                verify(sign(layout), info, profile)
             # DER ECDSA signatures vary by a few bytes. Adjust the raw payload
             # until both complete signed files hit their exact test boundary.
             for wanted in (0x2e000, 0x2e001):
-                size = wanted - 1024 - (8 + len(layout)) - 80 - 71
+                size = wanted - 1024 - (8 + len(geometry)) - 80 - 71
                 for _ in range(64):
                     raw.write_bytes(bytes(size))
-                    data = sign(layout)
+                    data = sign(geometry)
                     if len(data) == wanted:
                         break
                     size += wanted - len(data)
