@@ -3,6 +3,7 @@
 from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -17,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'python'))
 from build import get_cmake_cache_value
 from build_actions import MissingPackageTarget, execute
 from cmake_package_targets import configured_package_targets, request
-from firmware_payload import load_artifact
+from firmware_payload import PACKAGE_RECEIPT, load_artifact
 
 
 SDK = Path(__file__).resolve().parents[2]
@@ -97,8 +98,11 @@ fly_add_firmware_image(app-release IMAGE_NAME fixture CHIP test
                         self.configure(['cmake', '-S', str(project), '-B', str(build), '-G', generator,
                                         f'-DCMAKE_BUILD_TYPE={build_type}'])
 
-                def build_target(_, target, **_options):
-                    subprocess.run(['cmake', '--build', str(build), '--target', target], check=True,
+                def build_target(_, target, *, receipt, **_options):
+                    env = os.environ.copy()
+                    if target != 'custom_make_img':
+                        env[PACKAGE_RECEIPT] = str(receipt)
+                    subprocess.run(['cmake', '--build', str(build), '--target', target], check=True, env=env,
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30)
 
                 args = SimpleNamespace(command='make-img', target='typo', build_type='Debug',
@@ -115,6 +119,17 @@ fly_add_firmware_image(app-release IMAGE_NAME fixture CHIP test
                     self.assertNotIn('asset-check', stderr.getvalue())
                     self.assertNotIn('custom', stderr.getvalue())
                     self.assertFalse((build / 'asset-check-ran').exists())
+
+                    # A first non-interactive build must discover a new nested
+                    # publisher even when Make has no rule for it yet.
+                    rules.write_text(rules.read_text(encoding='utf-8').replace('app-release', 'added'),
+                                     encoding='utf-8')
+                    args.target = 'added'
+                    with patch('build_actions.enabled', return_value=False), redirect_stderr(io.StringIO()), \
+                            redirect_stdout(io.StringIO()) as stdout:
+                        execute(paths, args, **callbacks)
+                    self.assertEqual(json.loads(stdout.getvalue())['target'], 'added')
+                    self.assertTrue((project / 'image/added/Debug/CURRENT.json').is_file())
 
                     # Explicitly invoking the unregistered publisher still uses
                     # its verified CURRENT archive when it supplies no receipt.

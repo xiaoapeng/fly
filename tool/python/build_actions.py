@@ -251,11 +251,11 @@ def execute(paths, args, *, cache, configure, build_target, started=None):
         with build_tree_lock(paths.project), TemporaryDirectory(prefix='fly-package-result-') as scratch:
             receipt = Path(scratch) / 'receipt.json'
             output = BuildOutput() if pack_guided else None
-            inspect_targets = pack_guided and request_package_targets(paths.cmake)
+            inspect_targets = request_package_targets(paths.cmake)
             known = configured_package_targets(paths.project, paths.cmake, build_type) if inspect_targets else None
             # An unknown entry may be newly declared by CMake, for example
             # through a glob whose new files are not yet in the previous reply.
-            force = inspect_targets and (known is None or target not in known)
+            force = known is None or target not in known
             try:
                 configure(paths, build_type, force=force, guided=pack_guided)
             except (OSError, ValueError, CalledProcessError):
@@ -266,7 +266,7 @@ def execute(paths, args, *, cache, configure, build_target, started=None):
                 build_target(paths, f'{target}_make_img', output=output, guided=pack_guided, receipt=receipt)
                 artifact_path, disposition, package_zip = _package_result(paths, receipt, target, build_type, cache)
             except (OSError, ValueError, CalledProcessError) as error:
-                if (inspect_targets and isinstance(error, CalledProcessError)
+                if (pack_guided and inspect_targets and isinstance(error, CalledProcessError)
                         and error.cmd[:2] == ['cmake', '--build']):
                     targets = configured_package_targets(paths.project, paths.cmake, build_type)
                     if targets is not None and target not in targets:
