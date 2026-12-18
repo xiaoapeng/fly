@@ -23,10 +23,10 @@ from file_lock import LockBusy, file_lock as lock_file
 from template_packs import load_project, local_path, project_pack_path, read_pack
 
 
-def project_fingerprint(project, *, generated=True):
+def project_fingerprint(project, *, generated=True, config='defconfig'):
     digest = sha256()
     paths = [project / 'fly.project.json', project / 'CMakeLists.txt', project / 'app/CMakeLists.txt',
-             project / 'board/board.cmake', project / 'Kconfig', project / 'defconfig']
+             project / 'board/board.cmake', project / 'Kconfig', project / config]
     if generated:
         paths.append(project / 'build/config/.config.cmake')
     paths.extend(sorted((project / 'tool/packs').rglob('*.json')))
@@ -36,6 +36,12 @@ def project_fingerprint(project, *, generated=True):
             digest.update(path.relative_to(project).as_posix().encode())
             digest.update(sha256(path.read_bytes()).digest())
     return digest.hexdigest()
+
+
+def _symbol_fingerprint(project):
+    # defconfig seeds the active configuration only once. Keep it in the action
+    # index, but bind linked symbols to the selected .config and its CMake output.
+    return project_fingerprint(project, config='build/config/.config')
 
 
 def binding_key(binding):
@@ -57,6 +63,7 @@ def write_cmake(project, output):
     board_data = board.data['board']
     values = {
         'FLY_PACK_TARGET': app.data['app']['firmware_target'],
+        'FLY_PACK_SYMBOL_FINGERPRINT': _symbol_fingerprint(project),
         'FLY_BOARD_ID': board.id, 'FLY_BOARD_CHIP': board_data['chip'] or '',
         'FLY_BOARD_CORE_ID': board_data['core']['id'],
         'FLY_BOARD_CLOCK_HZ': board_data['clock_hz'] or '',
@@ -104,7 +111,7 @@ def _symbol_files(elf, debug_file):
 def write_build_symbols(project, build_type, elf, debug_file):
     write_json(elf.parent / 'fly-build-symbols.json', {
         'build_type': build_type, 'files': _symbol_files(elf, debug_file),
-        'fingerprint': project_fingerprint(project),
+        'fingerprint': _symbol_fingerprint(project),
     })
 
 
@@ -112,7 +119,7 @@ def verify_build_symbols(project, build_type, elf, debug_file):
     try:
         data = read_json(elf.parent / 'fly-build-symbols.json')
         if data != {'build_type': build_type, 'files': _symbol_files(elf, debug_file),
-                    'fingerprint': project_fingerprint(project)}:
+                    'fingerprint': _symbol_fingerprint(project)}:
             raise ValueError('The available ELF is from a different configuration')
     except (OSError, ValueError) as error:
         raise ActionError('SYMBOLS_UNAVAILABLE', f'{error} — run ./build.sh build {build_type} first.') from error

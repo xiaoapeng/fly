@@ -10,6 +10,11 @@ endfunction()
 
 function(fly_add_target_bin ELF_FILE)
     set(debug_file "${CMAKE_CURRENT_BINARY_DIR}/${ELF_FILE}.debug")
+    # The generated pack file includes the symbol fingerprint and is rewritten
+    # only when its content changes. Only a real link may attest the new inputs.
+    if(ELF_FILE STREQUAL FLY_PACK_TARGET AND DEFINED FLY_PACK_SYMBOL_FINGERPRINT)
+        set_property(TARGET "${ELF_FILE}" APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/fly-packs.cmake")
+    endif()
     # Make ignores missing POST_BUILD byproducts. Give it a link prerequisite
     # with an empty recipe: if absent it stays missing until the linker runs and
     # POST_BUILD extracts fresh DWARF. Never touch the existing ELF or .debug here.
