@@ -11,7 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
 
-from action_protocol import ActionError, write_json
+from action_protocol import ActionError
 from arch_registry import for_board, validate_choice
 from build_environment import configure_cli_output, prepare_python
 from build_actions import MissingPackageTarget, add_commands, execute as execute_action
@@ -19,6 +19,7 @@ from build_reporting import built, header
 from firmware_payload import PACKAGE_RECEIPT
 from user_guidance import BuildOutput, describe_failure, emit, enabled, enter_application
 from project_actions import build_tree_lock, cmake_value, parse_endpoint, project_fingerprint
+from project_ide import DEFER_VSCODE
 from template_packs import load_project
 
 ENV_PATH_CONFIG_JSON_FILE_PATH = '.PATH.env.json'
@@ -232,7 +233,7 @@ def require_cmake():
         raise ValueError('cmake not installed. Please install cmake first.')
 
 
-def run_cmake(paths, command, *, output=None, guided=False, receipt=None):
+def run_cmake(paths, command, *, output=None, guided=False, receipt=None, defer_vscode=False):
     # Reconfigure and build with the SDK that launched this command, without
     # persisting an explicit CMake override.
     sdk = paths.sdk.as_posix()
@@ -240,6 +241,9 @@ def run_cmake(paths, command, *, output=None, guided=False, receipt=None):
     env.pop('_FLY_APPLICATION_LAUNCHER', None)
     env.pop('FLY_INTERACTIVE_BUILD', None)
     env.pop(PACKAGE_RECEIPT, None)
+    env.pop(DEFER_VSCODE, None)
+    if defer_vscode:
+        env[DEFER_VSCODE] = '1'
     if receipt is not None:
         env[PACKAGE_RECEIPT] = str(receipt)
     if guided:
@@ -286,7 +290,7 @@ def action_index_changed(paths, build_type):
         return True
 
 
-def configure_project(paths, build_type=None, *, force=False, guided=False):
+def configure_project(paths, build_type=None, *, force=False, guided=False, defer_vscode=False):
     require_cmake()
     _prefetch_vendor_archive(paths, refresh_config(paths), guided=guided)
 
@@ -342,7 +346,8 @@ def configure_project(paths, build_type=None, *, force=False, guided=False):
                 raise ValueError('No build tool found. Please install ninja or make.')
         if guided:
             emit(f'Configure · {build_type}')
-        run_cmake(paths, command, guided=guided)
+        run_cmake(paths, command, guided=guided, defer_vscode=defer_vscode)
+    return configure
 
 
 def update_vscode(paths, tool_paths):
@@ -363,17 +368,24 @@ def run_build(paths, build_type=None, jobs=None, tool_paths=(), *, started=None)
     guided = enabled()
     composition = load_project(paths.project) if guided else None
     try:
-        configure_project(paths, build_type, guided=guided)
+        configured = configure_project(paths, build_type, guided=guided)
     except (OSError, ValueError, subprocess.CalledProcessError):
         emit('Could not configure the build. Check the configuration or toolchain diagnostic above.')
         raise
     if (paths.project / 'build.sh').is_file() or (paths.project / 'build.bat').is_file():
         try:
             update_vscode(paths, tool_paths)
-            if not (paths.project / '.vscode/launch.json').is_file():
-                from project_ide import write_debug_configs
+            vscode = paths.project / '.vscode'
+            if not configured:
+                if any(not (vscode / name).is_file() for name in ('launch.json', 'tasks.json')):
+                    from project_ide import write_debug_configs
 
-                write_debug_configs(paths.project, paths.sdk, paths.cmake, get_cmake_cache_value(paths.cmake, 'CMAKE_GDB'))
+                    write_debug_configs(paths.project, paths.sdk, paths.cmake,
+                                        get_cmake_cache_value(paths.cmake, 'CMAKE_GDB'))
+                else:
+                    from vscode_project import write_vscode_scaffold
+
+                    write_vscode_scaffold(paths.project, composition)
         except (OSError, ValueError) as error:
             print(f'Could not update VS Code configuration: {error}', file=sys.stderr)
     jobs = jobs if jobs is not None else (os.cpu_count() or 1)
@@ -655,12 +667,13 @@ def run_build_command(paths, args, tool_paths, *, started=None):
         run_package_mirror(paths, args.list, args.enable, args.disable, args.update)
     elif args.command == 'vscode':
         from project_ide import bind_artifact, write_debug_configs
+        from vscode_project import write_json_if_changed
 
         if args.artifact is not None:
             bind_artifact(paths.project, paths.sdk, args.artifact)
         if args.endpoint is not None:
-            write_json(paths.project / '.vscode/fly-debug-endpoint.json', args.endpoint)
-        configure_project(paths, args.build_type, force=True)
+            write_json_if_changed(paths.project / '.vscode/fly-debug-endpoint.json', args.endpoint)
+        configure_project(paths, args.build_type, force=True, defer_vscode=True)
         update_vscode(paths, tool_paths)
         write_debug_configs(paths.project, paths.sdk, paths.cmake,
                             get_cmake_cache_value(paths.cmake, 'CMAKE_GDB'))
