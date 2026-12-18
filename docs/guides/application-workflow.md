@@ -72,7 +72,9 @@ J-Link 工具包使用的 Windows Commander、配套 DLL 和各平台的 RTT 读
 
 板级构建配置来自 `board/board.cmake`。按需从 `board/include/board/` 引入[板级接口](../reference/template-api.md#应用可调用的接口)，例如用 `#include <board/board.h>` 调用 `board_init()`，用 `#include <board/log.h>` 调用 `board_log_write_str()`。
 
-生成的配置位于 `build/config/`。使用应用构建脚本时，嵌入式 ELF 和 BIN 分别位于 `build/cmake/fly_app` 和 `build/cmake/fly_app.bin`。CMake 的默认构建和打包目标会生成缺失的 BIN 和 HEX。使用 Unix Makefiles 或 Ninja 时，如果缺少配套的 `fly_app.debug`，重新构建或打包会重新链接 ELF 并提取调试信息。手动指定 `fly_app` 时构建的是 ELF 链接目标，单独生成 BIN 和 HEX 可以构建 `fly_app_images`。
+生成的配置位于 `build/config/`。使用应用构建脚本时，嵌入式 ELF 和 BIN 分别位于 `build/cmake/fly_app` 和 `build/cmake/fly_app.bin`。CMake 的默认构建和打包目标会生成缺失的 BIN 和 HEX。使用 Unix Makefiles 或 Ninja 时，如果缺少配套的 `fly_app.debug`，重新构建或打包会重新链接 ELF 并提取调试信息。
+
+手动指定 `fly_app` 只构建 ELF 链接目标。使用 Makefile 生成器时，重新链接成功后会清除旧的 BIN 和 HEX，避免同一秒内的两次构建误用旧镜像。需要 BIN 和 HEX 时，请构建 `fly_app_images` 或运行默认构建。
 
 ### 直接运行 CMake
 
