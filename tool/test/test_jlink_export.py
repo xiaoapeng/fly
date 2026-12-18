@@ -259,7 +259,7 @@ exit 0
     def test_signed_package_boot_binding(self):
         digest = sha256(b"BOOT").hexdigest()
         app = dict(name="APP", address="0x10000", bin=dict(size=4000),
-                   mcuboot=dict(boot_size=4, boot_sha256=digest, layout="fly:frdm-mcxn947-core0:offset-v1"))
+                   mcuboot=dict(boot_size=4, boot_sha256=digest, layout="fly:frdm-mcxn947-core0:offset-v2"))
         manifest = dict(chip="MCXN947", partitions=[app])
         self.assertEqual(boot_requirement(manifest), (0, 4, digest))
         with self.assertRaisesRegex(ArtifactError, "Incompatible MCUboot layout"):
@@ -291,7 +291,7 @@ exit 0
     def test_app_only_reads_boot_once_then_programs_verified_copy(self):
         app = next(part.copy() for part in self.manifest["partitions"] if part["name"] == "APP")
         app.update(address="0x10000", mcuboot=dict(boot_size=4, boot_sha256=sha256(b"BOOT").hexdigest(),
-                                                 layout="fly:frdm-mcxn947-core0:offset-v1"))
+                                                 layout="fly:frdm-mcxn947-core0:offset-v2"))
         manifest = dict(self.manifest, chip="MCXN947", partitions=[app])
 
         def commander(args, stdout=None):

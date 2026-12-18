@@ -55,7 +55,7 @@ function(fly_add_board_mcuboot name)
         "-Wl,--wrap=bootutil_img_validate,--wrap=bootutil_tlv_iter_next,--wrap=boot_fih_memequal,--wrap=bootutil_find_key,--wrap=bootutil_verify_sig")
     set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS "${output}/boot.ld")
     set_property(TARGET ${name} PROPERTY FLY_MCUBOOT_LAYOUT "${FLY_MCUBOOT_LAYOUT}")
-    set_property(TARGET ${name} PROPERTY FLY_MCUBOOT_LAYOUT_PROFILE "${dir}/legacy-layout.json")
+    set_property(TARGET ${name} PROPERTY FLY_MCUBOOT_LAYOUT_PROFILE "${dir}/layout.json")
     fly_add_target_bin(${name})
     fly_add_target_map(${name})
 

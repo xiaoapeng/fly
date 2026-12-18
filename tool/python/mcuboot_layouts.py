@@ -7,19 +7,15 @@ from pathlib import Path
 _BOARDS = Path(__file__).resolve().parents[2] / "templates/boards"
 
 
-_FORMATS = {"layout.json": "geometry-v1", "legacy-layout.json": "legacy-id"}
-
-
 def layout_profiles():
     """Index trusted board profiles. Archives cannot supply paths or override an ID."""
     profiles = {}
-    paths = (path for name in _FORMATS for path in _BOARDS.glob(f"*/mcuboot/{name}"))
-    for path in sorted(paths):
+    for path in sorted(_BOARDS.glob("*/mcuboot/layout.json")):
         profile = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(profile, dict) or not isinstance(profile.get("id"), str) or not profile["id"]:
             raise ValueError(f"Invalid MCUboot layout ID in {path}")
-        if profile.get("tlv_format") != _FORMATS[path.name]:
-            raise ValueError(f"Invalid MCUboot tlv_format in {path}, expected {_FORMATS[path.name]}")
+        if profile.get("tlv_format") != "geometry-v1":
+            raise ValueError(f"Invalid MCUboot tlv_format in {path}, expected geometry-v1")
         layout_id = profile["id"]
         if layout_id in profiles:
             raise ValueError(f"Duplicate MCUboot layout ID {layout_id} in {path}")

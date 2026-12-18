@@ -106,8 +106,6 @@ def _layout_value(metadata, layout_profile):
                 or any(type(layout_profile.get(key)) is not int or metadata[key] != layout_profile[key]
                        for key in fields)):
             raise ValueError("Incompatible MCUboot layout profile")
-        if layout_profile.get("tlv_format") == "legacy-id":
-            return layout
         if layout_profile.get("tlv_format") != "geometry-v1":
             raise ValueError("Invalid MCUboot layout profile tlv_format")
     return "v1|" + layout + "|" + "|".join(str(metadata[key]) for key in fields)

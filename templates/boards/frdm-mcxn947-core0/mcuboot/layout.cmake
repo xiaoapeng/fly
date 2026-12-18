@@ -1,6 +1,6 @@
 # FRDM-MCXN947 core 0, internal Flash. Offset swap reserves sector 0 of slot 1.
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/legacy-layout.json")
-file(READ "${CMAKE_CURRENT_LIST_DIR}/legacy-layout.json" _layout)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/layout.json")
+file(READ "${CMAKE_CURRENT_LIST_DIR}/layout.json" _layout)
 string(JSON FLY_MCUBOOT_LAYOUT GET "${_layout}" id)
 string(JSON FLY_MCUBOOT_ALIGN GET "${_layout}" align)
 foreach(field IN ITEMS boot_address boot_capacity primary_address secondary_address header_size
@@ -8,6 +8,12 @@ foreach(field IN ITEMS boot_address boot_capacity primary_address secondary_addr
     string(JSON _layout_value GET "${_layout}" "${field}")
     string(TOUPPER "${field}" _layout_key)
     math(EXPR FLY_MCUBOOT_${_layout_key} "${_layout_value}" OUTPUT_FORMAT HEXADECIMAL)
+endforeach()
+# 签名工具和板端均核对十进制字节数，链接脚本继续使用十六进制地址。
+set(FLY_MCUBOOT_LAYOUT_TLV "v1|${FLY_MCUBOOT_LAYOUT}")
+foreach(field IN ITEMS header_size slot_size align trailer_size)
+    string(JSON value GET "${_layout}" "${field}")
+    string(APPEND FLY_MCUBOOT_LAYOUT_TLV "|${value}")
 endforeach()
 set(FLY_MCUBOOT_BOOT_SIZE "${FLY_MCUBOOT_BOOT_CAPACITY}")
 set(FLY_MCUBOOT_SECTOR_SIZE "${FLY_MCUBOOT_TRAILER_SIZE}")

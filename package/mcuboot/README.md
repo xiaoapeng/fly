@@ -90,6 +90,6 @@ fly_add_firmware_image(app-release IMAGE_NAME "${FLY_FIRMWARE_NAME}" CHIP "${FLY
 
 ID 以 ASCII 字母或数字开头，后续可含字母、数字和 `_.:+-`，总长最多 128 字节。更改槽地址或其他不兼容的布局参数时应分配新 ID。新移植的 BOOT 需核对受签名保护的 TLV `0xA0`，其值为 ASCII 文本 `v1|ID|HEADER_SIZE|SLOT_SIZE|ALIGN|TRAILER_SIZE`，各数值以十进制字节数表示，无前导零，末尾无 NUL。生成签名文件后仍需在目标 BOOT 验证升级流程。
 
-为兼容已部署的 `fly:frdm-mcxn947-core0:offset-v1`，此 ID 的 TLV 仅含 ID 原文，参数固定为 [旧版布局](../../templates/boards/frdm-mcxn947-core0/mcuboot/legacy-layout.json) 中的值。
+FRDM-MCXN947 使用 [offset-v2 布局](../../templates/boards/frdm-mcxn947-core0/mcuboot/layout.json)。从仅写入 ID 的 offset-v1 迁移时，先备份板上数据和签名密钥，使用原密钥重新生成工程，首次烧录完整的 BOOT + APP 包。确认新 APP 启动后再使用单独的 APP 包。旧 BOOT 无法识别新 TLV。
 
-板卡适配可通过 `LAYOUT_PROFILE` 参数或 BOOT 目标的 `FLY_MCUBOOT_LAYOUT_PROFILE` 属性向签名工具传入布局描述。板卡在 `templates/boards/<板卡>/mcuboot/layout.json` 登记新布局，用 `tlv_format: "geometry-v1"` 选择上述格式。部署了旧格式 BOOT 的板卡用 `legacy-layout.json` 登记 `legacy-id`。SDK 按布局 ID 提供板卡声明的参数。J-Link 单独写入签名 APP 时，使用已登记的 BOOT 地址核对板上的 BOOT 摘要。没有对应布局时，使用带 BOOT 的完整包或产品自己的升级通道。
+板卡适配可通过 `LAYOUT_PROFILE` 参数或 BOOT 目标的 `FLY_MCUBOOT_LAYOUT_PROFILE` 属性向签名工具传入布局描述。板卡在 `templates/boards/<板卡>/mcuboot/layout.json` 登记新布局，用 `tlv_format: "geometry-v1"` 选择上述格式。SDK 按布局 ID 提供板卡声明的参数。J-Link 单独写入签名 APP 时，使用已登记的 BOOT 地址核对板上的 BOOT 摘要。没有对应布局时，使用带 BOOT 的完整包或产品自己的升级通道。
