@@ -459,7 +459,8 @@ def generate(sdk_dir, destination, name, composition, selection, defaults, copie
     # Reserve the name before writing so another generator's output stays intact.
     destination.mkdir()
     try:
-        shutil.copytree(sdk_dir / "templates/scaffold", destination, dirs_exist_ok=True)
+        shutil.copytree(sdk_dir / "templates/scaffold", destination, dirs_exist_ok=True,
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         for relative, source in copies.items():
             path = destination / relative
             path.parent.mkdir(parents=True, exist_ok=True)
