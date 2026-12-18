@@ -51,6 +51,15 @@ class PayloadTests(unittest.TestCase):
         self.assertIsNotNone(archive)
         return archive
 
+    def test_image_format_is_not_a_verifier_path(self):
+        with patch.object(payload.runpy, "run_path") as run:
+            with self.assertRaisesRegex(payload.ArtifactError, "unsupported image format"):
+                self.package(image_metadata={"APP": ("../../other", self.raw)})
+            # A plain archive does not require the optional signed-image package.
+            manifest = payload.load_artifact(self.package()["manifest_path"])
+            self.assertIsNone(payload.boot_requirement(manifest))
+            run.assert_not_called()
+
     def test_exact_capacity_keeps_supplier_suffix_byte_for_byte(self):
         data = b"VENDOR\x00\xaa\x55\x55\xaa\x88\x77\x77\x88\xff\xff"
         self.raw.write_bytes(data)

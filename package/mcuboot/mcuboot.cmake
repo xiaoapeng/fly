@@ -64,7 +64,8 @@ function(fly_add_mcuboot_image name)
         FLY_FIRMWARE_IMAGES_TARGET "${name}"
         FLY_FIRMWARE_ELF_FILE "$<TARGET_FILE:${image_TARGET}>"
         FLY_FIRMWARE_DEBUG_FILE "${debug}"
-        FLY_FIRMWARE_MCUBOOT_METADATA "${metadata}"
+        FLY_FIRMWARE_IMAGE_FORMAT "mcuboot"
+        FLY_FIRMWARE_IMAGE_METADATA "${metadata}"
         FLY_FIRMWARE_VERSION "${image_VERSION}"
         FLY_FIRMWARE_CAPACITY "${image_SLOT_SIZE}")
 endfunction()

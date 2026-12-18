@@ -18,48 +18,11 @@ sys.path.insert(0, str(SDK_ROOT / "tool" / "python"))
 
 from file_lock import file_lock
 from firmware_elf import ElfImage
-from firmware_payload import manifest_file, read_verified_manifest_bytes
+from firmware_parts import BOOT_UNAVAILABLE
+from firmware_payload import boot_requirement, manifest_file, read_verified_manifest_bytes
 from firmware_zip import publish_new_zip, select_zip_path
 from jlink_support import asset_directory, check_tool, device_settings, materialized, offline_assets, tool, tool_path
 from provider_runtime import ProviderError, provider_main, require_tool, run_child, tool_failed, validate_artifact
-
-
-# Unverifiable APP-only releases remain exportable for archival and inspection.
-BOOT_UNAVAILABLE = object()
-
-
-def _boot_requirement(manifest):
-    """Return the installed BOOT range and digest required by a signed APP-only package."""
-    parts = {part["name"]: part for part in manifest["partitions"]}
-    signed = [part["name"] for part in manifest["partitions"] if "mcuboot" in part]
-    if not signed:
-        return None
-    if signed != ["APP"]:
-        raise ProviderError("ARTIFACT_INVALID", "MCUboot requires one signed APP partition")
-    app = parts["APP"]
-    meta = app["mcuboot"]
-    if "boot_sha256" not in meta:
-        return None if "BOOT" in parts else BOOT_UNAVAILABLE
-    if set(parts) not in ({"APP"}, {"BOOT", "APP"}) or len(parts) != len(manifest["partitions"]):
-        raise ProviderError("ARTIFACT_INVALID", "MCUboot permits only APP or BOOT + APP")
-
-    from mcuboot_layouts import layout_profile
-
-    layout = layout_profile(meta["layout"])
-    size, digest = meta["boot_size"], meta["boot_sha256"]
-    if layout and (layout["chip"] != manifest["chip"] or not 0 < size <= layout["boot_capacity"]
-                   or int(app["address"], 16) != layout["primary_address"]
-                   or app["bin"]["size"] > layout["slot_size"] - layout["trailer_size"]):
-        raise ProviderError("ARTIFACT_INVALID", "Incompatible MCUboot layout")
-    if "BOOT" in parts:
-        boot = parts["BOOT"]
-        if ((layout and int(boot["address"], 16) != layout["boot_address"])
-                or boot["bin"]["sha256"] != digest or boot["bin"]["size"] != size):
-            raise ProviderError("ARTIFACT_INVALID", "MCUboot APP requires a different BOOT binary")
-        return None
-    if not layout:
-        return BOOT_UNAVAILABLE
-    return layout["boot_address"], size, digest
 
 
 def _check_boot(commander, settings, folder, requirement):
@@ -108,7 +71,7 @@ def _commander_args(settings):
 
 
 def flash_run(request, path, manifest, settings):
-    requirement = _boot_requirement(manifest)
+    requirement = boot_requirement(manifest)
     if requirement is BOOT_UNAVAILABLE:
         raise ProviderError("INCOMPATIBLE_TARGET", "Cannot verify APP-only BOOT binding. Use a matching full package.")
     commander = require_tool(tool(request, "jlink"), "J-Link Commander")
@@ -348,7 +311,7 @@ def _stage_zip(staged, path, manifest, settings, assets, launchers, requirement)
 
 
 def export(request, path, manifest, settings):
-    requirement = _boot_requirement(manifest)
+    requirement = boot_requirement(manifest)
     assets = offline_assets(request)
     missing = [str(src) for src, _ in assets if not materialized(src)]
     if missing:
