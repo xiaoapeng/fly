@@ -275,11 +275,13 @@ def project_rules_changed(paths):
     return configured != rule_hashes
 
 
-def action_index_changed(paths):
+def action_index_changed(paths, build_type):
     index = paths.generated / 'actions.json'
     try:
         data = json.loads(index.read_text(encoding='utf-8'))
-        return data['fingerprint'] != project_fingerprint(paths.project)
+        # 直接配置其他 CMake 目录也会写入应用共享的动作索引。
+        return (data['build_dir'] != str(paths.cmake) or data['build_type'] != build_type
+                or data['fingerprint'] != project_fingerprint(paths.project))
     except (OSError, KeyError, TypeError, ValueError):
         return True
 
@@ -318,7 +320,7 @@ def configure_project(paths, build_type=None, *, force=False, guided=False):
         or not (paths.cmake / 'compile_commands.json').is_file()
         or get_cmake_cache_value(paths.cmake, 'Python3_EXECUTABLE') != Path(sys.executable).as_posix()
         or project_rules_changed(paths)
-        or action_index_changed(paths)
+        or action_index_changed(paths, build_type)
     )
 
     if configure:
@@ -401,8 +403,10 @@ def run_target(paths, target, *, output=None, guided=False, receipt=None):
     if not configured_project or Path(configured_project).resolve() != paths.project:
         raise ValueError('The project location changed. Run build first.')
     # Older Make versions can miss same-second edits to app packaging settings.
-    if target.endswith('_make_img') and (project_rules_changed(paths) or action_index_changed(paths)):
-        run_cmake(paths, ['cmake', '-S', str(paths.project), '-B', str(paths.cmake)], guided=guided)
+    if target.endswith('_make_img'):
+        build_type = get_cmake_cache_value(paths.cmake, 'CMAKE_BUILD_TYPE')
+        if project_rules_changed(paths) or action_index_changed(paths, build_type):
+            run_cmake(paths, ['cmake', '-S', str(paths.project), '-B', str(paths.cmake)], guided=guided)
     run_cmake(paths, ['cmake', '--build', str(paths.cmake), '--target', target],
               output=output, guided=guided, receipt=receipt)
 
