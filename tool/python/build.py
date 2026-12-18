@@ -6,7 +6,6 @@ import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
-from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
@@ -19,7 +18,7 @@ from build_reporting import built, header
 from cmake_package_targets import request as request_package_targets
 from firmware_payload import PACKAGE_RECEIPT
 from user_guidance import BuildOutput, describe_failure, emit, enabled, enter_application
-from project_actions import build_tree_lock, cmake_value, parse_endpoint, project_fingerprint
+from project_actions import build_tree_lock, cmake_value, parse_endpoint, project_fingerprints
 from project_ide import DEFER_VSCODE
 from template_packs import load_project
 
@@ -272,21 +271,16 @@ def configured_sdk_path(build_dir):
             or get_cmake_cache_value(build_dir, 'FLY_SDK_DIR'))
 
 
-def project_rules_changed(paths):
-    configured = get_cmake_cache_value(paths.cmake, 'FLY_PROJECT_RULES_HASH')
-    files = ('CMakeLists.txt', 'app/CMakeLists.txt', 'board/board.cmake')
-    rule_hashes = ''.join(sha256(path.read_bytes()).hexdigest()
-                          for path in (paths.project / name for name in files) if path.is_file())
-    return configured != rule_hashes
-
-
 def action_index_changed(paths, build_type):
     index = paths.generated / 'actions.json'
     try:
         data = json.loads(index.read_text(encoding='utf-8'))
-        # 直接配置其他 CMake 目录也会写入应用共享的动作索引。
+        # 另一个构建目录会改写共享索引，单独恢复旧构建缓存则可能只回退本目录。
+        # 同一批输入只读一次，分别核对两处记录。
+        rules, fingerprint = project_fingerprints(paths.project)
         return (data['build_dir'] != str(paths.cmake) or data['build_type'] != build_type
-                or data['fingerprint'] != project_fingerprint(paths.project))
+                or data['fingerprint'] != fingerprint
+                or get_cmake_cache_value(paths.cmake, 'FLY_PROJECT_RULES_HASH') != rules)
     except (OSError, KeyError, TypeError, ValueError):
         return True
 
@@ -324,7 +318,6 @@ def configure_project(paths, build_type=None, *, force=False, guided=False, defe
         or (build_program in ('make', 'gmake') and not (paths.cmake / 'Makefile').is_file())
         or not (paths.cmake / 'compile_commands.json').is_file()
         or get_cmake_cache_value(paths.cmake, 'Python3_EXECUTABLE') != Path(sys.executable).as_posix()
-        or project_rules_changed(paths)
         or action_index_changed(paths, build_type)
     )
 
@@ -419,7 +412,7 @@ def run_target(paths, target, *, output=None, guided=False, receipt=None):
     # Older Make versions can miss same-second edits to app packaging settings.
     if target.endswith('_make_img'):
         build_type = get_cmake_cache_value(paths.cmake, 'CMAKE_BUILD_TYPE')
-        if project_rules_changed(paths) or action_index_changed(paths, build_type):
+        if action_index_changed(paths, build_type):
             run_cmake(paths, ['cmake', '-S', str(paths.project), '-B', str(paths.cmake)], guided=guided)
     run_cmake(paths, ['cmake', '--build', str(paths.cmake), '--target', target],
               output=output, guided=guided, receipt=receipt)
