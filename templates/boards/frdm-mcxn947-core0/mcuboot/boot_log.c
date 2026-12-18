@@ -13,6 +13,11 @@
 static const char read_error[] = "primary slot read failed";
 static const char *validation_error;
 
+void boot_log_write(const char *message)
+{
+    (void)SEGGER_RTT_WriteString(0, message);
+}
+
 void boot_log_read_error(void) { validation_error = read_error; }
 
 void boot_log_upstream_error(const char *function)

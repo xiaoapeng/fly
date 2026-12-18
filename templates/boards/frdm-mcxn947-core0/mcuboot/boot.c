@@ -5,7 +5,6 @@
 #include "boot_log.h"
 #include "profile.h"
 #include <flash_map_backend/flash_map_backend.h>
-#include "SEGGER_RTT.h"
 
 extern volatile uint32_t _diag[4];
 extern uint32_t _stack_top;
@@ -24,11 +23,11 @@ fih_ret __wrap_bootutil_img_validate(struct boot_loader_state *state, struct ima
     uint32_t offset = boot_get_state_secondary_offset(state, area);
     uint32_t base = flash_area_get_off(area) + offset;
     if (!profile_matches(hdr, base, SLOT_SIZE - SECTOR_SIZE)) {
-        SEGGER_RTT_WriteString(0, "[BOOT] Rejected: incompatible signed layout\n");
+        boot_log_write("[BOOT] Rejected: incompatible signed layout\n");
         FIH_RET(FIH_FAILURE);
     }
     if (!profile_vectors_valid(hdr, base)) {
-        SEGGER_RTT_WriteString(0, "[BOOT] Rejected: invalid APP vectors\n");
+        boot_log_write("[BOOT] Rejected: invalid APP vectors\n");
         FIH_RET(FIH_FAILURE);
     }
     FIH_RET(result);
@@ -63,8 +62,8 @@ void reset(void)
     _diag[1] = 0;
     boot_log_start();
     int swap = boot_swap_type();
-    if (swap == BOOT_SWAP_TYPE_TEST) SEGGER_RTT_WriteString(0, "[BOOT] Installing trial image\n");
-    if (swap == BOOT_SWAP_TYPE_REVERT) SEGGER_RTT_WriteString(0, "[BOOT] Restoring confirmed image\n");
+    if (swap == BOOT_SWAP_TYPE_TEST) boot_log_write("[BOOT] Installing trial image\n");
+    if (swap == BOOT_SWAP_TYPE_REVERT) boot_log_write("[BOOT] Restoring confirmed image\n");
     struct boot_rsp rsp = {0};
     FIH_DECLARE(result, FIH_FAILURE);
     _diag[0] = 2;
