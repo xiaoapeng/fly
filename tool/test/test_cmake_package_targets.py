@@ -55,7 +55,7 @@ class PackageTargetsTests(unittest.TestCase):
                 self.assertIsNone(configured_package_targets(project, build, 'Release'))
 
                 declarations.write_text('add_custom_target(boot-release_make_img)\n', encoding='utf-8')
-                self.assertIsNone(configured_package_targets(project, build, 'Debug'))
+                self.assertIsNone(configured_package_targets(project, build, 'Debug', on_missing={'app-release'}))
                 self.configure(configure)
                 self.assertEqual(configured_package_targets(project, build, 'Debug'), {'boot-release'})
 
