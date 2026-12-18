@@ -10,13 +10,23 @@ endfunction()
 
 function(fly_add_target_bin ELF_FILE)
     set(debug_file "${CMAKE_CURRENT_BINARY_DIR}/${ELF_FILE}.debug")
+    # Make ignores missing POST_BUILD byproducts. Give it a link prerequisite
+    # with an empty recipe: if absent it stays missing until the linker runs and
+    # POST_BUILD extracts fresh DWARF. Never touch the existing ELF or .debug here.
+    set(debug_byproduct "${debug_file}")
+    if(CMAKE_GENERATOR MATCHES "Makefiles")
+        set(debug_byproduct "")
+        add_custom_command(OUTPUT "${debug_file}" COMMAND "${CMAKE_COMMAND}" -E true COMMENT "" VERBATIM)
+        target_sources("${ELF_FILE}" PRIVATE "${debug_file}")
+        set_property(TARGET "${ELF_FILE}" APPEND PROPERTY LINK_DEPENDS "${debug_file}")
+    endif()
     add_custom_command(
         TARGET ${ELF_FILE}
         POST_BUILD
         BYPRODUCTS
             "${CMAKE_CURRENT_BINARY_DIR}/${ELF_FILE}.list"
             "${CMAKE_CURRENT_BINARY_DIR}/${ELF_FILE}.S"
-            "${debug_file}"
+            ${debug_byproduct}
         COMMAND ${CMAKE_SIZE} --format=berkeley $<TARGET_FILE:${ELF_FILE}>
         COMMAND ${CMAKE_OBJDUMP} --all-headers --demangle --disassemble $<TARGET_FILE:${ELF_FILE}> > ${ELF_FILE}.list
         COMMAND ${CMAKE_OBJDUMP} -d -S -s $<TARGET_FILE:${ELF_FILE}> > ${ELF_FILE}.S
