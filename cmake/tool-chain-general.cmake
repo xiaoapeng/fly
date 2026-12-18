@@ -10,20 +10,32 @@ endfunction()
 
 function(fly_add_target_bin ELF_FILE)
     set(debug_file "${CMAKE_CURRENT_BINARY_DIR}/${ELF_FILE}.debug")
-    # The generated pack file includes the symbol fingerprint and is rewritten
-    # only when its content changes. Only a real link may attest the new inputs.
+    set(link_outputs "${debug_file}")
     if(ELF_FILE STREQUAL FLY_PACK_TARGET AND DEFINED FLY_PACK_SYMBOL_FINGERPRINT)
-        set_property(TARGET "${ELF_FILE}" APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/fly-packs.cmake")
+        # Make 3.81 compares whole seconds. Invalidate a private stamp by content
+        # even when fly-packs.cmake and the previous ELF have identical mtimes.
+        set(stamp "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/${ELF_FILE}.symbols")
+        set(identity "${CMAKE_BUILD_TYPE}-${FLY_PACK_SYMBOL_FINGERPRINT}")
+        if(EXISTS "${stamp}")
+            file(STRINGS "${stamp}" previous)
+            if(NOT previous STREQUAL identity)
+                file(REMOVE "${stamp}")
+            endif()
+        endif()
+        list(APPEND link_outputs "${stamp}")
+        # Write before objcopy updates the ELF so the stamp is never newer than it.
+        add_custom_command(TARGET "${ELF_FILE}" POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E echo "${identity}" > "${stamp}" VERBATIM)
     endif()
-    # Make ignores missing POST_BUILD byproducts. Give it a link prerequisite
-    # with an empty recipe: if absent it stays missing until the linker runs and
-    # POST_BUILD extracts fresh DWARF. Never touch the existing ELF or .debug here.
-    set(debug_byproduct "${debug_file}")
+    # Make ignores missing POST_BUILD byproducts. Empty recipes keep missing
+    # prerequisites absent until a real link recreates the stamp and DWARF.
     if(CMAKE_GENERATOR MATCHES "Makefiles")
-        set(debug_byproduct "")
-        add_custom_command(OUTPUT "${debug_file}" COMMAND "${CMAKE_COMMAND}" -E true COMMENT "" VERBATIM)
-        target_sources("${ELF_FILE}" PRIVATE "${debug_file}")
-        set_property(TARGET "${ELF_FILE}" APPEND PROPERTY LINK_DEPENDS "${debug_file}")
+        foreach(output IN LISTS link_outputs)
+            add_custom_command(OUTPUT "${output}" COMMAND "${CMAKE_COMMAND}" -E true COMMENT "" VERBATIM)
+            target_sources("${ELF_FILE}" PRIVATE "${output}")
+            set_property(TARGET "${ELF_FILE}" APPEND PROPERTY LINK_DEPENDS "${output}")
+        endforeach()
+        set(link_outputs "")
     endif()
     add_custom_command(
         TARGET ${ELF_FILE}
@@ -31,7 +43,7 @@ function(fly_add_target_bin ELF_FILE)
         BYPRODUCTS
             "${CMAKE_CURRENT_BINARY_DIR}/${ELF_FILE}.list"
             "${CMAKE_CURRENT_BINARY_DIR}/${ELF_FILE}.S"
-            ${debug_byproduct}
+            ${link_outputs}
         COMMAND ${CMAKE_SIZE} --format=berkeley $<TARGET_FILE:${ELF_FILE}>
         COMMAND ${CMAKE_OBJDUMP} --all-headers --demangle --disassemble $<TARGET_FILE:${ELF_FILE}> > ${ELF_FILE}.list
         COMMAND ${CMAKE_OBJDUMP} -d -S -s $<TARGET_FILE:${ELF_FILE}> > ${ELF_FILE}.S
@@ -44,6 +56,12 @@ function(fly_add_target_bin ELF_FILE)
     # BIN and HEX can be recreated from the linked ELF, even after it was stripped.
     set(binary "${CMAKE_CURRENT_BINARY_DIR}/${ELF_FILE}.bin")
     set(hex "${CMAKE_CURRENT_BINARY_DIR}/${ELF_FILE}.hex")
+    if(CMAKE_GENERATOR MATCHES "Makefiles")
+        # The old images can also have the same whole-second timestamp as the
+        # new ELF. Discard them only after a successful link and extraction.
+        add_custom_command(TARGET "${ELF_FILE}" POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E rm -f "${binary}" "${hex}" VERBATIM)
+    endif()
     add_custom_command(
         OUTPUT "${binary}"
         COMMAND "${CMAKE_OBJCOPY}" --strip-debug --strip-unneeded -O binary "$<TARGET_FILE:${ELF_FILE}>" "${binary}"

@@ -1,6 +1,7 @@
 """Common CMake packaging must resolve target outputs and recover deleted images."""
 
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -30,6 +31,9 @@ class FirmwareBuildOutputsTests(unittest.TestCase):
                     self.skipTest(f"{tool} is unavailable")
                 project = Path(directory)
                 build = project / "build"
+                build.mkdir()
+                packs = build / "fly-packs.cmake"
+                packs.write_text("set(FLY_PACK_SYMBOL_FINGERPRINT first)\n")
                 (project / "main.c").write_text("int main(void) { return 7; }\n", encoding="utf-8")
                 external_binary = b"external boot firmware"
                 (project / "external boot.bin").write_bytes(external_binary)
@@ -67,7 +71,14 @@ fly_add_firmware_image(mixed IMAGE_NAME fixture CHIP chip
     FIRMWARE_TARGETS "APP:1.0.0:0x1000:0x1000:nested"
     FIRMWARE_LIST "BOOT:2.0.0:0x2000:0x1000:${{CMAKE_SOURCE_DIR}}/external boot.bin")
 add_subdirectory(packaging EXCLUDE_FROM_ALL)
+set(FLY_PACK_TARGET firmware)
+include("${{CMAKE_BINARY_DIR}}/fly-packs.cmake")
 fly_add_target_bin(firmware)
+if(CMAKE_GENERATOR MATCHES "Makefiles")
+    # Simulate old images whose timestamps are not older than the relinked ELF.
+    add_custom_command(TARGET firmware POST_BUILD
+        COMMAND "${{CMAKE_COMMAND}}" -E touch_nocreate firmware.bin firmware.hex)
+endif()
 fly_add_target_bin(optional)
 fly_add_target_bin(late)
 set_property(TARGET late PROPERTY FIXTURE_EXCLUDED ON)
@@ -151,6 +162,22 @@ fly_add_firmware_image(optional IMAGE_NAME fixture CHIP chip
                 for target in ("default_make_img", "mixed_make_img"):
                     self.run_cmake("--build", build, "--target", target, "-j", "2")
                 self.assertEqual({path: path.stat().st_mtime_ns for path in mtimes}, mtimes)
+
+                # Change only the link result and the configuration fingerprint.
+                # Pin the input mtime to the old ELF to exercise coarse clocks
+                # deterministically, including on CI with a newer Make.
+                script = project / "link.ld"
+                script.write_text(script.read_text().replace("*(.rodata*)", "*(.rodata*) BYTE(42)"))
+                packs.write_text("set(FLY_PACK_SYMBOL_FINGERPRINT second)\n")
+                os.utime(packs, ns=(mtimes[elf], mtimes[elf]))
+                self.run_cmake("-S", project, "-B", build)
+                self.run_cmake("--build", build, "--target", "default_make_img", "-j", "2")
+                self.assertNotEqual(binary.read_bytes(), contents[binary])
+                self.assertNotEqual(hex_file.read_bytes(), contents[hex_file])
+                mtimes = {path: path.stat().st_mtime_ns for path in artifacts}
+                self.run_cmake("-S", project, "-B", build)
+                self.run_cmake("--build", build, "--target", "default_make_img", "-j", "2")
+                self.assertEqual({path: path.stat().st_mtime_ns for path in artifacts}, mtimes)
 
 
 if __name__ == "__main__":
