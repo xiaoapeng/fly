@@ -161,6 +161,14 @@ def verify_generated_signed_project(root, env, template):
     require(historical != newest and first_image != next_image and historical.read_bytes() == historical_manifest,
             "The new release replaced or reused the previous signed archive")
 
+    build(project, env, "--no-export")
+    retained, _, retained_image = signed_release(project, "default", (2, 3, 4, 5), secret, env)
+    require((retained, retained_image) == (newest, next_image),
+            "Withdrawing the environment override changed the configured release")
+    run(["cmake", "-S", ".", "-B", "build/cmake", "-U", "FLY_MCUBOOT_VERSION"], cwd=project, env=env)
+    build(project, env, "--no-export")
+    signed_release(project, "default", (1, 0, 0, 0), secret, env)
+
     # Force historical export to recreate the provider ZIP without the private key.
     auto_zip.unlink()
     key.unlink()
@@ -177,7 +185,8 @@ def verify_generated_signed_project(root, env, template):
     output = build(project, env, "--via", "jlink", "--artifact", corrupt / "manifest.json", expected_failure=True)
     require("APP" in output and ("hash" in output.lower() or "sha256" in output.lower()),
             "Corrupt APP was not rejected for its binary digest")
-    print(f"{template}: signed BOOT+APP, automatic export, APP-only, version progression and keyless historical export PASS", flush=True)
+    print(f"{template}: signed BOOT+APP, automatic export, APP-only, cached version and reset, keyless historical export PASS",
+          flush=True)
 
 
 def verify_plain_project(root, env):

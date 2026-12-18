@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 SDK = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(SDK / "tool/python"))
+from build import BuildPaths, refresh_config, run_loadconfig
 from mcuboot_layouts import layout_profile
 from project_new import project_inputs, write_menu
 from template_packs import IncompatiblePacks, Pack, discover, from_registry, load_project
@@ -98,6 +99,40 @@ class ProjectTests(unittest.TestCase):
                 _, config = project_inputs(SDK / "templates/scaffold", composition)
                 values = [line for line in config.splitlines() if line.startswith(heap)]
                 self.assertEqual(values, [] if expected is None else [f"{heap}={expected}"])
+
+    @unittest.skipUnless(IMGTOOL, "requires imgtool 2.5.0")
+    def test_existing_configuration_keeps_user_heap_and_rejects_disabling_mandatory_options(self):
+        self.env["FLY_MCUBOOT_IMGTOOL"] = IMGTOOL
+        self.create("configured", "--mcuboot")
+        paths = BuildPaths(SDK, self.root / "configured")
+        files = (paths.config, paths.generated / "autoconf.h", paths.generated / ".config.cmake")
+        defconfig = paths.project / "defconfig"
+        defaults = defconfig.read_text(encoding="utf-8")
+        heap = "CONFIG_PACKAGE_FREERTOS_TOTAL_HEAP_SIZE"
+        candidate = self.root / "candidate.config"
+
+        def check_heap(value):
+            for path, entry in zip(files, (f"{heap}={value}", f"#define {heap} {value}", f"set({heap} {value})")):
+                self.assertIn(entry, path.read_text(encoding="utf-8").splitlines())
+
+        with patch.dict(os.environ, {"FLY_SDK_DIR": SDK.as_posix()}):
+            refresh_config(paths)
+            check_heap(16384)
+            candidate.write_text(defaults.replace(f"{heap}=16384", f"{heap}=24576"), encoding="utf-8")
+            run_loadconfig(paths, candidate)
+            defconfig.write_text(defaults.replace(f"{heap}=16384", f"{heap}=28672"), encoding="utf-8")
+            refresh_config(paths)
+            check_heap(24576)
+            run_loadconfig(paths, defconfig)
+            check_heap(28672)
+            previous = [path.read_bytes() for path in files]
+            for symbol in ("CONFIG_PACKAGE_SEGGER_RTT", "CONFIG_PACKAGE_MCUBOOT_APP"):
+                with self.subTest(symbol=symbol):
+                    candidate.write_text(defaults.replace(f"{symbol}=y\n", "") + f"\n# {symbol} is not set\n",
+                                         encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, f"requires {symbol}=y"):
+                        run_loadconfig(paths, candidate)
+                    self.assertEqual([path.read_bytes() for path in files], previous)
 
     @unittest.skipUnless(IMGTOOL, "requires imgtool 2.5.0")
     def test_shell_demo_installs_console_and_sender_only_when_selected(self):
