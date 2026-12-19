@@ -1,6 +1,31 @@
 cmake_minimum_required(VERSION 3.21)
 
 include("${CMAKE_CURRENT_LIST_DIR}/tool/cmake/app-sdk.cmake")
+
+# 工程编译参数（APP、BOOT 和组件共用）
+set(PROJECT_FLAGS_DEBUG      "-O0 -g")
+set(PROJECT_FLAGS_RELEASE    "-O3 -g -DNDEBUG")
+set(PROJECT_FLAGS_MINSIZEREL "-Os -g -DNDEBUG")
+
+# 跨模块优化（LTO）
+set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_DEBUG      OFF)
+set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE    OFF)
+set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL ON)
+
+# 命令行指定的 LTO 和语言参数优先，未指定时沿用工程默认值。
+foreach(config IN ITEMS DEBUG RELEASE MINSIZEREL)
+    if(DEFINED CACHE{CMAKE_INTERPROCEDURAL_OPTIMIZATION_${config}})
+        unset(CMAKE_INTERPROCEDURAL_OPTIMIZATION_${config})
+    endif()
+    foreach(lang IN ITEMS C CXX ASM)
+        set(flag_key "CMAKE_${lang}_FLAGS_${config}")
+        set(${flag_key} "" CACHE STRING "Override ${lang} flags for ${config}")
+        if("${${flag_key}}" STREQUAL "")
+            set(${flag_key} "${PROJECT_FLAGS_${config}}")
+        endif()
+    endforeach()
+endforeach()
+
 include("${FLY_SDK_DIR}/cmake/fly-configure.cmake")
 project("@PROJECT_NAME@" LANGUAGES C CXX ASM)
 include("${FLY_SDK_DIR}/cmake/fly-sdk.cmake")

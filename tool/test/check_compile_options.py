@@ -12,6 +12,11 @@ SDK = Path(__file__).resolve().parents[2]
 APP_WARNINGS = {"-Wall", "-Wextra", "-Wconversion", "-Wsign-conversion", "-Wno-psabi"}
 APPLICATION = {"main.c", "heartbeat.c"}
 SOURCES = APPLICATION | {"board.c", "nanosig.c", "tasks.c", "freertos_assert.c"}
+DEFAULTS = {"Debug": "-O0 -g", "Release": "-O3 -g -DNDEBUG", "MinSizeRel": "-Os -g -DNDEBUG"}
+
+
+def build_flags(args):
+    return [flag for flag in args if flag.startswith("-O") or flag in ("-g", "-DNDEBUG")]
 
 
 def check(project, config, override=None):
@@ -22,21 +27,22 @@ def check(project, config, override=None):
         command.append(f"-D{key}={override}")
     run(command, project)
     flags = shlex.split(get_cmake_cache_value(build, "CMAKE_C_FLAGS"))
-    flags += shlex.split(override or get_cmake_cache_value(build, key))
-    expected = [flag for flag in flags if flag.startswith("-O")]
+    flags += shlex.split(override or DEFAULTS[config])
+    expected = build_flags(flags)
     checked = set()
     for entry in json.loads((build / "compile_commands.json").read_text(encoding="utf-8")):
         source = Path(entry["file"]).name
         if source not in SOURCES:
             continue
         args = shlex.split(entry["command"])
-        options = [flag for flag in args if flag.startswith("-O")]
+        options = build_flags(args)
+        lto = any(flag.startswith("-flto") for flag in args) and "-fno-lto" not in args
+        if lto != (config == "MinSizeRel"):
+            raise RuntimeError(f"{project.name} {config} {source}: unexpected LTO state {lto}")
         warnings = APP_WARNINGS.intersection(args)
         if options != expected or warnings != (APP_WARNINGS if source in APPLICATION else set()):
-            raise RuntimeError(f"{project.name} {config} {source}: expected optimization {expected} and "
+            raise RuntimeError(f"{project.name} {config} {source}: expected build flags {expected} and "
                                f"application warnings only on application sources, got {options} and {sorted(warnings)}")
-        if not override and "-g" not in args:
-            raise RuntimeError(f"{project.name} {config} {source}: missing debug symbols")
         checked.add(source)
     if checked != SOURCES:
         raise RuntimeError(f"{project.name} {config}: missing compile commands for {SOURCES - checked}")
