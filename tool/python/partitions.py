@@ -4,6 +4,7 @@ import argparse
 import json
 from pathlib import Path
 import re
+import runpy
 
 from template_packs import load_project
 
@@ -58,13 +59,16 @@ def resolve(config, flash, profile=None):
         raise ValueError(f"unknown field {sorted(unknown)[0]!r}, expected boot, slot or storage")
     banks, edges = geometry(flash)
     base, end = banks[0], banks[-1]
-    storage = config.get("storage", {})
-    if not isinstance(storage, dict):
-        raise ValueError("storage must be an object of partition names and sizes")
+    storage = config.get("storage", [])
+    if not isinstance(storage, list):
+        raise ValueError("storage must be an ordered array of {name, size} entries (tail first)")
     cursor = end
     rows = []
     ids = set()
-    for name, value in storage.items():
+    for index, item in enumerate(storage):
+        if not isinstance(item, dict) or set(item) != {"name", "size"} or not isinstance(item["name"], str):
+            raise ValueError(f"storage[{index}] requires a string name and a size")
+        name, value = item["name"], item["size"]
         key = name.upper()
         if not re.fullmatch("[a-zA-Z][a-zA-Z0-9_]*", name) or key in ids or key in {
                 "COUNT", "PARTITIONS", "OK", "E_INVALID", "E_RANGE", "E_ALIGN", "E_IO"}:
@@ -87,18 +91,23 @@ def resolve(config, flash, profile=None):
             raise ValueError("no space left for APP")
         return rows, None, [("APP", base, cursor)]
 
-    from mcuboot_layouts import resolve_offset
+    rules = runpy.run_path(str(SDK / "package/mcuboot/mcuboot_layouts.py"))
+    layout, ranges = rules["resolve_offset"](profile, flash, banks, edges, cursor, boot, slot)
+    return rows, layout, ranges
 
-    layout = resolve_offset(profile, flash, banks, edges, cursor, boot, slot)
-    sector = layout["trailer_size"]
-    second = layout["secondary_address"]
-    slot = layout["slot_size"]
-    primary = layout["primary_address"]
-    candidate = second + sector
-    return rows, layout, [
-        ("BOOT", base, primary), ("APP", primary, primary + slot),
-        ("Free", primary + slot, second), ("Swap", second, candidate),
-        ("OTA", candidate, candidate + slot), ("Free", candidate + slot, cursor)]
+
+def project_layout(project_root, *, optional=False):
+    """Read installed application configuration for both the build and release checks."""
+    project = load_project(project_root)
+    if optional and not any(item["destination"] == "partitions.json" for item in project.board.data["files"]):
+        return [], None, []
+    chip = SDK / "arch" / project.board.data["board"]["arch"] / "flash.json"
+    if not chip.is_file():
+        raise ValueError(f"{project.board.id} does not provide a Flash layout")
+    profile = None
+    if any(pack.id == "support/mcuboot" for pack in project.packs):
+        profile = read(SDK / "templates/boards" / project.board.id.split("/")[1] / "mcuboot/layout.json")
+    return resolve(read(Path(project_root) / "partitions.json"), read(chip), profile)
 
 
 def write_if_changed(path, text):
@@ -130,14 +139,7 @@ def main():
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     try:
-        project = load_project(args.project)
-        chip = SDK / "arch" / project.board.data["board"]["arch"] / "flash.json"
-        if not chip.is_file():
-            raise ValueError(f"{project.board.id} does not provide a Flash layout")
-        profile = None
-        if any(pack.id == "support/mcuboot" for pack in project.packs):
-            profile = read(SDK / "templates/boards" / project.board.id.split("/")[1] / "mcuboot/layout.json")
-        rows, layout, ranges = resolve(read(args.project / "partitions.json"), read(chip), profile)
+        rows, layout, ranges = project_layout(args.project)
         print("Flash partitions (end exclusive)")
         for name, start, end in ranges + [("storage." + r["name"], r["address"], r["address"] + r["size"])
                                           for r in reversed(rows)]:

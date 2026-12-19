@@ -27,7 +27,7 @@
     {
       "source": "partitions.json",
       "destination": "partitions.json",
-      "before_build": "Run `./build.sh partitions` (Windows `build.bat partitions`) to check the Flash layout. List storage sizes in order from the end of Flash, for example `\"storage\": {\"params\": \"64K\"}`. Back up data before changing the layout."
+      "before_build": "Run `./build.sh partitions` (Windows `build.bat partitions`) to check the Flash layout. List storage entries from the end of Flash, for example `\"storage\": [{\"name\": \"params\", \"size\": \"64K\"}]`. Back up data before changing the layout."
     },
     {
       "source": "flash.c",

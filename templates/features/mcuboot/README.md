@@ -14,7 +14,8 @@ Edit `partitions.json` in the application root. Run `./build.sh partitions` or
 `build.bat partitions` before flashing. The defaults give BOOT 64 KiB, each slot
 960 KiB, the swap sector 8 KiB and the unused tail 56 KiB. Set `slot` to `"auto"`
 to fit both banks after allocating `boot` and `storage`. Sizes must align to 8 KiB.
-Append storage entries to keep earlier addresses stable. Reordering entries can
+Use `"storage": []` or an ordered array such as `"storage": [{"name": "params", "size": "64K"}]`.
+The first entry ends at the top of Flash. Append entries to keep earlier addresses stable. Reordering entries can
 move existing data even when the signed slot size stays the same.
 
 **Back up board data before switching layouts.** The default firmware now spans

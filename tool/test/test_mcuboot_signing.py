@@ -22,6 +22,7 @@ else:
     from test_jlink_export import provider
 
 import firmware_payload as payload
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "package/mcuboot"))
 from mcuboot_layouts import layout_profile
 
 
@@ -201,12 +202,15 @@ fly_add_mcuboot_image(signed_app TARGET fly_app VERSION 1.2.3+4
                         self.assertEqual(verify(data, metadata), raw)
                     else:
                         self.assertIsNone(profile)
-                        with patch("mcuboot_layouts._BOARDS", self.directory):
+                        with patch.object(Path, "glob", return_value=[second]):
                             registered = layout_profile(layout)
                             self.assertEqual(registered["boot_address"], 0x8000)
                             self.assertEqual(payload._symbol_input(part, data), (raw, 0x10400))
                             with self.assertRaisesRegex(ValueError, "layout profile"):
                                 verify(data, metadata, {**registered, "align": 8})
+                            second.write_text(json.dumps(dict(registered, align=8)))
+                            with self.assertRaisesRegex(ValueError, "layout profile"):
+                                payload._symbol_input(part, data)
                         with self.assertRaisesRegex(ValueError, "layout profile"):
                             verify(data, metadata, layout_profile(frdm))
                     for change in (dict(layout="test:other"), dict(slot_size=slot + 16),

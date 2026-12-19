@@ -1,5 +1,5 @@
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${FLY_TOP_DIR}/tool/python/mcuboot_layouts.py" "${CMAKE_CURRENT_LIST_DIR}/layout.json")
+    "${FLY_TOP_DIR}/package/mcuboot/mcuboot_layouts.py" "${CMAKE_CURRENT_LIST_DIR}/layout.json")
 file(READ "${CMAKE_CURRENT_BINARY_DIR}/mcuboot/layout.json" _layout)
 string(JSON FLY_MCUBOOT_LAYOUT GET "${_layout}" id)
 string(JSON FLY_MCUBOOT_ALIGN GET "${_layout}" align)

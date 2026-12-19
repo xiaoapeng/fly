@@ -7,10 +7,12 @@ import os
 from pathlib import Path
 import re
 import shutil
+import sys
 from tempfile import TemporaryDirectory
 
 from check_mcuboot_project import SDK, TEMPLATES, build, current, generate, require, run, write_layout
 from firmware_elf import ElfImage
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "package/mcuboot"))
 from mcuboot_layouts import layout_profile
 
 
@@ -33,7 +35,7 @@ def install_driver(project, source):
 
 def prepare(project, env, *, custom_layout):
     if custom_layout:
-        write_layout(project, boot="80K", slot="512K", storage={"params": "64K", "logs": "128K"})
+        write_layout(project, boot="80K", slot="512K", storage=[{"name": "params", "size": "64K"}, {"name": "logs", "size": "128K"}])
     originals = {path: path.read_bytes() for path in (project / "defconfig", project / "app/biz/boot_confirm.c")}
     install_driver(project, "mcuboot_swap.c")
     shutil.copyfile(Path(__file__).with_name("mcuboot_k4_sim.c"), project / "k4_sim.c")

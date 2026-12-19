@@ -147,7 +147,7 @@ def verify_offline_archive(archive_path, manifest_path, partitions, secret):
 
 
 def write_layout(project, *, boot="64K", slot="auto", storage=None):
-    layout = dict(boot=boot, slot=slot, storage=storage or {})
+    layout = dict(boot=boot, slot=slot, storage=storage or [])
     (project / "partitions.json").write_text(json.dumps(layout), encoding="utf-8")
 
 
@@ -158,7 +158,7 @@ def verify_layout_overrides(project, env, secret):
     build(project, env, "--no-export")
     signed_release(project, "default", (1, 0, 0, 0), secret, env, boot_kib=80, slot_kib=944)
 
-    storage = {"params": "64K", "logs": "128K"}
+    storage = [{"name": "params", "size": "64K"}, {"name": "logs", "size": "128K"}]
     write_layout(project, storage=storage)
     build(project, env, "--no-export")
     # Bank 1 has 1024 KiB minus the offset sector and 192 KiB user data.
@@ -171,7 +171,7 @@ def verify_layout_overrides(project, env, secret):
         verify_offline_archive(Path(result["archive_path"]), path, parts, secret)
 
     for setting in ({"boot": "81K"}, {"slot": "513K"}, {"slot": "968K"},
-                    {"slot": "832K", "storage": storage}, {"storage": {"params": "1K"}}):
+                    {"slot": "832K", "storage": storage}, {"storage": [{"name": "params", "size": "1K"}]}):
         write_layout(project, **setting)
         output = run(["cmake", "-S", ".", "-B", "build/cmake"], cwd=project, env=env, expected_failure=True)
         require("partitions.json" in output, f"Unexpected failure rejecting {setting}")

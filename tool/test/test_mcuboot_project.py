@@ -15,6 +15,7 @@ from unittest.mock import patch
 SDK = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(SDK / "tool/python"))
 from build import BuildPaths, refresh_config, run_loadconfig
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "package/mcuboot"))
 from mcuboot_layouts import layout_profile
 from project_new import project_inputs, write_menu
 from template_packs import IncompatiblePacks, Pack, discover, from_registry, load_project

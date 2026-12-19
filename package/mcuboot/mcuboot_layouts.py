@@ -52,8 +52,14 @@ def resolve_offset(profile, flash, banks, edges, storage_start, boot, slot):
             or flash["write_size"] != profile["align"] or int(flash["erased_value"], 0) != 255
             or edges != set(range(base, banks[-1] + 1, sector))):
         raise ValueError("offset swap requires matching banks and uniform erase sectors")
-    return offset_layout(profile, profile["boot_capacity"] if boot is None else boot, slot,
-                         storage_start=storage_start)
+    boot = profile["boot_capacity"] if boot is None else boot
+    layout = offset_layout(profile, boot, slot, storage_start=storage_start)
+    primary, slot = layout["primary_address"], layout["slot_size"]
+    candidate = second + sector
+    return layout, [
+        ("BOOT", base, primary), ("APP", primary, primary + slot),
+        ("Free", primary + slot, second), ("Swap", second, candidate),
+        ("OTA", candidate, candidate + slot), ("Free", candidate + slot, storage_start)]
 
 
 def layout_profile(layout_id, slot_size=None):
