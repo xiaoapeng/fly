@@ -34,7 +34,7 @@ typedef struct {
     board_update_state_t state; /**< 接收状态。 */
     uint32_t received;          /**< 已连续写入的字节数，也是下一块的起始偏移。 */
     uint32_t total;             /**< 已声明的镜像总字节数。 */
-    uint32_t flash_error;       /**< 板级 Flash 驱动记录的错误码，0 表示无错误。 */
+    uint32_t flash_error;       /**< 本次接收的驱动错误码，初始化、开始接收或成功中止时清零。 */
 } board_update_info_t;
 
 /**

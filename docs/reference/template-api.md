@@ -44,6 +44,8 @@ FRDM-MCXN947 Core 0 的 [`storage`](../guides/application-workflow.md#配置应�
 | `board/update.h` | `board_update_begin(total, sha256)`、`board_update_write(offset, data, length)`、`board_update_finish()` | 正常启动时擦除备用槽、顺序写入完整签名镜像、校验镜像。校验通过后进入就绪状态 |
 | `board/update.h` | `board_update_request_trial()`、`board_update_abort()` | 前者登记试启动，由调用方复位。后者放弃本次接收并清空进度，保留已写入的 Flash 数据，不能撤销已登记的试启动 |
 
+两个 `flash_error` 分别记录启动确认和接收操作的驱动错误，业务存储读写不会改写它们。每次确认开始时清零确认错误。初始化、开始接收或成功中止时清零接收错误。
+
 **分别查询启动和接收状态。** 申请试启动成功后，接收器已空闲，设备仍在等待复位。`fw status` 优先显示待重启、试运行或启动错误。
 
 | [启动状态](../../package/mcuboot/src/boot_control.c) | [接收状态](../../package/mcuboot/src/update.c) | [Shell 显示](../../package/mcuboot-shell/fw.c) |

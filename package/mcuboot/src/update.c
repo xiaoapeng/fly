@@ -20,16 +20,19 @@ static struct boot_sector_buffer sectors;
 static const struct flash_area *secondary;
 static board_update_state_t state = BOARD_UPDATE_ERROR;
 static uint32_t received, total;
+static uint32_t update_flash_error;
 static uint8_t expected[32];
 
 static board_fw_result_t fail(board_fw_result_t result)
 {
+    if (result == BOARD_FW_E_FLASH) update_flash_error = port_flash_error();
     state = BOARD_UPDATE_ERROR;
     return result;
 }
 
 void board_update_init(void)
 {
+    update_flash_error = 0;
     received = total = 0;
     secondary = NULL;
     state = BOARD_UPDATE_ERROR;
@@ -51,7 +54,7 @@ void board_update_get_info(board_update_info_t *info)
         .state = state,
         .received = received,
         .total = total,
-        .flash_error = port_flash_error(),
+        .flash_error = update_flash_error,
     };
 }
 
@@ -65,6 +68,7 @@ board_fw_result_t board_update_begin(uint32_t size, const uint8_t sha256[32])
     memcpy(expected, sha256, sizeof(expected));
     total = size;
     received = 0;
+    update_flash_error = 0;
     port_clear_flash_error();
     state = BOARD_UPDATE_DOWNLOADING;
     if (flash_area_erase(secondary, 0, SECONDARY_SIZE)) return fail(BOARD_FW_E_FLASH);
@@ -81,6 +85,8 @@ board_fw_result_t board_update_write(uint32_t offset, const void *data, uint32_t
         return memcmp((const void *)(CANDIDATE + offset), data, length) ? BOARD_FW_E_CONFLICT : BOARD_FW_OK;
     if (offset != received) return BOARD_FW_E_CONFLICT;
 
+    /* 分块之间可以串行访问用户存储，不继承上一次硬件命令的错误。 */
+    port_clear_flash_error();
     uint32_t full = length - length % WRITE_SIZE;
     if (full && flash_area_write(secondary, SECTOR_SIZE + offset, data, full)) return fail(BOARD_FW_E_FLASH);
     if (length != full) {
@@ -125,6 +131,7 @@ board_fw_result_t board_update_finish(void)
 board_fw_result_t board_update_request_trial(void)
 {
     if (state != BOARD_UPDATE_READY) return BOARD_FW_E_STATE;
+    port_clear_flash_error();
     if (boot_set_pending(0) || boot_swap_type() != BOOT_SWAP_TYPE_TEST) return fail(BOARD_FW_E_FLASH);
     /* 安装请求已写入启动记录。保留接收进度，供传输方核对最终偏移。 */
     state = BOARD_UPDATE_IDLE;
@@ -134,6 +141,7 @@ board_fw_result_t board_update_request_trial(void)
 board_fw_result_t board_update_abort(void)
 {
     if (!secondary || board_boot_get_state() != BOARD_BOOT_NORMAL) return BOARD_FW_E_BUSY;
+    update_flash_error = 0;
     received = total = 0;
     state = BOARD_UPDATE_IDLE;
     return BOARD_FW_OK;
