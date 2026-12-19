@@ -8,6 +8,10 @@
 #ifndef FLY_BOARD_TIME_H
 #define FLY_BOARD_TIME_H
 
+#include "autoconf.h"
+
+#if defined(CONFIG_PACKAGE_SCHEDULER_NONE)
+
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -39,4 +43,6 @@ uint64_t board_time_now_us(void);
 }
 #endif
 
-#endif
+#endif /* CONFIG_PACKAGE_SCHEDULER_NONE */
+
+#endif /* FLY_BOARD_TIME_H */

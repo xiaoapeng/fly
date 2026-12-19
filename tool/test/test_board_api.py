@@ -55,6 +55,20 @@ int main(void)
 
 class BoardApiTests(unittest.TestCase):
     @unittest.skipUnless(CC, "Native C compiler unavailable")
+    def test_time_api_only_for_baremetal(self):
+        include = TEMPLATES / "boards/shared/cortex-m-timebase/include"
+        with tempfile.TemporaryDirectory() as folder:
+            for scheduler in ("NONE", "FREERTOS"):
+                with self.subTest(scheduler=scheduler):
+                    (Path(folder) / "autoconf.h").write_text(
+                        f"#define CONFIG_PACKAGE_SCHEDULER_{scheduler} 1\n", encoding="utf-8")
+                    header = subprocess.check_output(
+                        [CC, "-E", "-I", folder, "-I", include, "-x", "c", "-"],
+                        input="#include <board/time.h>\n", text=True)
+                    for name in ("board_time_init", "board_time_now_us"):
+                        self.assertEqual(name in header, scheduler == "NONE")
+
+    @unittest.skipUnless(CC, "Native C compiler unavailable")
     def test_log_returns_accepted_byte_count(self):
         """空后端返回零，选用 RTT 时透传短写结果且不重试。"""
         with tempfile.TemporaryDirectory(prefix="fly board log ") as directory:
@@ -129,6 +143,7 @@ void __WFI(void)
                     sources = ["board/reset.c"]
                     if template == "baremetal-nanosig":
                         symbols.extend(["board_time_init", "board_time_now_us"])
+                    if template != "freertos-nanosig":
                         sources.append("board/time.c")
                     commands = [{"directory": str(project), "file": source} for source in sources]
                     (build / "compile_commands.json").write_text(json.dumps(commands), encoding="utf-8")
