@@ -111,6 +111,10 @@ add_library(freertos-assert OBJECT
 # 4) port (OBJECT)
 list(TRANSFORM FREERTOS_PORT_SOURCES PREPEND "${FREERTOS_SRC_DIR}/${FREERTOS_PORT_DIR}/")
 add_library(freertos-port OBJECT ${FREERTOS_PORT_SOURCES})
+if(CONFIG_ARCH_CORE STREQUAL "cortex-m0")
+    # SVC_Handler 用 Thumb 短跳转到 vPortSVCHandler_C，避免 LTO 重排这两个文件。
+    target_compile_options(freertos-port PRIVATE -fno-lto)
+endif()
 target_compile_definitions(freertos-port PRIVATE ${FREERTOS_PORT_VECTOR_DEFS})
 
 target_link_libraries(freertos-heap   PUBLIC freertos-config)
