@@ -26,7 +26,7 @@ python3 tool/test/check_standalone_projects.py --matrix config
 | `--sdk-setup-only` | 验证独立 Git 工程的 SDK 安装、版本更新和应用启动脚本 | 无 |
 | `--image-links-only` | 验证固件包目录的符号链接或 Windows 目录联接 | 无 |
 
-在有 ARM 工具链的环境运行 `python3 tool/test/check_compile_options.py`，核对 STM32F103x6 与 FRDM-MCXN947 的 Debug、Release、MinSizeRel 和显式优化选项。该检查读取编译数据库，不依赖链接成功。
+在有 ARM 工具链的环境运行 `python3 tool/test/check_compile_options.py`，核对 STM32F103x6 与 FRDM-MCXN947 的 Debug、Release、MinSizeRel 的优化等级、调试信息、断言宏、LTO 和显式覆盖选项。该检查读取编译数据库，不依赖链接成功。
 
 ARM 和 Renode 矩阵先按请求的构建类型执行。仅当 STM32F103x6 的 FreeRTOS + NanoSig 示例在 Debug 或 Release 出现单独的 Flash 容量错误时，报告超限字节数，再独立验证 MinSizeRel。后者通过只代表 MinSizeRel 可用。用户工程的构建命令不会自动重试。
 
@@ -54,6 +54,7 @@ python3 tool/test/check_standalone_projects.py --matrix arm --build-type Release
 
 ```sh
 python3 tool/test/check_standalone_projects.py --matrix renode --build-type Release --startup-only-licensed
+python3 tool/test/check_standalone_projects.py --matrix renode --build-type MinSizeRel --startup-only-licensed
 ```
 
 ### 模板与配置验收
@@ -62,7 +63,7 @@ python3 tool/test/check_standalone_projects.py --matrix renode --build-type Rele
 - **默认配置**　每个兼容组合的 `loadconfig defconfig` 无警告，生效的架构、CPU 配置和模板必需项符合清单。另用独立测试包验证新清单能被发现。
 - **配置冲突**　FRDM-MCXN947 模板和测试包覆盖菜单、配置导入和必需项冲突。检查拒绝原因、原配置和生成文件，见 [Kconfig 规则 R6](../../docs/reference/kconfig-rules.md#r6-新增应用配置)。ARM 回归还检查直接运行 CMake 和增量构建时能拦截冲突，恢复有效配置后能重建。
 - **板级接口**　[清单测试](test_template_packs.py)核对 MCU 工程的 `<board/board.h>`、`<board/log.h>`、`board/reset.c` 和 `board/log.c` 由 `support/board-api` 唯一提供。带时基的板卡从 `support/cortex-m-timebase` 引入时基文件。宿主工程不引入这两个包。
-- **日志和时基**　[板级测试](test_board_api.py)用宿主 C 编译器验证空后端返回 0、短写透传实际字节数且不重试。无参数检查和 ARM 矩阵都会核对 FRDM-MCXN947 三个模板的 ELF 符号，确认只有裸机 nanosig 编译板级 SysTick，并在同一裸机构建目录关闭再开启 RTT，逐次核对日志后端。
+- **日志和时基**　[板级测试](test_board_api.py)用宿主 C 编译器验证空后端返回 0、短写透传实际字节数且不重试。无参数检查和 ARM 矩阵都会核对 FRDM-MCXN947 三个模板的 ELF 符号，确认普通裸机和裸机 NanoSig 编译时基库、FreeRTOS 仅使用内核节拍，并在同一裸机构建目录关闭再开启 RTT，逐次核对日志后端。Renode 矩阵在 STM32F103C6 普通裸机中调用时间接口，读到首个毫秒后才报告启动成功。
 
 ## 固件包验收
 
