@@ -28,7 +28,7 @@ typedef enum {
 /** 当前运行镜像的启动信息。 */
 typedef struct {
     board_boot_state_t state; /**< 启动记录状态。 */
-    uint32_t flash_error;     /**< 板级 Flash 驱动记录的错误码，0 表示无错误。 */
+    uint32_t flash_error;     /**< 最近一次启动确认的驱动错误码，每次确认开始清零。 */
     uint32_t major;           /**< 主版本号。 */
     uint32_t minor;           /**< 次版本号。 */
     uint32_t revision;        /**< 修订号。 */
