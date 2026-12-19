@@ -547,7 +547,9 @@ class Dispatcher:
                     if process.poll() is None:
                         self._close_debug(action, request, session, session_path, process)
                     if session_dir:
-                        (session_dir / 'active.json').unlink(missing_ok=True)
+                        # 停止命令还要读取临时目录里的退出确认，等它读完再清理。
+                        with file_lock(session_dir / 'stop.lock'):
+                            (session_dir / 'active.json').unlink(missing_ok=True)
                 return self._result(request, result_path, process.returncode)
 
     def _client(self, session, elf):
@@ -590,17 +592,18 @@ class Dispatcher:
         return self.invoke(action, stop)
 
     def stop_ide(self, directory):
-        try:
-            active = read_json(directory / 'active.json')
-        except FileNotFoundError:
-            return
-        request = validate_request(active['request'])
-        if request['project_root'] != str(self.project) or request['board'] != self.board:
-            raise ActionError('SESSION_MISMATCH', 'Session belongs to another application')
-        session_path = Path(active['session'])
-        session = read_json(session_path)
-        action = self.select('debug', request['provider'])
-        return self._request_stop(action, request, session, session_path)
+        with file_lock(directory / 'stop.lock'):
+            try:
+                active = read_json(directory / 'active.json')
+            except FileNotFoundError:
+                return
+            request = validate_request(active['request'])
+            if request['project_root'] != str(self.project) or request['board'] != self.board:
+                raise ActionError('SESSION_MISMATCH', 'Session belongs to another application')
+            session_path = Path(active['session'])
+            session = read_json(session_path)
+            action = self.select('debug', request['provider'])
+            return self._request_stop(action, request, session, session_path)
 
 
 def main():

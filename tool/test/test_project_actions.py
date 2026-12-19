@@ -15,6 +15,7 @@ from zipfile import ZipFile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'python'))
 
 from action_protocol import ActionError, load_request, read_json, result, validate_result, validate_session, write_json
+from file_lock import LockBusy, file_lock
 from firmware_payload import ArtifactError, create_payload
 from project_actions import Dispatcher, binding_key, choose_profile, verify_build_symbols, write_build_symbols
 from project_ide import bind_artifact
@@ -303,6 +304,28 @@ class ActionContracts(unittest.TestCase):
             validate_result(failure, request, 0)
         with self.assertRaises(ValueError):
             validate_result(failure, request, 8)
+
+    def test_ide_stop_keeps_session_until_provider_acknowledges(self):
+        options = {'profile': 'owned', 'mode': 'attach', 'server': 'owned', 'client': 'ide',
+                   'gdb_path': str(self.root / 'gdb'), 'partition': 'APP',
+                   'endpoint': {'host': '127.0.0.1', 'port': 3333}}
+        request = self.dispatch.request(self.debug, 'execute', input_data=self.input, options=options)
+        directory = self.root / 'binding'
+        session = self.root / 'session.json'
+        write_json(session, {'session_id': 'test'})
+        write_json(directory / 'active.json', {'request': request, 'session': str(session)})
+
+        def acknowledge(*args):
+            with self.assertRaises(LockBusy):
+                with file_lock(directory / 'stop.lock', blocking=False):
+                    self.fail('cleanup raced the stop request')
+
+        with patch.object(self.dispatch, '_request_stop', side_effect=acknowledge) as stop:
+            self.dispatch.stop_ide(directory)
+            stop.assert_called_once()
+        with file_lock(directory / 'stop.lock', blocking=False):
+            (directory / 'active.json').unlink()
+        self.dispatch.stop_ide(directory)
 
     def test_rejects_wrong_ready_session(self):
         profile = choose_profile(self.debug, input_kind='artifact')
