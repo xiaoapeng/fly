@@ -42,7 +42,7 @@ def add_parser(subparsers, registry):
                         "Omit all selections to open the project menu.")
     add_target_options(parser, registry)
     parser.add_argument("--mcuboot", action="store_true",
-                        help="Enable MCUboot with J-Link by default (--no-tools for packaging only). Use FLY_MCUBOOT_SIGNING_KEY or create a new test key.")
+                        help="Enable MCUboot. Defaults to J-Link unless a tool or --no-tools is specified. Use FLY_MCUBOOT_SIGNING_KEY or create a new test key.")
     parser.add_argument("--pack", action="append", choices=[p.id for p in registry.values() if p.selectable],
                         help="Choose a tool or selectable support pack. Repeat to select more.")
     parser.add_argument("--no-tools", action="store_true", help="Require the selection to include no tool packs.")
@@ -89,9 +89,6 @@ def list_packs(registry, args, scaffold):
         for key in ("provides", "requires", "dependencies", "conflicts"):
             if pack.data.get(key):
                 print(f"  {key}: {', '.join(pack.data[key])}")
-        allowed_tools = pack.data.get("compatibility", {}).get("tools")
-        if allowed_tools is not None:
-            print(f"  compatible tools: {', '.join(allowed_tools)}")
         for action in pack.data.get("actions", ()):
             print(f"  {action['name']} --via {action['provider']}: {action['help']}")
     return 0
@@ -499,7 +496,7 @@ def run(sdk_dir, registry, args):
             selection = [board, app, *(args.pack or [])]
             if mcuboot and MCUBOOT_PACK not in selection:
                 selection.append(MCUBOOT_PACK)
-            if mcuboot and not args.no_tools and "tool/jlink" not in selection:
+            if mcuboot and not args.no_tools and not any(pack.startswith("tool/") for pack in selection):
                 selection.append("tool/jlink")
             defaults = parse_defaults(args.default)
         composition = from_registry(registry, selection, defaults)

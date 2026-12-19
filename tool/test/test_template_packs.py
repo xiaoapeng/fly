@@ -152,7 +152,7 @@ class TemplateCompositionTests(unittest.TestCase):
         self.make_pack(other)
         self.make_pack(hidden)
         self.make_pack(feature, ["app/feature.c"], selectable=True, dependencies=[transport, hidden],
-                       compatibility={"tools": [transport]})
+                       conflicts=[other])
         parser = ArgumentParser()
         add_parser(parser.add_subparsers(dest="command", required=True), self.registry)
         output = self.root / "generated"

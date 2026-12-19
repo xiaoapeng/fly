@@ -45,7 +45,7 @@ J-Link 工具包使用的 Windows Commander、配套 DLL 和各平台的 RTT 读
 
 在 SDK 根目录的终端运行 `./fly.sh new` 打开菜单。默认工程目录是 SDK 同级的 `fly-project/my-app`。**Project path** 接受绝对路径、相对于命令启动目录的路径和 `~`，最后一级目录名决定工程名和固件名。命令行可用 `--output <目录>` 指定路径。
 
-在 **Features** 和 **Tools** 中，带复选框的条目可以手动选择，`required by` 表示已由其他选项自动引入，`unavailable with` 表示与当前选择不兼容。当前板卡或 APP 不支持的选项不显示。例如，选中 **MCUboot update demo** 会自动带上 MCUboot 和 J-Link，Renode 暂不可选。在同一次菜单操作中取消演示功能，可恢复之前的手动选择。
+在 **Features** 和 **Tools** 中，带复选框的条目可以手动选择，`required by` 表示已由其他选项自动引入，`unavailable with` 表示与当前选择不兼容。当前板卡或 APP 不支持的选项不显示。例如，选中 **MCUboot update demo** 会自动带上 MCUboot 和 J-Link，仍可同时勾选 Renode。多个工具提供同一动作时，可在菜单中指定默认工具，或运行时用 `--via` 选择。在同一次菜单操作中取消演示功能，可恢复之前的手动选择。
 
 用 `./fly.sh packs --board frdm-mcxn947-core0 --template baremetal-nanosig` 查看这个组合可选的工具包和动作。命令行创建默认选择板卡和 APP，可重复传入 `--pack`。下面同时加入 J-Link 和 Renode，并把 `log` 的默认提供者设为 Renode。
 

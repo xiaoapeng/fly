@@ -351,8 +351,8 @@ def read_pack(path):
         require(valid_relpath(data["cmake"]) and data["cmake"].endswith(".cmake"), path, "Invalid CMake entry")
     if "compatibility" in data:
         compat = data["compatibility"]
-        fields(compat, path, "compatibility", (), ("boards", "apps", "tools", "board_data"))
-        for key, category_name in (("boards", "board"), ("apps", "app"), ("tools", "tool")):
+        fields(compat, path, "compatibility", (), ("boards", "apps", "board_data"))
+        for key, category_name in (("boards", "board"), ("apps", "app")):
             if key in compat:
                 category_ids(compat[key], path, key, category_name)
         if "board_data" in compat:
@@ -483,7 +483,6 @@ def compose(get_pack, selection, defaults):
     require(all(selected[pack_id].kind != "support" or selected[pack_id].selectable
                 for pack_id in selection), "fly.project.json",
             "Support packs are selected by dependency")
-    tools = {pack.id for pack in packs if pack.kind == "tool"}
     actions = {}
     owners = {}
     missing = set()
@@ -500,10 +499,6 @@ def compose(get_pack, selection, defaults):
         for key, item in (("boards", board), ("apps", app), ("board_data", board)):
             if key in compat and item.id not in compat[key]:
                 incompatibilities.append(f"{pack.path}: Incompatible with {item.id}")
-        if "tools" in compat:
-            incompatible_tools = tools - set(compat["tools"])
-            if incompatible_tools:
-                incompatibilities.append(f"{pack.path}: Incompatible with {', '.join(sorted(incompatible_tools))}")
         if "models" in pack.data:
             models = [model for model in pack.data["models"] if model["board"] == board.id and app.id in model["apps"]]
             message = f"Expected exactly one verified model for {board.id} + {app.id}"
