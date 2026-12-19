@@ -60,6 +60,8 @@ add_library(nanosig
 
 if(CONFIG_ARCH_CORE STREQUAL "cortex-m0")
     target_sources(nanosig PRIVATE atomic-cas-armv6m.c)
+    # GCC 在 LTO 生成机器码时才引入 CAS 调用，保留独立的运行库实现供链接器解析。
+    set_property(SOURCE atomic-cas-armv6m.c APPEND PROPERTY COMPILE_OPTIONS -fno-lto)
 endif()
 
 if(CONFIG_PACKAGE_SCHEDULER_FREERTOS)
