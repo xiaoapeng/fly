@@ -68,6 +68,40 @@ class PayloadTests(unittest.TestCase):
             self.assertEqual(archive.read("APP.bin"), data)
         self.assertEqual(self.raw.read_bytes(), data)
 
+    def test_storage_is_checked_before_reuse_but_not_when_reading_history(self):
+        generator = Path(__file__).resolve().parents[1] / "python/project_new.py"
+        self.project = self.project / "sample"
+        subprocess.run([sys.executable, "-B", generator, "new", "sample", "--board", "frdm-mcxn947-core0",
+                        "--template", "baremetal", "--output", self.project], check=True, capture_output=True,
+                       env=dict(os.environ, FLY_AUTO_SETUP_PY="0"), timeout=30)
+        config = self.project / "partitions.json"
+        data = self.part("DATA", "0x1f0000", 8192)
+        previous = self.package(self.part(), data)
+        path = Path(previous["manifest_path"])
+        current = path.parent.parent / "CURRENT.json"
+        before = current.read_bytes()
+        config.write_text('{"storage":[{"name":"params","size":"64K"}]}', encoding="utf-8")
+        # 同一输入已缓存。另一次仅容量越界一个字节，实际 BIN 不越界。
+        for spec in (data, self.part("DATA", "0x1ef000", 4097)):
+            with self.subTest(spec=spec), self.assertRaisesRegex(payload.ArtifactError, r"DATA.*storage.params"):
+                self.package(self.part(), spec)
+        self.assertEqual(current.read_bytes(), before)
+        self.assertEqual(payload.load_artifact(path)["artifact_id"], previous["artifact_id"])
+        self.package(self.part("DATA", "0x1ef000", 4096))
+        config.unlink()
+        with self.assertRaisesRegex(payload.ArtifactError, "partitions.json"):
+            self.package(self.part())
+
+    def test_reject_stale_signed_slot_before_cache_lookup(self):
+        (self.project / "fly.project.json").write_text("{}")
+        signed = {"mcuboot": {"layout": "offset", "slot_size": 960 * 1024}}
+        layout = {"id": "offset", "slot_size": 952 * 1024}
+        with patch("partitions.project_layout", return_value=([], layout, [])):
+            with self.assertRaisesRegex(payload.ArtifactError, "Signed MCUboot layout"):
+                payload._project_storage(self.project, [signed])
+            signed["mcuboot"]["slot_size"] = layout["slot_size"]
+            self.assertEqual(payload._project_storage(self.project, [signed]), [])
+
     def test_archive_round_trip_with_two_external_partitions(self):
         created = self.package(self.part(), self.part("BOOT", "0x2000"))
         manifest_path = Path(created["manifest_path"])

@@ -8,6 +8,13 @@ from firmware_parts import BOOT_UNAVAILABLE
 layout_profile = runpy.run_path(str(Path(__file__).with_name("mcuboot_layouts.py")))["layout_profile"]
 
 
+def check_project_layout(metadata, layout):
+    """旧签名的主槽即便能放下，交换时仍可能擦到新划出的存储区。"""
+    if (not isinstance(metadata, dict) or metadata.get("layout") != layout["id"]
+            or metadata.get("slot_size") != layout["slot_size"]):
+        raise ValueError("Signed MCUboot layout differs from partitions.json")
+
+
 def symbol_input(part, binary):
     """Verify the signed image before matching the unwrapped payload to its ELF."""
     address = int(part["address"], 16)

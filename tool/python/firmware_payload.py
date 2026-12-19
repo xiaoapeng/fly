@@ -220,7 +220,24 @@ def _verify_partition(manifest_path, part, claimed):
         raise ArtifactError(f"Partition {name}: {error}", code, partition=name) from error
 
 
-def _validate_ranges(partitions):
+def _project_storage(project_root, partitions):
+    # 独立打包工具没有工程清单。仅新发布读取应用配置，历史包始终按自身清单验证。
+    if not (project_root / "fly.project.json").is_file():
+        return ()
+    from partitions import project_layout
+
+    try:
+        storage, layout, _ = project_layout(project_root, optional=True)
+        if layout:
+            for part in partitions:
+                if _SIGNED_FORMAT in part:
+                    _signed_release()["check_project_layout"](part[_SIGNED_FORMAT], layout)
+    except (OSError, ValueError, KeyError) as error:
+        raise ArtifactError(f"Cannot resolve partitions.json: {error}") from error
+    return storage
+
+
+def _validate_ranges(partitions, storage=()):
     names = set()
     binaries = set()
     regions = []
@@ -244,7 +261,14 @@ def _validate_ranges(partitions):
         else:
             _string(part["version"], f"{name} version", _VERSION)
         capacity = _uint(part["capacity"], f"{name} capacity", 1)
-        regions.append((address, address + capacity, name))
+        end = address + capacity
+        for row in storage:
+            start = row["address"]
+            limit = start + row["size"]
+            if address < limit and start < end:
+                raise ArtifactError(f"Partition {name} [{address:#x}, {end:#x}) overlaps "
+                                    f"storage.{row['name']} [{start:#x}, {limit:#x})")
+        regions.append((address, end, name))
     regions.sort()
     for previous, current in zip(regions, regions[1:]):
         if current[0] < previous[1]:
@@ -619,7 +643,7 @@ def create_payload(project_root, *, target, build_type, chip, firmware_name,
             record[image_format] = _read_json(metadata)
         manifest["partitions"].append(record)
     manifest["partitions"].sort(key=lambda part: part["name"])
-    _validate_ranges(manifest["partitions"])
+    _validate_ranges(manifest["partitions"], _project_storage(project_root, manifest["partitions"]))
     snapshot = _snapshot(parts, all_symbols)
     tool_version = _objcopy_version(objcopy) if all_symbols else None
 
