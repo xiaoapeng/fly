@@ -84,11 +84,11 @@ class ActionContracts(unittest.TestCase):
         from project_actions import project_fingerprints
 
         layout = self.root / 'partitions.json'
-        write_json(layout, {'storage': {'params': '64K'}})
+        write_json(layout, {'storage': [{'name': 'params', 'size': '64K'}]})
         original = layout.stat().st_mtime_ns
         rules, symbols = project_fingerprints(self.root, config='build/config/.config')
         _, binding = project_fingerprints(self.root, generated=False)
-        write_json(layout, {'storage': {'params': '32K'}})
+        write_json(layout, {'storage': [{'name': 'params', 'size': '32K'}]})
         os.utime(layout, ns=(original, original))
         new_rules, new_symbols = project_fingerprints(self.root, config='build/config/.config')
         self.assertNotEqual(rules, new_rules)

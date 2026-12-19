@@ -24,7 +24,7 @@ class PartitionCommandTests(unittest.TestCase):
             self.assertTrue(config.is_file())
             for capacity, valid in (("64K", True), ("1K", False)):
                 with self.subTest(capacity=capacity):
-                    config.write_text(json.dumps({"storage": {"params": capacity}}), encoding="utf-8")
+                    config.write_text(json.dumps({"storage": [{"name": "params", "size": capacity}]}), encoding="utf-8")
                     result = subprocess.run([sys.executable, "-B", TOOLS / "build.py", "--project-dir",
                                              app, "partitions"], cwd=root, env=env,
                                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)

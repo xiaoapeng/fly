@@ -34,7 +34,7 @@ cd ..\fly-project\signed-demo
 {
   "boot": "64K",
   "slot": "auto",
-  "storage": {}
+  "storage": []
 }
 ```
 

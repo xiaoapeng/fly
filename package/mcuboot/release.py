@@ -4,7 +4,8 @@ from pathlib import Path
 import runpy
 
 from firmware_parts import BOOT_UNAVAILABLE
-from mcuboot_layouts import layout_profile
+
+layout_profile = runpy.run_path(str(Path(__file__).with_name("mcuboot_layouts.py")))["layout_profile"]
 
 
 def symbol_input(part, binary):
