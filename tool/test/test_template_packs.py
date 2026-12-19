@@ -167,6 +167,9 @@ class TemplateCompositionTests(unittest.TestCase):
         config.syms[names[feature]].set_value(2)
         self.assertEqual(config.syms[names[transport]].visibility, 0)
         self.assertEqual(config.syms[names[other]].visibility, 0)
+        comments = [node.prompt[0] for node in config.node_iter()
+                    if node.item == kconfiglib.COMMENT and kconfiglib.expr_value(node.prompt[1])]
+        self.assertCountEqual(comments, ["transport (required by feature)", "other (unavailable with feature)"])
         selected = [pack for pack, symbol in names.items() if config.syms[symbol].tri_value == 2]
         self.assertEqual(selected, [*self.selection, feature])
 

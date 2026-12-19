@@ -68,6 +68,40 @@ class ProjectTests(unittest.TestCase):
             self.assertEqual([pack.id for pack in composition.packs if pack.kind == "tool"], ["tool/jlink"])
             boot.set_value(0)
 
+    def test_menu_explains_automatic_packs_and_restores_manual_choices(self):
+        import kconfiglib
+
+        menu = self.root / "Kconfig"
+        registry = discover(SDK / "templates")
+        names, _ = write_menu(menu, registry, SDK / "templates/scaffold")
+        with patch.dict(os.environ, FLY_NEW_INITIAL_PATH=str(self.root / "example")):
+            config = kconfiglib.Kconfig(str(menu))
+
+        def comments():
+            return [node.prompt[0] for node in config.node_iter()
+                    if node.item == kconfiglib.COMMENT and kconfiglib.expr_value(node.prompt[1])]
+
+        symbols = {key: config.syms[name] for key, name in names.items()}
+        symbols["board/" + BOARD].set_value(2)
+        symbols["app/baremetal-nanosig"].set_value(2)
+        boot, shell, probe = (symbols[key] for key in (BOOT, SHELL, "tool/jlink"))
+        for initial in (0, 2):
+            boot.set_value(initial)
+            probe.set_value(initial)
+            shell.set_value(2)
+            self.assertEqual((boot.visibility, probe.visibility), (0, 0))
+            messages = comments()
+            self.assertEqual(len(messages), 3)
+            self.assertEqual(sum("required by" in line for line in messages), 2)
+            self.assertTrue(any("Renode" in line and "unavailable with" in line for line in messages))
+            selected = [key for key, sym in symbols.items() if sym.tri_value]
+            self.assertNotIn(BOOT, selected)
+            self.assertNotIn("tool/jlink", selected)
+            self.assertIn("tool/jlink", {pack.id for pack in from_registry(registry, selected, {}).packs})
+            shell.set_value(0)
+            self.assertEqual((boot.tri_value, probe.tri_value), (initial, initial))
+            self.assertEqual(len(comments()), 1 if initial else 0)
+
     def test_plain_project_and_unsupported_combinations_need_no_imgtool(self):
         self.create("plain", "--pack", "tool/jlink")
         self.assertFalse((self.root / "plain/mcuboot").exists())
