@@ -20,5 +20,7 @@ if(CONFIG_PACKAGE_SEGGER_RTT)
         "${CMAKE_CURRENT_LIST_DIR}/inc"
         "${segger_rtt_vendor_dir}/inc"
     )
+    # 调试器和链接脚本按全局符号定位 RTT 控制块，阻止 LTO 将其内部化。
+    target_link_options(segger-rtt INTERFACE "-Wl,-u,_SEGGER_RTT")
     fly_register_package_library(segger-rtt)
 endif()

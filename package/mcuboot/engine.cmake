@@ -36,6 +36,8 @@ function(fly_add_mcuboot_engine name)
     foreach(source IN ITEMS utils sha256 ecc ecc_dsa ecc_platform_specific)
         target_sources(${engine} PRIVATE "${tiny}/source/${source}.c")
     endforeach()
+    # 板卡通过 ld --wrap 接入镜像校验。保留该翻译单元的外部调用边界，避免 LTO 绕过包装函数。
+    set_property(SOURCE "${upstream}/src/image_validate.c" APPEND PROPERTY COMPILE_OPTIONS -fno-lto)
     target_compile_options(${engine} PRIVATE -UNDEBUG)
     target_include_directories(${engine} PUBLIC "${output}"
         "${upstream}/include" "${boot_source}/sim/mcuboot-sys/csupport"

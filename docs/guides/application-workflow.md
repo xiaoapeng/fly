@@ -70,6 +70,10 @@ J-Link 工具包使用的 Windows Commander、配套 DLL 和各平台的 RTT 读
 
 还可显式选择 `Release` 或 `MinSizeRel`。直接执行 `./build.sh` 或 `./build.sh -j 44` 会沿用上次的构建类型，首次默认使用 `Release`。Windows 示例为 `build.bat build Release -j 8`。
 
+在生成工程根目录的 `CMakeLists.txt` 中修改 `PROJECT_FLAGS_DEBUG`、`PROJECT_FLAGS_RELEASE` 或 `PROJECT_FLAGS_MINSIZEREL`，再构建对应类型即可。MCU 和宿主工程共用这三组默认参数，分别为 `-O0 -g`、`-O3 -g -DNDEBUG`、`-Os -g -DNDEBUG`。它们同时作用于 C、C++ 和汇编。已通过 [CMake 单独指定的语言参数](#直接运行-cmake)优先，清除该覆盖值后恢复工程默认值。
+
+链接时优化（LTO）默认在 Debug 和 Release 关闭，在 MinSizeRel 对 APP、BOOT 和组件开启。要关闭它，把根 `CMakeLists.txt` 中的 `CMAKE_INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL` 设为 `OFF`。也可以配置时传入 `-DCMAKE_INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL=OFF`，缓存值优先。MCUboot 的 `image_validate.c` 单独禁用 LTO，以保留板卡通过链接器接入的镜像校验。
+
 Flash 容量不会改变优化等级。如果链接报告 `FLASH overflowed`，根据超出的字节数决定是否裁剪功能、调整布局或显式运行 `./build.sh build MinSizeRel`。例如，STM32F103C6 的 32 KiB Flash 可能放不下 Debug 或 Release 的 FreeRTOS + NanoSig 示例。
 
 应用根目录的 `CMakeLists.txt` 声明固件、调试和打包目标，`app/CMakeLists.txt` 登记应用源码、头文件目录和可选应用配置。SDK 在 `project()` 启用编译语言前选择工具链。嵌入式工程从 `app/main.c` 启动，业务和中间件分别放在 `app/biz/` 与 `app/mid/`，应用公开头文件放在 `app/include/`。

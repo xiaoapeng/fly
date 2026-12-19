@@ -3,14 +3,6 @@ include_guard(GLOBAL)
 include("${CMAKE_CURRENT_LIST_DIR}/tool_chain/${CONFIG_ARCH_TOOLCHAIN}.cmake")
 set(CMAKE_SYSTEM_PROCESSOR "${CONFIG_ARCH_CORE}")
 
-# MCU 发布包也需要独立调试符号。只补齐默认缺少 -g 的配置，保留用户缓存值。
-if(CMAKE_SYSTEM_NAME STREQUAL "Generic")
-    foreach(lang IN ITEMS C CXX ASM)
-        string(APPEND CMAKE_${lang}_FLAGS_RELEASE_INIT " -g")
-        string(APPEND CMAKE_${lang}_FLAGS_MINSIZEREL_INIT " -g")
-    endforeach()
-endif()
-
 function(_fly_configure_architecture)
     # project() may reload the previously configured CMake system information.
     set(CMAKE_SYSTEM_PROCESSOR "${CONFIG_ARCH_CORE}" PARENT_SCOPE)
@@ -24,6 +16,12 @@ function(_fly_configure_architecture)
         list(APPEND architecture_flags "-march=${CONFIG_ARCH_MARCH}" "-mabi=${CONFIG_ARCH_ABI}")
     endif()
     add_compile_options(${architecture_flags} ${DEMAND_COMPILER_OPTIONS})
+    # LTO 在链接阶段重新生成机器码，需保留架构的分段选项，避免中断汇编的常量池超出寻址范围。
+    foreach(flag IN ITEMS -ffunction-sections -fdata-sections)
+        if(flag IN_LIST DEMAND_COMPILER_OPTIONS AND NOT flag IN_LIST DEMAND_LINK_OPTIONS)
+            list(APPEND DEMAND_LINK_OPTIONS "${flag}")
+        endif()
+    endforeach()
     add_link_options(${architecture_flags} ${DEMAND_LINK_OPTIONS})
     add_definitions(${DEMAND_COMPILE_DEFINITIONS})
 endfunction()
