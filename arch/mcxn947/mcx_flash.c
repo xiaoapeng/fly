@@ -26,6 +26,11 @@ static int command(uint32_t address, uint32_t *phrase)
     SYSCON->NVM_CTRL |= SYSCON_NVM_CTRL_CLR_FLASH_CACHE_MASK;
     __DSB();
     SYSCON->NVM_CTRL = nvm;
+    /* 擦写前读过的行仍可能留在 LPCAC，回读校验前也要清除这一级缓存。 */
+    uint32_t lpcac = SYSCON->LPCAC_CTRL;
+    SYSCON->LPCAC_CTRL = lpcac | SYSCON_LPCAC_CTRL_CLR_LPCAC_MASK;
+    __DSB();
+    SYSCON->LPCAC_CTRL = lpcac;
     __DSB();
     __ISB();
     __set_PRIMASK(primask);
