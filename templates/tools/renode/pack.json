@@ -195,6 +195,7 @@
       "limitations": [
         "Core 0 启动、RTT 与适用的心跳验证",
         "时钟和 SRAM 供电握手立即完成",
+        "未模拟 Flash 擦写，无法验证存储写入或 OTA 交换",
         "无 Core 1、NPU、USB、网络或完整外设"
       ]
     },

@@ -243,6 +243,13 @@ jobs:
           printf '%s\n' "$installation" >> "$GITHUB_PATH"
       - name: Run the README quick start
         run: python3 fly/tool/test/check_quick_start.py --sdk fly --expected-sha "$EXPECTED_SHA" --evidence "$EVIDENCE"
+      - name: Verify signed BOOT and APP startup with Renode
+        if: github.event_name != 'pull_request'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/imgtool"
+          "$RUNNER_TEMP/imgtool/bin/python" -m pip install imgtool==2.5.0
+          python3 fly/tool/test/check_mcuboot_project.py \
+            --imgtool "$RUNNER_TEMP/imgtool/bin/imgtool" --renode-only renode
       - name: Report quick-start outcome
         if: always()
         env:

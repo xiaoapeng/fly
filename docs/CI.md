@@ -48,7 +48,7 @@ PR 的 `arm-build` 不单独安装官方 imgtool，缺少该工具时相关单�
 
 ## 首页快速开始
 
-`quick-start` 在 Ubuntu 24.04 x64 上使用 Make 与 Renode 1.17.0。它检出 GitHub 此次待测提交，从当版首页读取创建、打包、运行和编辑步骤，在干净环境验证 FRDM-MCXN947 Core 0 的两轮启动。
+`quick-start` 在 Ubuntu 24.04 x64 上使用 Make 与 Renode 1.17.0。它检出 GitHub 此次待测提交，从当版首页读取创建、打包、运行和编辑步骤，在干净环境验证 FRDM-MCXN947 Core 0 的两轮启动。非 PR 运行还会用 Renode [检查标准 MCUboot 签名工程启动](../tool/test/README.md#mcuboot-生成构建和发布包)。
 
 作业摘要列出提交、阶段、BIN 的 SHA-256、虚拟运行时间和心跳时间。每轮检查编译输出、归档 BIN 和 Renode 内存读回内容是否一致。下载 `quick-start-evidence` 可查看工具版本、终端输出、分区清单、固件、读回证据和 RTT。行为失败与环境未验证分别标记。安装或网络问题修复后，对同一提交重跑。 [本地复现](../tool/test/README.md#quick-start)
 

@@ -96,7 +96,13 @@ python3 tool/test/check_mcuboot_project.py --imgtool "$tools/imgtool/bin/imgtool
 
 检查通过公开命令生成 FRDM-MCXN947 Core 0 的三种应用并执行 ARM 编译。纯裸机使用 `--mcuboot --no-tools`，确认 BOOT 和 APP 不含 RTT，APP 保留试启动确认函数。两种 nanosig 工程默认使用 J-Link。核对 `default` 工厂包自动导出的 J-Link ZIP、BOOT 和签名 APP，并与 `app-only` 包中同一次发布的签名 APP 对比。检查镜像版本、签名和归档内容，再移走私钥并删除旧离线 ZIP，从指定历史归档重新导出。测试使用临时开发密钥，CI 保留命令输出，不上传测试密钥或测试工程。
 
-这项检查到离线包完整性为止。验证升级逻辑用下文的双槽仿真，验证只读启动用单槽仿真。设备试启动、确认、回退和物理断电恢复另存[实板验收记录](../../docs/guides/mcuboot-workflow.md#接入产品和验收恢复)。
+单独验证标准签名工程在 Renode 中启动时，安装 Renode 1.17.0，复用上面的 imgtool 环境执行以下命令。检查会用完整 BOOT 和 APP 归档验证启动日志和回放中的验签、跳转与连续心跳。
+
+```sh
+python3 tool/test/check_mcuboot_project.py --imgtool "$tools/imgtool/bin/imgtool" --renode-only renode
+```
+
+该启动检查不覆盖 Flash 擦写。验证升级逻辑用下文的双槽仿真，验证只读启动用单槽仿真。设备试启动、确认、回退和物理断电恢复另存[实板验收记录](../../docs/guides/mcuboot-workflow.md#接入产品和验收恢复)。
 
 ## MCUboot 双槽升级与中断恢复仿真
 
