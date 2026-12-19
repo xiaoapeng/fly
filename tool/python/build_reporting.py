@@ -27,7 +27,7 @@ def built(paths, composition, output, cache, started):
         return
     output.describe_memory()
     try:
-        elf = Path(read_json(paths.generated / 'actions.json')['elf_path'])
+        elf = Path(read_json(paths.cmake / 'actions.json')['elf_path'])
         if elf.parent != paths.cmake or not elf.is_file():
             return
         display = app_path(paths.project, elf)

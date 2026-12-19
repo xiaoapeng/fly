@@ -23,22 +23,17 @@ from file_lock import LockBusy, file_lock as lock_file
 from template_packs import load_project, local_path, project_pack_path, read_pack
 
 
-def project_fingerprints(project, *, generated=True, config='defconfig', composition=None):
-    """Hash the build rules once, then bind them to the requested Kconfig input."""
+def project_fingerprints(project, *, composition=None):
+    """Hash the configured rules once and bind linked symbols to the active Kconfig."""
     digest = sha256()
     paths = [project / 'fly.project.json', project / 'CMakeLists.txt', project / 'app/CMakeLists.txt',
-             project / 'board/board.cmake', project / 'Kconfig', project / 'partitions.json']
-    if not generated:
-        # Persisted IDE bindings use the original source-only digest order.
-        paths.append(project / config)
+             project / 'board/board.cmake', project / 'Kconfig', project / 'partitions.json',
+             project / 'build/config/.config.cmake']
     paths.extend(sorted((project / 'tool/packs').rglob('*.json')))
     paths.extend(sorted((project / 'tool/packs').rglob('*.cmake')))
-    if generated:
-        paths.append(project / 'build/config/.config.cmake')
-        # Installed scripts need not live under tool/packs. Use the same entries
-        # that write_cmake passes to the application, including support packages.
-        composition = composition or load_project(project)
-        paths.extend(project / pack.data['cmake'] for pack in composition.packs if pack.data.get('cmake'))
+    # Installed scripts may live outside tool/packs. Follow write_cmake's inputs.
+    composition = composition or load_project(project)
+    paths.extend(project / pack.data['cmake'] for pack in composition.packs if pack.data.get('cmake'))
 
     def update(path):
         if path.is_file():
@@ -48,25 +43,15 @@ def project_fingerprints(project, *, generated=True, config='defconfig', composi
     for path in dict.fromkeys(paths):
         update(path)
     rules = digest.hexdigest()
-    if generated:
-        update(project / config)
+    update(project / 'build/config/.config')
     return rules, digest.hexdigest()
 
 
-def project_fingerprint(project, *, generated=True, config='defconfig'):
-    return project_fingerprints(project, generated=generated, config=config)[1]
-
-
-def _symbol_fingerprint(project):
-    # defconfig seeds the active configuration only once. Keep it in the action
-    # index, but bind linked symbols to the selected .config and its CMake output.
-    return project_fingerprint(project, config='build/config/.config')
-
-
-def binding_key(binding):
-    identity = json.dumps(binding, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode()
-    profile = binding['options']['profile']
-    return f'{binding["provider"]}-{profile}-{sha256(identity).hexdigest()[:20]}'
+def binding_key(binding, board, profile, fragment):
+    # 启动任务只绑定实际调试输入，构建配置和 ELF 在启动前单独校验。
+    identity = json.dumps([binding, board, profile, fragment], sort_keys=True, separators=(',', ':'),
+                          ensure_ascii=False).encode()
+    return f'{binding["provider"]}-{profile["id"]}-{sha256(identity).hexdigest()[:20]}'
 
 
 def cmake_value(value):
@@ -80,7 +65,7 @@ def write_cmake(project, output):
     composition = load_project(project)
     board, app = composition.board, composition.app
     board_data = board.data['board']
-    rules, symbols = project_fingerprints(project, config='build/config/.config', composition=composition)
+    rules, symbols = project_fingerprints(project, composition=composition)
     values = {
         'FLY_PACK_TARGET': app.data['app']['firmware_target'],
         'FLY_PACK_SYMBOL_FINGERPRINT': symbols,
@@ -114,14 +99,26 @@ def write_cmake(project, output):
 
 def write_index(project, build_dir, build_type, elf):
     composition = load_project(project)
-    output = project / 'build/config/actions.json'
-    write_json(output, {
+    write_json(build_dir / 'actions.json', {
         'schema_version': 1, 'build_type': build_type,
         'build_dir': str(build_dir), 'elf_path': str(elf),
-        'fingerprint': project_fingerprints(project, composition=composition)[1],
         'actions': list(composition.actions.values()),
         'defaults': composition.defaults,
     })
+
+
+def read_build_elf(composition, build_dir, build_type):
+    """Check the configured action contract without requiring a linked binary."""
+    index = read_json(build_dir / 'actions.json')
+    if (index['schema_version'] != 1 or index['build_dir'] != str(build_dir)
+            or index['build_type'] != build_type or index['actions'] != list(composition.actions.values())
+            or index['defaults'] != composition.defaults):
+        raise ValueError('Stale or modified CMake action index')
+    elf = Path(index['elf_path'])
+    name = composition.app.data['app']['firmware_target']
+    if elf.parent != build_dir or elf.name not in (name, f'{name}.elf', f'{name}.exe'):
+        raise ValueError('Unexpected configured ELF path')
+    return elf
 
 
 def _symbol_files(elf, debug_file):
@@ -132,7 +129,7 @@ def _symbol_files(elf, debug_file):
 def write_build_symbols(project, build_type, elf, debug_file):
     write_json(elf.parent / 'fly-build-symbols.json', {
         'build_type': build_type, 'files': _symbol_files(elf, debug_file),
-        'fingerprint': _symbol_fingerprint(project),
+        'fingerprint': project_fingerprints(project)[1],
     })
 
 
@@ -140,7 +137,7 @@ def verify_build_symbols(project, build_type, elf, debug_file):
     try:
         data = read_json(elf.parent / 'fly-build-symbols.json')
         if data != {'build_type': build_type, 'files': _symbol_files(elf, debug_file),
-                    'fingerprint': _symbol_fingerprint(project)}:
+                    'fingerprint': project_fingerprints(project)[1]}:
             raise ValueError('The available ELF is from a different configuration')
     except (OSError, ValueError) as error:
         raise ActionError('SYMBOLS_UNAVAILABLE', f'{error} — run ./build.sh build {build_type} first.') from error

@@ -18,7 +18,7 @@ from build_reporting import built, header
 from cmake_package_targets import request as request_package_targets
 from firmware_payload import PACKAGE_RECEIPT
 from user_guidance import BuildOutput, describe_failure, emit, enabled, enter_application
-from project_actions import build_tree_lock, cmake_value, parse_endpoint, project_fingerprints
+from project_actions import build_tree_lock, cmake_value, parse_endpoint, project_fingerprints, read_build_elf
 from project_ide import DEFER_VSCODE
 from template_packs import load_project
 
@@ -272,15 +272,11 @@ def configured_sdk_path(build_dir):
 
 
 def action_index_changed(paths, build_type):
-    index = paths.generated / 'actions.json'
     try:
-        data = json.loads(index.read_text(encoding='utf-8'))
-        # 另一个构建目录会改写共享索引，单独恢复旧构建缓存则可能只回退本目录。
-        # 同一批输入只读一次，分别核对两处记录。
-        rules, fingerprint = project_fingerprints(paths.project)
-        return (data['build_dir'] != str(paths.cmake) or data['build_type'] != build_type
-                or data['fingerprint'] != fingerprint
-                or get_cmake_cache_value(paths.cmake, 'FLY_PROJECT_RULES_HASH') != rules)
+        composition = load_project(paths.project)
+        read_build_elf(composition, paths.cmake, build_type)
+        rules, _ = project_fingerprints(paths.project, composition=composition)
+        return get_cmake_cache_value(paths.cmake, 'FLY_PROJECT_RULES_HASH') != rules
     except (OSError, KeyError, TypeError, ValueError):
         return True
 
@@ -409,11 +405,6 @@ def run_target(paths, target, *, output=None, guided=False, receipt=None):
         raise ValueError('The FLY SDK location changed. Run build first.')
     if not configured_project or Path(configured_project).resolve() != paths.project:
         raise ValueError('The project location changed. Run build first.')
-    # Older Make versions can miss same-second edits to app packaging settings.
-    if target.endswith('_make_img'):
-        build_type = get_cmake_cache_value(paths.cmake, 'CMAKE_BUILD_TYPE')
-        if action_index_changed(paths, build_type):
-            run_cmake(paths, ['cmake', '-S', str(paths.project), '-B', str(paths.cmake)], guided=guided)
     run_cmake(paths, ['cmake', '--build', str(paths.cmake), '--target', target],
               output=output, guided=guided, receipt=receipt)
 

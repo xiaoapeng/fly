@@ -8,7 +8,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from action_protocol import ActionError, ID_PATTERN, endpoint, read_json
-from project_actions import Dispatcher, _endpoint_text, binding_key, project_fingerprint
+from project_actions import Dispatcher, _endpoint_text, binding_key
 from vscode_project import (WORKSPACE_FOLDER, workspace_task, write_json_if_changed, write_owned_entries,
                             write_vscode_scaffold)
 
@@ -74,13 +74,21 @@ def _render_fragment(value, variables):
     return value
 
 
-def _configuration(dispatcher, profile, provider, binding, identifier, label, address):
-    project = dispatcher.project
+def debug_fragment(project, profile):
+    if not profile.get('vscode_fragment'):
+        raise ValueError('Profile no longer supports VS Code. Run ./build.sh vscode again.')
     fragment_path = (project / profile['vscode_fragment']).resolve()
     fragment_path.relative_to(project)
     fragment = read_json(fragment_path)
     if not isinstance(fragment, dict):
         raise ValueError(f'Invalid VS Code debug fragment {fragment_path}')
+    return fragment
+
+
+def _configuration(dispatcher, profile, provider, binding, label, address):
+    project = dispatcher.project
+    fragment = debug_fragment(project, profile)
+    identifier = binding_key(binding, dispatcher.composition.board.data['board'], profile, fragment)
     options = binding['options']
     elf, _ = binding['symbols']
     name = f'FLY: {provider} {label}'
@@ -103,9 +111,13 @@ def _configuration(dispatcher, profile, provider, binding, identifier, label, ad
 
 
 def write_debug_configs(project, sdk, build_dir, gdb_hint, *, build_type=None, elf=None):
+    # 多个 CMake 构建目录共享一份 IDE 配置。默认构建已配置时，其他目录只写自己的动作索引。
+    default = project / 'build/cmake'
+    if build_dir.resolve() != default.resolve() and (default / 'actions.json').is_file():
+        return
     vscode = project / '.vscode'
     if build_type is None or elf is None:
-        index = read_json(project / 'build/config/actions.json')
+        index = read_json(build_dir / 'actions.json')
         build_type, elf = index['build_type'], Path(index['elf_path'])
     dispatcher = Dispatcher(project, sdk, build_dir=build_dir, build_type=build_type)
     debug_actions = [action for key, action in dispatcher.composition.actions.items() if key[0] == 'debug']
@@ -132,7 +144,6 @@ def write_debug_configs(project, sdk, build_dir, gdb_hint, *, build_type=None, e
     configs = []
     tasks = []
     used_ports = set()
-    fingerprint = project_fingerprint(project, generated=False)
     target_name = dispatcher.composition.app.data['app']['firmware_target']
     # Project scaffold always creates a companion .debug on embedded targets.
     build_debug_file = elf.with_name(f'{target_name}.debug')
@@ -169,7 +180,7 @@ def write_debug_configs(project, sdk, build_dir, gdb_hint, *, build_type=None, e
             options = {'profile': profile['id'], 'mode': profile['mode'], 'server': profile['server'],
                        'client': 'ide', 'gdb_path': gdb, 'partition': partition, 'endpoint': address}
             binding = {
-                'fingerprint': fingerprint, 'target': target, 'build_type': active_type, 'provider': provider,
+                'target': target, 'build_type': active_type, 'provider': provider,
                 'input': input_data, 'options': options,
                 'symbols': [str(profile_elf), str(profile_debug_file) if profile_debug_file else None],
             }
@@ -177,8 +188,7 @@ def write_debug_configs(project, sdk, build_dir, gdb_hint, *, build_type=None, e
             if partition:
                 label += f' [{artifact["artifact_id"][:10]}]'
             try:
-                launch, profile_tasks = _configuration(dispatcher, profile, provider, binding, binding_key(binding),
-                                                       label, address)
+                launch, profile_tasks = _configuration(dispatcher, profile, provider, binding, label, address)
             except (OSError, ValueError) as error:
                 print(f'FLY: Skipped {provider}/{profile["id"]}: {error}', file=sys.stderr)
                 continue

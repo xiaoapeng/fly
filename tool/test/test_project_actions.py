@@ -80,20 +80,18 @@ class ActionContracts(unittest.TestCase):
             'label': name, 'files': [], **data,
         })
 
-    def test_partition_changes_invalidate_build_rules_symbols_and_ide_bindings(self):
+    def test_partition_changes_invalidate_build_rules_and_symbols(self):
         from project_actions import project_fingerprints
 
         layout = self.root / 'partitions.json'
         write_json(layout, {'storage': [{'name': 'params', 'size': '64K'}]})
         original = layout.stat().st_mtime_ns
-        rules, symbols = project_fingerprints(self.root, config='build/config/.config')
-        _, binding = project_fingerprints(self.root, generated=False)
+        rules, symbols = project_fingerprints(self.root)
         write_json(layout, {'storage': [{'name': 'params', 'size': '32K'}]})
         os.utime(layout, ns=(original, original))
-        new_rules, new_symbols = project_fingerprints(self.root, config='build/config/.config')
+        new_rules, new_symbols = project_fingerprints(self.root)
         self.assertNotEqual(rules, new_rules)
         self.assertNotEqual(symbols, new_symbols)
-        self.assertNotEqual(binding, project_fingerprints(self.root, generated=False)[1])
 
     def test_action_index_tracks_build_directory_and_configuration(self):
         from build import BuildPaths, action_index_changed
@@ -104,13 +102,23 @@ class ActionContracts(unittest.TestCase):
         cache = paths.cmake / 'CMakeCache.txt'
         rules, _ = project_fingerprints(self.root)
         cache.write_text(f'FLY_PROJECT_RULES_HASH:INTERNAL={rules}\n')
-        self.assertTrue(action_index_changed(paths, 'Release'))  # Legacy tree without an index.
-        for directory, kind, changed in ((paths.cmake, 'Release', False),
-                                         (self.root / 'alt', 'Release', True),
-                                         (paths.cmake, 'Debug', True)):
-            with self.subTest(directory=directory, kind=kind):
-                write_index(self.root, directory, kind, directory / 'fly_app')
-                self.assertEqual(action_index_changed(paths, 'Release'), changed)
+        self.assertTrue(action_index_changed(paths, 'Release'))
+        write_index(self.root, paths.cmake, 'Release', paths.cmake / 'fly_app')
+        index = paths.cmake / 'actions.json'
+        release = read_json(index)
+        self.assertNotIn('fingerprint', release)
+        other = self.root / 'alt'
+        write_index(self.root, other, 'Debug', other / 'fly_app')
+        self.assertEqual(read_json(index), release)
+        self.assertFalse((paths.generated / 'actions.json').exists())
+        self.assertFalse(action_index_changed(paths, 'Release'))
+        self.assertTrue(action_index_changed(paths, 'Debug'))
+        for field, value in (('build_dir', str(other)), ('build_type', 'Debug'), ('actions', []),
+                             ('defaults', {'log': 'dummy'}), ('elf_path', str(other / 'fly_app')),
+                             ('elf_path', str(paths.cmake / 'other'))):
+            with self.subTest(field=field, value=value):
+                write_json(index, {**release, field: value})
+                self.assertTrue(action_index_changed(paths, 'Release'))
 
     @unittest.skipUnless(shutil.which('cmake'), 'CMake is required')
     def test_pack_script_and_build_tree_rollback_invalidate_actions(self):
@@ -144,12 +152,13 @@ class ActionContracts(unittest.TestCase):
         script.write_text('set(version 2)\n')
         os.utime(script, ns=(original, original))
         self.assertTrue(action_index_changed(paths, 'Release'))
-        # Restore only the old build tree: actions.json already identifies the
-        # new configuration, but this CMake cache still describes version 1.
-        write_index(self.root, paths.cmake, 'Release', paths.cmake / 'fly_app')
-        self.assertTrue(action_index_changed(paths, 'Release'))
+        # The action declarations are unchanged. Only the cached build rules
+        # distinguish this restored tree from a freshly configured one.
+        old_cache = cache.read_bytes()
         configure()
         self.assertFalse(action_index_changed(paths, 'Release'))
+        cache.write_bytes(old_cache)
+        self.assertTrue(action_index_changed(paths, 'Release'))
         cache.unlink()
         self.assertTrue(action_index_changed(paths, 'Release'))
 
@@ -335,7 +344,22 @@ class ActionContracts(unittest.TestCase):
                    'input': self.input}
         modified = dict(initial, input=dict(self.input, artifact_id='b' * 64))
         other_endpoint = dict(initial, options=dict(initial['options'], endpoint=25001))
-        self.assertEqual(len({binding_key(item) for item in (initial, modified, other_endpoint)}), 3)
+        board = self.dispatch.composition.board.data['board']
+        profile = self.debug['debug_profiles'][0]
+        keys = {binding_key(item, board, profile, {}) for item in (initial, modified, other_endpoint)}
+        self.assertEqual(len(keys), 3)
+        self.assertNotIn(binding_key(initial, board, dict(profile, after_connect=['continue']), {}), keys)
+        self.assertNotIn(binding_key(initial, board, profile, {'request': 'attach'}), keys)
+
+    def test_stale_ide_binding_requests_regeneration_before_starting_tools(self):
+        from build import BuildPaths
+        from build_actions import _execute_binding
+
+        paths = BuildPaths(self.dispatch.sdk, self.root)
+        write_json(self.root / '.vscode/fly-debug/dummy-owned-123.json',
+                   {'provider': 'dummy', 'options': {'profile': 'owned'}})
+        with redirect_stdout(StringIO()), self.assertRaisesRegex(ActionError, 'SESSION_MISMATCH.*vscode'):
+            _execute_binding(paths, self.dispatch, 'dummy-owned-123')
 
     def test_configure_cannot_relabel_a_previous_builds_symbols(self):
         elf, debug = self.root / 'app.elf', self.root / 'app.debug'
