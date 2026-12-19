@@ -4,6 +4,14 @@
 
 以 FRDM-MCXN947 的 MCUboot 工程为例。[`board/boot.h`](../../templates/boards/shared/boot-api/include/board/boot.h) 随工程生成。[板级 CMake](../../templates/boards/frdm-mcxn947-core0/board.cmake)指定适配脚本，[功能包](../../templates/features/mcuboot/project.cmake)在构建时从 SDK 加载 [`port.cmake`](../../templates/boards/frdm-mcxn947-core0/mcuboot/port.cmake)。升级后若声明与实现不匹配，用相同选项生成新工程，对照[迁移步骤](../guides/sdk-setup-upgrade.md#迁移早期板卡工程)核对两边的版本。
 
+## 基础组件与组合层的职责
+
+**基础组件之间保持解耦，允许板卡、应用和示例工程作为胶水层组合具体组件。** 基础组件通过公共接口或固件清单协作。组合层可以明确选择具体实现，适配代码可以了解它所连接的双方。
+
+例如，板卡可以提供 MCUboot 的 Flash 和启动适配，OTA Shell 示例可以同时选用 MCUboot 和 J-Link。MCUboot 不应限定烧录工具，J-Link 依据固件清单和烧录前置条件执行写入，无需解析 MCUboot 镜像格式。
+
+评审时，试着替换组合中的一个实现。若公共契约不变，另一侧的基础组件也应无需修改。已有接口足以完成组合时，组合层可以直接选用具体组件。多个组合出现重复的适配逻辑时，再评估是否提取公共接口。
+
 ## 从现象定位职责
 
 沿调用链找到首次偏离预期的阶段。按下表修改决定行为的源文件，用生成结果验证。
