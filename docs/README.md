@@ -33,6 +33,7 @@
 ## 设计与参考
 
 - [FLY 架构与演进](design/architecture.md)区分新工程保存的文件与构建时使用的 SDK。[工程装配](../templates/README.md#工程装配)说明配置、链接和打包顺序。
+- [SDK 与生成工程演进计划](design/template-evolution.md)按阶段列出模板问题、目标目录、职责边界和验收条件。
 - [FreeRTOS queue-set 后端](design/queueset-backend.md)说明 watcher 的生命周期、队列容量及 ISR 通知。
 - [Renode 1.17.0 板级平台清单](renode-board-inventory.md)记录该版本的上游模型、芯片与 FLY 接入情况。
 
