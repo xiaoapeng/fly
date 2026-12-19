@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import struct
@@ -235,6 +236,30 @@ def verify_generated_signed_project(root, env, template):
           flush=True)
 
 
+def verify_renode_boot(root, env, renode):
+    project = root / "signed-sim"
+    run([SDK / "fly.sh", "new", project.name, "--board", BOARD, "--template", TEMPLATES[0],
+         "--mcuboot", "--pack", "tool/renode", "--output", project], cwd=root, env=env)
+    build(project, env, "--no-export")
+    secret = (project / ".fly-dev-keys/private.pem").read_bytes()
+    manifest, _, _ = signed_release(project, "default", (1, 0, 0, 0), secret, env)
+    options = ["--via", "renode", "--artifact", manifest]
+    live = run(["./build.sh", "flash-run", *options, "--tool", f"renode={renode}", "--duration-ms", "4200"],
+               cwd=project, env=env)
+    replay = run(["./build.sh", "log", *options], cwd=project, env=env)
+    for output in (live, replay):
+        verified = output.find("[BOOT] SHA-256 and ECDSA-P256 verified")
+        jump = output.find("[BOOT] Jumping to APP at 0x00010400")
+        beats = list(re.finditer(r"^\[\s*\d+\.\d+\]\s+\[\s*SYS\]\s+heartbeat$", output, re.MULTILINE))
+        require(len(beats) >= 2 and 0 <= verified < jump < beats[0].start(),
+                f"Expected BOOT verification and jump followed by APP heartbeats:\n{output[-3000:]}")
+    build(project, env, "app-only", "--no-export")
+    output = run(["./build.sh", "flash-run", "app-only", "--via", "renode", "--tool", f"renode={renode}",
+                  "--duration-ms", "100"], cwd=project, env=env, expected_failure=True)
+    require("no installed BOOT" in output, f"Unexpected APP-only diagnostic: {output[-1000:]}")
+    print("Renode: signed BOOT+APP, verified jump, live and replayed APP heartbeats PASS", flush=True)
+
+
 def verify_standalone_boot(root, env):
     project = generate(root, env, "baremetal", enabled=True, no_tools=True)
     build(project, env)
@@ -267,6 +292,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--imgtool", default=os.environ.get("FLY_MCUBOOT_IMGTOOL") or shutil.which("imgtool"),
                         help="path to the official imgtool 2.5.0 executable")
+    parser.add_argument("--renode-only", metavar="PATH", help="only test signed BOOT+APP startup with this Renode executable")
     args = parser.parse_args()
     if not args.imgtool:
         parser.error("install imgtool==2.5.0 and pass --imgtool")
@@ -280,6 +306,10 @@ def main():
     with TemporaryDirectory(prefix="fly-mcuboot-project-") as scratch:
         root = Path(scratch).resolve()
         require(run([imgtool, "version"], cwd=root, env=env).strip() == "2.5.0", "Expected imgtool 2.5.0")
+        if args.renode_only:
+            renode = shutil.which(args.renode_only)
+            require(renode, f"Cannot find Renode executable: {args.renode_only}")
+            return verify_renode_boot(root, env, Path(renode).absolute())
         for template in TEMPLATES:
             verify_generated_signed_project(root, env, template)
         verify_standalone_boot(root, env)

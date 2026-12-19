@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(os.environ["FLY_SDK_DIR"]) / "tool" / "python"))
 
 from action_protocol import read_json, write_json
 from firmware_elf import ElfImage
-from firmware_payload import manifest_file
+from firmware_payload import boot_requirement, manifest_file
 from gdb_provider import serve, stop
 from project_actions import file_lock
 from provider_runtime import ProviderError, executable, provider_main, require_tool, stop_child, tool_failed, validate_artifact
@@ -101,6 +101,9 @@ def _base_script(artifact, manifest, model, *, vector_partition=None):
     for part in parts:
         script.append(f'fly_verify_binary {part["address"]} {part["bin"]["size"]} "{part["bin"]["sha256"]}"')
     vector = next((part for part in parts if part["name"] == vector_partition), parts[0])
+    # 带镜像头的分区起点不是向量表。保留选中的调试符号，从整包入口启动。
+    if vector.get("objcopy") and vector["objcopy"]["load_address"] != vector["address"]:
+        vector = parts[0]
     script.append(f'cpu VectorTableOffset {vector["address"]}')
     return script
 
@@ -301,6 +304,8 @@ def action(request, session):
             missing.append({"id": "model", "message": f"Model not found: {model}"})
         return {"available": not missing, "missing": missing}
     artifact, manifest = validate_artifact(request)
+    if request["action"] in ("flash-run", "debug") and boot_requirement(manifest) is not None:
+        raise ProviderError("INCOMPATIBLE_TARGET", "Renode has no installed BOOT. Use the full BOOT + APP package.")
     if request["action"] == "flash-run":
         return _run(request, artifact, manifest, model)
     if request["action"] == "log":

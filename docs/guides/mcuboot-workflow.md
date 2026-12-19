@@ -4,7 +4,7 @@
 
 ## 创建工程并准备开发密钥
 
-准备包含 Newlib 的完整 Arm GNU Toolchain 和 [J-Link 环境](first-run-environment.md#jlink)。如需 J-Link 离线 ZIP，按环境指南用 Git LFS 取齐 SDK 随附的工具。首次生成和构建可能需要联网安装 Python 工具、下载固件依赖。从 SDK 根目录运行以下命令。要使用 FreeRTOS，请把 `--template baremetal-nanosig` 换成 `--template freertos-nanosig`。
+准备包含 Newlib 的完整 Arm GNU Toolchain。实板烧录还需准备 [J-Link 环境](first-run-environment.md#jlink)。如需 J-Link 离线 ZIP，按环境指南用 Git LFS 取齐 SDK 随附的工具。首次生成和构建可能需要联网安装 Python 工具、下载固件依赖。从 SDK 根目录运行以下命令。要使用 FreeRTOS，请把 `--template baremetal-nanosig` 换成 `--template freertos-nanosig`。
 
 ```sh
 ./fly.sh new signed-demo --board frdm-mcxn947-core0 --template baremetal-nanosig --mcuboot
@@ -18,7 +18,19 @@ fly.bat new signed-demo --board frdm-mcxn947-core0 --template baremetal-nanosig 
 cd ..\fly-project\signed-demo
 ```
 
-也可以运行 `./fly.sh new`，选择板卡和支持的模板，再勾选 **MCUboot (BOOT + signed APP)**。要执行下文的烧录和日志命令，在菜单中同时勾选 J-Link。普通 MCUboot 工程可在 `menuconfig` 关闭 RTT，Shell 示例必须保留 RTT。Renode 工具包暂不支持该组合。
+也可以运行 `./fly.sh new`，选择板卡和支持的模板，再勾选 **MCUboot (BOOT + signed APP)**。要执行下文的烧录和日志命令，在菜单中同时勾选 J-Link。普通 MCUboot 工程可在 `menuconfig` 关闭 RTT，Shell 示例必须保留 RTT。
+
+**用 Renode 验证启动**　安装 Renode 1.17.0 并让 `renode` 在 PATH 中可用。从 SDK 根目录运行以下命令，无需连接探针。
+
+```sh
+./fly.sh new signed-sim --board frdm-mcxn947-core0 --template baremetal-nanosig --mcuboot --pack tool/renode
+cd ../fly-project/signed-sim
+./build.sh make-img --no-export
+./build.sh flash-run --via renode --duration-ms 4200
+./build.sh log --via renode
+```
+
+在实时输出和日志回放中依次检查 BOOT 验签成功、跳转到 APP 和连续的 `heartbeat`。仿真每次都从空白机器启动，请使用完整包。调试时可选 APP 符号，启动仍从 BOOT 开始。该板卡的启动模型没有实现 Flash 控制器。存储擦写、OTA 升级和回滚仍需实板验收。
 
 **只生成签名归档**　使用 `--mcuboot --no-tools`，在应用根目录执行 `./build.sh make-img`。检查 `image/default/Release/` 下的归档包含 BOOT 和签名 APP。此组合不生成 J-Link ZIP，也没有探针烧录和日志命令。
 
@@ -56,16 +68,16 @@ FRDM 的两个 Bank 各有 1024 KiB。先扣除第一个 Bank 的 BOOT，再从�
 
 默认签名版本为 `1.0.0+0`，格式为 `MAJOR.MINOR.REVISION+BUILD`。在应用目录运行 `./build.sh make-img`，生成包含 BOOT 和 APP 的通用包及 J-Link 离线 ZIP。也可以在配置后分别构建 `fly_boot` 和 `fly_app`，例如 `cmake --build build/cmake --target fly_boot`。
 
-从普通工程切换到 MCUboot 时，使用完整的 `default` 包。首次安装前按产品的烧录流程准备主槽和次槽，确保交换状态区已擦除。J-Link 直烧按归档地址写入分区，不额外清理槽尾。切回普通应用时，在普通工程中运行 `./build.sh make-img` 和 `./build.sh flash-run`。再次启用 MCUboot 时使用完整包。
+从普通工程切换到 MCUboot 时，使用完整的 `default` 包。首次安装前按产品的烧录流程准备主槽和次槽，确保交换状态区已擦除。J-Link 直烧按归档地址写入分区，不额外清理槽尾。切回普通应用时，在普通工程中运行 `./build.sh make-img` 和 `./build.sh flash-run --via jlink`。再次启用 MCUboot 时使用完整包。
 
 **以下命令会写入并复位连接的目标板。** 核对板卡、探针和供电，在一块已准备好重新烧录的开发板上执行。
 
 ```sh
-./build.sh flash-run
-./build.sh log
+./build.sh flash-run --via jlink
+./build.sh log --via jlink
 ```
 
-`./build.sh log` 默认读取 APP 的 RTT。纯裸机启动后输出 `boot ok`。NanoSig 工程首次启动时可看到 `[APP] MCUboot version 1.0.0+0 state=confirmed`。选用 Shell 升级包时，也可以在当前终端输入 `fw status` 查询运行版本和确认状态。重新烧录或启动另一个读取工具前，先退出当前读取工具，释放探针。
+`./build.sh log --via jlink` 默认读取 APP 的 RTT。纯裸机启动后输出 `boot ok`。NanoSig 工程首次启动时可看到 `[APP] MCUboot version 1.0.0+0 state=confirmed`。选用 Shell 升级包时，也可以在当前终端输入 `fw status` 查询运行版本和确认状态。重新烧录或启动另一个读取工具前，先退出当前读取工具，释放探针。
 
 要查看 BOOT 的启动、安装、回退或拒绝原因，请解压 `image/exports/jlink/default/` 下与板上固件匹配的 J-Link ZIP。在解压目录运行 `./log.sh --partition BOOT`，查看 APP 时改用 `./log.sh --partition APP`。Windows 使用 `log.bat --partition BOOT` 或 `log.bat --partition APP`。每次读取都会追加到解压目录的 `log.txt`。仅含 APP 的包没有 BOOT 符号。
 
@@ -76,7 +88,7 @@ FRDM 的两个 Bank 各有 1024 KiB。先扣除第一个 Bank 的 BOOT，再从�
 | 用途 | 使用的产物 |
 | --- | --- |
 | 首次安装 | `default` 发布包含 BOOT、签名 APP 及其调试符号。MCXN947 模板把镜像布局标识纳入了 APP 签名校验。 |
-| 开发调试 | 在装有匹配 BOOT 的板上，运行 `./build.sh make-img app-only` 和 `./build.sh flash-run app-only`，仅替换主槽 APP。调试时使用该 APP 对应的 ELF。 |
+| 开发调试 | 在装有匹配 BOOT 的板上，运行 `./build.sh make-img app-only` 和 `./build.sh flash-run app-only --via jlink`，仅替换主槽 APP。调试时使用该 APP 对应的 ELF。 |
 | 产品升级 | 从指定发布归档取出 `APP.signed.bin`，原样交给下载服务或更新接口。设备只消费标准 MCUboot 镜像。 |
 
 `default` 与 `app-only` 共用一个签名目标。要发布同一版本的多份产物，保留同一次构建及缓存，并对照两个清单中 APP 的 `bin.sha256`。重复签名可能改变文件摘要，请直接复用已发布归档的签名字节。直接烧录主槽会跳过试启动。工程和离线烧录校验待写的文件，APP-only 还会读取板上 BOOT 核对摘要。两条入口都按归档执行写入，设备正在升级时请先用当前应用的升级接口查询状态，按需要完成确认或回退。

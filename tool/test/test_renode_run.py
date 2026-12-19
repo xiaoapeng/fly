@@ -164,6 +164,18 @@ class RenodeRunTests(unittest.TestCase):
         self.assertEqual([cmd for cmd in script if cmd.startswith('fly_register_rtt ')],
                          ['fly_register_rtt 0x20050000', 'fly_register_rtt 0x20000100'])
 
+    def test_debug_uses_boot_vector_when_app_starts_with_an_image_header(self):
+        renode = SDK / 'templates/tools/renode'
+        with patch.dict(os.environ, FLY_SDK_DIR=str(SDK)), patch.object(sys, 'path', [str(renode), *sys.path]):
+            actions = runpy.run_path(str(renode / 'actions.py'))
+        boot = self.partition('BOOT', '0x0', b'boot')
+        self.app['address'] = '0x10000'
+        for load, vector in [('0x10000', '0x10000'), ('0x10400', '0x0')]:
+            self.app['objcopy'] = {'load_address': load}
+            script = actions['_base_script'](self.root / 'manifest.json', {'partitions': [self.app, boot]},
+                                             self.root / 'model.repl', vector_partition='APP')
+            self.assertEqual(script[-1], f'cpu VectorTableOffset {vector}')
+
     def test_uninitialized_first_rtt_block_does_not_hide_next_channel(self):
         modules = {name: Mock() for name in ('clr', 'System', 'System.IO', 'System.Security.Cryptography',
                                             'System.Threading')}
