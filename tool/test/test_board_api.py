@@ -70,6 +70,52 @@ class BoardApiTests(unittest.TestCase):
                                    input=LOG_TEST, text=True, check=True)
                     subprocess.run([executable], check=True, timeout=10)
 
+    @unittest.skipUnless(CC, "Native C compiler unavailable")
+    def test_trial_retries_after_one_shot_interrupt_before_sleep(self):
+        """在自检取样后注入唯一一次 IRQ，异常返回留下事件，但不再有待处理中断。"""
+        with tempfile.TemporaryDirectory(prefix="fly boot wake ") as directory:
+            root = Path(directory)
+            executable = root / "wake-test.exe"
+            (root / "autoconf.h").write_text("#define CONFIG_BOARD_BOOT 1\n", encoding="utf-8")
+            (root / "clock_config.h").write_text(
+                "void BOARD_InitBootClocks(void); void __WFI(void); void __WFE(void);\n", encoding="utf-8")
+            subprocess.run([CC, "-std=c11", "-I", root, "-I", BOARD_API / "include",
+                            "-I", TEMPLATES / "boards/shared/boot-api/include",
+                            TEMPLATES / "apps/baremetal/app/main.c",
+                            TEMPLATES / "boards/frdm-mcxn947-core0/board.c",
+                            BOARD_API / "log.c", "-x", "c", "-", "-o", executable], check=True, text=True,
+                           input=r"""
+#include <board/boot.h>
+#include <stdlib.h>
+static unsigned attempts;
+static bool event;
+
+void BOARD_InitBootClocks(void) {}
+board_boot_state_t board_boot_get_state(void) { return BOARD_BOOT_TRIAL; }
+
+board_fw_result_t board_boot_confirm(void)
+{
+    if (++attempts == 1) {
+        event = true; /* IRQ 已执行完毕，自检仍返回之前读到的未就绪状态。 */
+        return BOARD_FW_E_SELF_TEST;
+    }
+    return BOARD_FW_OK;
+}
+
+void __WFE(void)
+{
+    if (!event) exit(2);
+    event = false;
+}
+
+void __WFI(void)
+{
+    /* 确认成功后才应回到普通空闲路径。 */
+    exit(attempts == 2 && !event ? 0 : 1);
+}
+""")
+            subprocess.run([executable], check=True, timeout=5)
+
     def test_only_plain_baremetal_accepts_weak_systick(self):
         """处理函数缺失时，启动文件中的弱实现仍能让链接成功。"""
         with tempfile.TemporaryDirectory(prefix="fly board irq ") as directory:

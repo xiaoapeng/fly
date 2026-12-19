@@ -51,6 +51,13 @@ void board_boot_get_info(board_boot_info_t *info);
 board_fw_result_t board_boot_confirm(void);
 
 /**
+ * @brief 裸机试运行自检未就绪时等待一次事件，返回后应重新尝试确认。
+ * @pre 在中断开启的主循环中紧接 BOARD_FW_E_SELF_TEST 调用，已配置唤醒源。
+ * @note 自检取样后至调用前不要另行消费唤醒事件。无关事件也可能使等待返回。
+ */
+void board_boot_wait_retry(void);
+
+/**
  * @brief 由 board_boot_confirm() 同步调用的应用自检钩子。
  * @return 仅当当前版本满足确认条件时返回 true。
  * @note 默认弱实现检查向量表和镜像头。应用可定义同名函数加入业务检查。

@@ -119,7 +119,7 @@ python3 fw_send.py --shell-session 12345 /path/to/APP.signed.bin
 
 ## 接入产品和验收恢复
 
-**确认试运行**　NanoSig 模板的 [`app/biz/boot_confirm.c`](../../templates/apps/shared/nanosig/app/biz/boot_confirm.c) 在事件循环启动后调用 `board_boot_confirm()`，无需启用接收器或 Shell。产品可引入 `<board/boot.h>` 并定义 `bool board_boot_self_test(void)`，在必要外设、持久化数据及关键业务满足条件后返回 `true`。NanoSig 定期重试自检。纯裸机模板在 `app/main.c` 初始化后尝试确认，自检未就绪时在中断唤醒后重试。若就绪条件随时间变化，应用须提供定时或外设中断来唤醒主循环。钩子应允许重复调用。[上游试启动与交换规则](https://docs.mcuboot.com/design.html#boot-swap-types)
+**确认试运行**　NanoSig 模板的 [`app/biz/boot_confirm.c`](../../templates/apps/shared/nanosig/app/biz/boot_confirm.c) 在事件循环启动后调用 `board_boot_confirm()`，无需启用接收器或 Shell。产品可引入 `<board/boot.h>` 并定义 `bool board_boot_self_test(void)`，在必要外设、持久化数据及关键业务满足条件后返回 `true`。NanoSig 定期重试自检。纯裸机模板在 `app/main.c` 初始化后尝试确认，自检未就绪时调用 `board_boot_wait_retry()` 等待事件并重试。保持中断开启，避免在自检和等待之间消费事件，这样自检返回前后到达的一次中断也能触发重试。若就绪条件随时间变化，应用须提供定时或外设中断来唤醒主循环。钩子应允许重复调用。[上游试启动与交换规则](https://docs.mcuboot.com/design.html#boot-swap-types)
 
 **接入自定义传输**　启用 `CONFIG_BOARD_UPDATE`，引入 [`<board/update.h>`](../../templates/boards/shared/boot-api/include/board/update.h)。在应用上下文中串行调用[启动与接收接口](../reference/template-api.md#mcuboot-启动与固件接收)。
 

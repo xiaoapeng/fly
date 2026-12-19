@@ -40,6 +40,7 @@ FRDM-MCXN947 Core 0 的 [`storage`](../guides/application-workflow.md#配置应�
 | --- | --- | --- |
 | [`board/boot.h`](../../templates/boards/shared/boot-api/include/board/boot.h) | `board_boot_get_state()`、`board_boot_get_info(&info)` | 返回 `board_boot_state_t` 或填充 `board_boot_info_t`，包括 `state`、`flash_error` 和当前版本号 `major.minor.revision+build` |
 | `board/boot.h` | `board_boot_confirm()`、`board_boot_self_test()` | 试运行时确认当前镜像。确认函数调用自检钩子，返回 `true` 才写入确认记录。产品可覆盖默认弱实现 |
+| `board/boot.h` | `board_boot_wait_retry()` | 纯裸机自检未就绪时等待事件。中断须开启，返回后重新检查就绪条件 |
 | [`board/update.h`](../../templates/boards/shared/boot-api/include/board/update.h) | `board_update_init()`、`board_update_get_state()`、`board_update_get_info(&info)` | 首次接收前初始化，无返回值，重复初始化会清空进度。查询返回 `board_update_state_t` 或填充 `board_update_info_t`，包括 `state`、已收字节数 `received`、总字节数 `total` 和 `flash_error` |
 | `board/update.h` | `board_update_begin(total, sha256)`、`board_update_write(offset, data, length)`、`board_update_finish()` | 正常启动时擦除备用槽、顺序写入完整签名镜像、校验镜像。校验通过后进入就绪状态 |
 | `board/update.h` | `board_update_request_trial()`、`board_update_abort()` | 前者登记试启动，由调用方复位。后者放弃本次接收并清空进度，保留已写入的 Flash 数据，不能撤销已登记的试启动 |
