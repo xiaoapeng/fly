@@ -186,7 +186,7 @@ J-Link 使用 `HC32F460xE` 和 SWD。Renode 的 `startup-smoke` 验证启动、R
 
 提供 `board/timebase` 的板卡实现 `fly_add_board_timebase(target)`，并通过 `<board/time.h>` 提供 `board_time_init()` 和 `board_time_now_us()`。当前 ARM 板卡复用同一份 SysTick 实现，根据清单中的 `clock_hz` 提供 1 ms 时基。FreeRTOS 模板由内核接管 SysTick。
 
-普通 FreeRTOS 示例默认使用 4352 字节堆、256 字的应用任务栈、1024 字节的 nanosig broker 栈和 256 字节的事件环。启用 MCUboot 时，[功能包清单](features/mcuboot/pack.json)将堆初值设为 16384 字节，[FreeRTOS 应用](apps/freertos-nanosig/app/main.c)将应用任务栈设为 2048 字。新增业务时，可以在 `menuconfig` 调整堆与 broker 栈，在应用中调整任务栈和事件环。32 KiB 及以下的 APP 分区在 Debug 和 Release 均采用 `-Os`，减小固件体积。
+普通 FreeRTOS 示例默认使用 4352 字节堆、256 字的应用任务栈、1024 字节的 nanosig broker 栈和 256 字节的事件环。启用 MCUboot 时，[功能包清单](features/mcuboot/pack.json)将堆初值设为 16384 字节，[FreeRTOS 应用](apps/freertos-nanosig/app/main.c)将应用任务栈设为 2048 字。新增业务时，可以在 `menuconfig` 调整堆与 broker 栈，在应用中调整任务栈和事件环。[优化等级](../docs/guides/application-workflow.md#直接运行-cmake)由用户选择，Flash 容量只约束链接结果。
 
 事件循环运行期间，`app/biz/heartbeat.c` 用 nanosig 周期定时器每秒调用一次 `ns_sysln("heartbeat")`。模板通过 `app/mid/nanosig_log.c` 将 nanosig 的原生日志接到所选日志实现，默认日志等级为 System，可在 `menuconfig` 的 nanosig 菜单调整。
 

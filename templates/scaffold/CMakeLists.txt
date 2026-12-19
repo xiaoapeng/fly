@@ -42,12 +42,16 @@ target_include_directories("${FLY_PACK_TARGET}" PRIVATE "${FLY_WORKSPACE_DIR}/ap
 add_subdirectory(app)
 fly_link_package_libraries("${FLY_PACK_TARGET}")
 
-set(app_warnings -Wall -Wextra -Wconversion -Wsign-conversion -Wno-psabi)
-if(NOT FLY_BOARD_HOST)
-    list(APPEND app_warnings -g)
-endif()
-target_compile_options("${FLY_PACK_TARGET}" PRIVATE ${app_warnings})
-fly_add_package_compile_options("${app_warnings}")
+# APP 目标还编入板卡和组件源码，应用警告仅用于 app/ 和宿主入口。
+set(app_dir "${FLY_WORKSPACE_DIR}/app")
+get_target_property(app_sources "${FLY_PACK_TARGET}" SOURCES)
+foreach(source IN LISTS app_sources)
+    cmake_path(IS_PREFIX app_dir "${source}" NORMALIZE in_app)
+    if(in_app OR source STREQUAL FLY_BOARD_APP_SOURCE)
+        set_property(SOURCE "${source}" APPEND PROPERTY COMPILE_OPTIONS
+            -Wall -Wextra -Wconversion -Wsign-conversion -Wno-psabi)
+    endif()
+endforeach()
 
 fly_add_target_map("${FLY_PACK_TARGET}")
 if(NOT FLY_BOARD_HOST)

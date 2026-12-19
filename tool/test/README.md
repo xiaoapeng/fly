@@ -26,6 +26,10 @@ python3 tool/test/check_standalone_projects.py --matrix config
 | `--sdk-setup-only` | 验证独立 Git 工程的 SDK 安装、版本更新和应用启动脚本 | 无 |
 | `--image-links-only` | 验证固件包目录的符号链接或 Windows 目录联接 | 无 |
 
+在有 ARM 工具链的环境运行 `python3 tool/test/check_compile_options.py`，核对 STM32F103x6 与 FRDM-MCXN947 的 Debug、Release、MinSizeRel 和显式优化选项。该检查读取编译数据库，不依赖链接成功。
+
+ARM 和 Renode 矩阵先按请求的构建类型执行。仅当 STM32F103x6 的 FreeRTOS + NanoSig 示例在 Debug 或 Release 出现单独的 Flash 容量错误时，报告超限字节数，再独立验证 MinSizeRel。后者通过只代表 MinSizeRel 可用。用户工程的构建命令不会自动重试。
+
 专项脚本见[首页快速开始](#quick-start)、[MCUboot 发布包](#mcuboot-生成构建和发布包)、[双槽升级与恢复](#mcuboot-双槽升级与中断恢复仿真)、[单槽启动](#mcuboot-单槽启动与双分区-rtt)和 [CH582 RV32](#ch582-rv32)。
 
 ### 复现 CI 作业

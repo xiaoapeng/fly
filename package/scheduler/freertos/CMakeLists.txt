@@ -72,14 +72,7 @@ endif()
 # 1) config (INTERFACE). Include ORDER matters for the OBJECT libs below:
 #    package inc/ (FreeRTOSConfig.h) BEFORE kernel include/ (portable headers)
 #    so the packaged template wins; no other directory may shadow it for
-#    these libs. This target is not passed to fly_register_package_library() because
-#    fly_add_package_compile_options() applies
-#    `target_compile_options(<lib> PRIVATE ...)` to every registered lib
-#    (cmake/package.cmake), which is a hard configure error for INTERFACE
-#    targets. The executable reaches it through the PUBLIC chain
-#    (freertos-port -> freertos-kernel -> freertos-heap -> freertos-config)
-#    instead; it carries only INTERFACE include directories and compile
-#    definitions, so skipping the strict global flag pass is acceptable.
+#    these libs. PUBLIC links propagate this configuration to the executable.
 add_library(freertos-config INTERFACE)
 target_include_directories(freertos-config INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/inc"                       # FreeRTOSConfig.h template (authoritative)
@@ -125,13 +118,6 @@ target_link_libraries(freertos-kernel PUBLIC freertos-heap freertos-config)
 target_link_libraries(freertos-port   PUBLIC freertos-kernel freertos-heap freertos-config)
 target_link_libraries(freertos-assert PUBLIC freertos-kernel freertos-heap freertos-config)
 
-set_property(TARGET freertos-heap freertos-kernel freertos-port
-    PROPERTY FLY_EXCLUDED_PACKAGE_COMPILE_OPTIONS -Wconversion -Wsign-conversion)
-
-# Register only the OBJECT libs. freertos-config is an INTERFACE target
-# and must not enter FLY_ALL_PACKAGE_LIB_LIST because
-# fly_add_package_compile_options() would apply PRIVATE compile options,
-# which is a hard configure error for INTERFACE targets.
 fly_register_package_library(freertos-heap)
 fly_register_package_library(freertos-kernel)
 fly_register_package_library(freertos-port)

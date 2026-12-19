@@ -70,6 +70,8 @@ J-Link 工具包使用的 Windows Commander、配套 DLL 和各平台的 RTT 读
 
 还可显式选择 `Release` 或 `MinSizeRel`。直接执行 `./build.sh` 或 `./build.sh -j 44` 会沿用上次的构建类型，首次默认使用 `Release`。Windows 示例为 `build.bat build Release -j 8`。
 
+Flash 容量不会改变优化等级。如果链接报告 `FLASH overflowed`，根据超出的字节数决定是否裁剪功能、调整布局或显式运行 `./build.sh build MinSizeRel`。例如，STM32F103C6 的 32 KiB Flash 可能放不下 Debug 或 Release 的 FreeRTOS + NanoSig 示例。
+
 应用根目录的 `CMakeLists.txt` 声明固件、调试和打包目标，`app/CMakeLists.txt` 登记应用源码、头文件目录和可选应用配置。SDK 在 `project()` 启用编译语言前选择工具链。嵌入式工程从 `app/main.c` 启动，业务和中间件分别放在 `app/biz/` 与 `app/mid/`，应用公开头文件放在 `app/include/`。
 
 板级构建配置来自 `board/board.cmake`。按需从 `board/include/board/` 引入[板级接口](../reference/template-api.md#应用可调用的接口)，例如用 `#include <board/board.h>` 调用 `board_init()`，用 `#include <board/log.h>` 调用 `board_log_write_str()`。
@@ -86,6 +88,15 @@ J-Link 工具包使用的 Windows Commander、配套 DLL 和各平台的 RTT 读
 cmake -S . -B build/cmake -DCMAKE_BUILD_TYPE=Debug
 cmake --build build/cmake
 ```
+
+要给 Release 的 C 源码指定优化等级，可以在同一目录执行以下命令。它会替换整组 Release C 参数，因此示例同时保留调试信息和发布构建的 `NDEBUG`。C++ 和汇编各有自己的 CMake 参数。
+
+```sh
+cmake -S . -B build/cmake -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_FLAGS_RELEASE=-O1 -g -DNDEBUG" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+cmake --build build/cmake
+```
+
+在 `build/cmake/compile_commands.json` 核对各源文件实际使用的参数。通用 `CFLAGS` 只在首次配置时初始化全局参数，后面的构建类型参数仍可能覆盖它。用 `cmake -S . -B build/cmake -U CMAKE_C_FLAGS_RELEASE` 恢复该项默认值。
 
 ## 打包固件
 
