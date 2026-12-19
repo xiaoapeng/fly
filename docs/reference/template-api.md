@@ -13,7 +13,7 @@
 | `board/board.h` | `void board_reset(void)` | 在特权上下文完成数据保存和外设收尾后请求[系统复位](../../templates/boards/shared/board-api/reset.c)，调用后不返回 |
 | [`board/log.h`](../../templates/boards/shared/board-api/include/board/log.h) | `size_t board_log_write_str(const char *str)` | 写入以 NUL 结尾的字符串，不写结束符、不追加换行。返回实际接受的字节数，空串或 `NULL` 返回 0 |
 | `board/log.h` | `size_t board_log_write(const void *data, size_t size)` | 非阻塞写入指定字节，返回实际接受的字节数，可能小于 `size`。`data` 为 `NULL` 或 `size` 为 0 时返回 0 |
-| [`board/time.h`](../../templates/boards/shared/cortex-m-timebase/include/board/time.h) | `bool board_time_init(void)` | [裸机 nanosig 入口](../../templates/apps/baremetal-nanosig/app/main.c)在 `board_init()` 后初始化 SysTick。返回 `false` 时尝试记录错误并停在空闲循环 |
+| [`board/time.h`](../../templates/boards/shared/cortex-m-timebase/include/board/time.h) | `bool board_time_init(void)` | 普通裸机可按需初始化，[裸机 nanosig 入口](../../templates/apps/baremetal-nanosig/app/main.c)在 `board_init()` 后初始化 SysTick。返回 `false` 时尝试记录错误并停在空闲循环 |
 | `board/time.h` | `uint64_t board_time_now_us(void)` | 时基初始化成功后在主循环读取微秒计数，分辨率为 1 ms。在 `ns_init()` 前将此函数注册为 nanosig 时间源 |
 
 **日志后端**　[`board/log.c`](../../templates/boards/shared/board-api/log.c) 提供字符串适配和默认的空实现。未启用后端时两个接口都返回 0。选择 [J-Link](../../templates/tools/jlink/pack.json) 或 [Renode](../../templates/tools/renode/pack.json) 会引入 [RTT 日志包](../../templates/logging/rtt/pack.json)，默认开启 `CONFIG_PACKAGE_SEGGER_RTT`，由 [`sink.c`](../../templates/logging/rtt/sink.c) 向上行通道 0 写入。普通工程和 MCUboot 工程可在 `menuconfig` 中关闭它。[RTT Shell 示例](../../templates/features/mcuboot-shell/pack.json)要求启用 RTT。
@@ -80,7 +80,7 @@ FRDM-MCXN947 Core 0 的 [`storage`](../guides/application-workflow.md#配置应�
 | 提供方 | 调用方与时机 | 需要提供的内容 |
 | --- | --- | --- |
 | 板卡包 | 根 CMake 创建目标后加载板级脚本，调用 `fly_configure_board(target)` | MCU 板卡加入板级源码、头文件路径、芯片目标和链接脚本。脚本在根作用域设置 `FLY_FLASH_ADDRESS` 和 `FLY_FLASH_SIZE`，指定默认 APP 分区的起始地址和字节容量。宿主板卡设置 `FLY_BOARD_HOST` 和 `FLY_BOARD_APP_SOURCE`，切换入口并跳过固件打包 |
-| `board/timebase` 板卡 | [裸机 APP 配置脚本](../../templates/apps/baremetal-nanosig/app/configure.cmake)调用 [`fly_add_board_timebase(target)`](../../templates/boards/shared/cortex-m-timebase/timebase.cmake) | 加入时基源码和时钟宏。共享实现要求裸机调度器和正整数 `FLY_BOARD_CLOCK_HZ`，否则配置失败 |
+| `board/timebase` 板卡 | 板卡引入 [`timebase.cmake`](../../templates/boards/shared/cortex-m-timebase/timebase.cmake) | 裸机调度器下为固件目标链接静态时基库，要求正整数 `FLY_BOARD_CLOCK_HZ`。引用时间接口时才引入 SysTick 处理函数。FreeRTOS 不公开时间接口，也不编译时基库 |
 | 日志支持包 | 板卡配置之后，根 CMake 按 `log_sink.enabled_by` 选择实现 | `firmware/log-sink` 和 `log_sink` 配套声明。启用一个时链接其目标，启用多个时配置失败。[RTT 示例](../../templates/logging/rtt/pack.json) |
 | APP 包 | 骨架登记入口后加载 APP 可选的 `cmake` 脚本 | 补充业务源码、头文件路径和额外链接目标。随后根 CMake 调用 `fly_link_package_libraries()` 链接[已启用的组件](../contributing/add-sdk-package.md) |
 | 固件功能包 | 根 CMake 为 MCU 目标声明发布包时，优先调用可选的 `app_configure_firmware()` | 由该函数声明全部发布包。未定义时骨架用 `fly_add_firmware_image()` 声明仅含 APP 的 `default` 包。[分区约束](../guides/application-workflow.md#配置固件分区) |

@@ -1,6 +1,31 @@
 cmake_minimum_required(VERSION 3.21)
 
 include("${CMAKE_CURRENT_LIST_DIR}/tool/cmake/app-sdk.cmake")
+
+# 工程编译参数（APP、BOOT 和组件共用）
+set(PROJECT_FLAGS_DEBUG      "-O0 -g")
+set(PROJECT_FLAGS_RELEASE    "-O3 -g -DNDEBUG")
+set(PROJECT_FLAGS_MINSIZEREL "-Os -g -DNDEBUG")
+
+# 跨模块优化（LTO）
+set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_DEBUG      OFF)
+set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE    OFF)
+set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL ON)
+
+# 命令行指定的 LTO 和语言参数优先，未指定时沿用工程默认值。
+foreach(config IN ITEMS DEBUG RELEASE MINSIZEREL)
+    if(DEFINED CACHE{CMAKE_INTERPROCEDURAL_OPTIMIZATION_${config}})
+        unset(CMAKE_INTERPROCEDURAL_OPTIMIZATION_${config})
+    endif()
+    foreach(lang IN ITEMS C CXX ASM)
+        set(flag_key "CMAKE_${lang}_FLAGS_${config}")
+        set(${flag_key} "" CACHE STRING "Override ${lang} flags for ${config}")
+        if("${${flag_key}}" STREQUAL "")
+            set(${flag_key} "${PROJECT_FLAGS_${config}}")
+        endif()
+    endforeach()
+endforeach()
+
 include("${FLY_SDK_DIR}/cmake/fly-configure.cmake")
 project("@PROJECT_NAME@" LANGUAGES C CXX ASM)
 include("${FLY_SDK_DIR}/cmake/fly-sdk.cmake")
@@ -42,12 +67,16 @@ target_include_directories("${FLY_PACK_TARGET}" PRIVATE "${FLY_WORKSPACE_DIR}/ap
 add_subdirectory(app)
 fly_link_package_libraries("${FLY_PACK_TARGET}")
 
-set(app_warnings -Wall -Wextra -Wconversion -Wsign-conversion -Wno-psabi)
-if(NOT FLY_BOARD_HOST)
-    list(APPEND app_warnings -g)
-endif()
-target_compile_options("${FLY_PACK_TARGET}" PRIVATE ${app_warnings})
-fly_add_package_compile_options("${app_warnings}")
+# APP 目标还编入板卡和组件源码，应用警告仅用于 app/ 和宿主入口。
+set(app_dir "${FLY_WORKSPACE_DIR}/app")
+get_target_property(app_sources "${FLY_PACK_TARGET}" SOURCES)
+foreach(source IN LISTS app_sources)
+    cmake_path(IS_PREFIX app_dir "${source}" NORMALIZE in_app)
+    if(in_app OR source STREQUAL FLY_BOARD_APP_SOURCE)
+        set_property(SOURCE "${source}" APPEND PROPERTY COMPILE_OPTIONS
+            -Wall -Wextra -Wconversion -Wsign-conversion -Wno-psabi)
+    endif()
+endforeach()
 
 fly_add_target_map("${FLY_PACK_TARGET}")
 if(NOT FLY_BOARD_HOST)

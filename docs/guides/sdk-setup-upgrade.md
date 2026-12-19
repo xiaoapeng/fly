@@ -68,8 +68,9 @@ Windows 运行 `build.bat setup` 和 `build.bat build Debug`。`setup` 将锁定
 
 - **构建和调试**　动作索引移到各自的 CMake 构建目录，默认路径为 `build/cmake/actions.json`。同步新模板的调试工具文件，重新构建并运行 `./build.sh vscode Release` 更新本地调试任务。自定义脚本若读取旧的 `build/config/actions.json`，请改用对应构建目录下的索引。
 - **板卡和日志**　`support/board-api` 独占 `board/include/board/board.h`、`board/include/board/log.h`、`board/reset.c` 和 `board/log.c`。初始化、空闲和复位引入 `<board/board.h>`。原应用层日志迁至 `<board/log.h>`，字符串用 `board_log_write_str()`，字节用 `board_log_write()`。同步 nanosig 日志适配和所选日志包的实现，保证只有一个字节写入实现。
-- **裸机时基**　板卡依赖 `support/cortex-m-timebase` 时，同步 `board/timebase.cmake`、`board/time.c` 和 `board/include/board/time.h`。初始化用 `board_time_init()`，注册时间源用 `ns_baremetal_set_now_us(board_time_now_us)`。
+- **裸机时基**　板卡依赖 `support/cortex-m-timebase` 时，同步 `board/timebase.cmake`、`board/time.c` 和 `board/include/board/time.h`。移除 `app/configure.cmake` 中的 `fly_add_board_timebase(...)` 调用。普通裸机可在 `board_init()` 后调用 `board_time_init()`，用 `board_time_now_us()` 读时。裸机 NanoSig 继续用 `ns_baremetal_set_now_us(board_time_now_us)` 注册时间源。
 - **FRDM 分区配置**　用新版模板重新生成工程，将旧 CMake 中的 BOOT 和槽容量写入应用根目录的 [`partitions.json`](application-workflow.md#配置应用存储分区)。旧工程将 `"storage": {"params": "64K"}` 改为 `"storage": [{"name": "params", "size": "64K"}]`，空对象改为 `[]`。按原分配顺序填写，执行 `./build.sh partitions` 核对地址。普通 APP 默认可用全部 2 MiB，双槽默认各 960 KiB。若要维持原有 704 KiB 槽，显式设置 `"slot": "704K"`。重新分配前备份并迁出原有数据。
+- **编译参数**　同步根 `CMakeLists.txt` 和使用 NanoSig 时的 `app/nanosig.cmake`。移除 `fly_add_package_compile_options()` 及 `FLY_EXCLUDED_PACKAGE_COMPILE_OPTIONS`。将原有的自定义选项迁入[工程编译参数](application-workflow.md#直接运行-cmake)，首次迁移时重新创建构建目录，避免旧缓存覆盖模板默认值。BOOT 与 Flash 驱动也遵循所选优化等级，升级后核对 BOOT 大小和摘要。若板上 BOOT 与新 APP 单包要求不符，使用匹配的完整包。
 - **工具选包**　新版选包规则已移除 `compatibility.tools`。升级 SDK 时，请从新生成的工程同步 `tool/packs/support/mcuboot/pack.json`，自定义包也需移除该字段。仅更新工具选择无需重刷 BOOT。
 - **已有 MCUboot 工程**　先备份原私钥和板上数据。用原私钥按[迁移步骤](#迁移到-mcuboot-工程)生成新工程。先按[分区说明](mcuboot-workflow.md#配置分区大小)迁出扩容区域的数据。默认使用 `fly:frdm-mcxn947-core0:offset`，版本号仅标识签名布局描述格式。首次迁移必须重写完整 BOOT 和 APP，旧 BOOT 无法接受新格式的单独 APP。接收器开关改用 `CONFIG_BOARD_UPDATE`。按[新版接口](../reference/template-api.md#mcuboot-启动与固件接收)分别查询启动状态和接收进度，将自检钩子迁至 `board_boot_self_test()`。
 

@@ -19,7 +19,7 @@
 | 检查名 | Runner | PR 覆盖 |
 |---|---|---|
 | `kconfig` | Ubuntu x64 | 用 `--matrix config` 检查所有板卡的兼容模板组合，确认配置无警告并选中对应架构和调度器 |
-| `arm-build` | Ubuntu x64 | 先运行 `unittest discover`，再调用不带参数的 `check_standalone_projects.py`。检查 SDK 锁定安装，按 Debug 配置并行构建和打包 FRDM-MCXN947 Core 0 的三个模板，核对板级接口、CMake 入口和 VS Code 配置 |
+| `arm-build` | Ubuntu x64 | 先运行 `unittest discover`，再调用不带参数的 `check_standalone_projects.py`。检查 SDK 锁定安装，按 Debug 配置并行构建和打包 FRDM-MCXN947 Core 0 的三个模板，核对板级接口、CMake 入口和 VS Code 配置，并运行[编译参数专项](../tool/test/README.md#选择检查) |
 | `host-linux` | Ubuntu x64 | 用系统 GCC 构建并运行 Linux 应用 |
 | `host-macos` | macOS arm64 | PR 显示跳过，手动和夜间全量运行时执行 |
 | `host-windows` | Windows x64 | 用 MinGW-w64 构建并运行 Windows 应用 |
@@ -30,7 +30,7 @@
 
 **夜间结果不阻塞 PR 合并。** 其他板卡或特定平台的问题可能到夜间才暴露。涉及板级移植、工具链、签名、离线导出或 Windows 启动脚本等高风险改动时，可在合并前对已推送的分支运行 `gh workflow run nightly.yml --ref <分支>`。在 Actions 中核对待测提交、完整 CI 和 ARM Release 两组结果。若无需 ARM Release，可改用 `gh workflow run ci.yml --ref <分支>`。
 
-- **ARM**　`arm-build` 运行完整 Debug 矩阵和 [MCUboot 专项](#mcuboot-工程检查)。`arm-release` 仅在 `nightly.yml` 中运行。两个矩阵都覆盖 `isa=arm` 的兼容组合，另查 STM32H750 的编译参数、ELF 浮点属性和打包。
+- **ARM**　`arm-build` 运行完整 Debug 矩阵和 [MCUboot 专项](#mcuboot-工程检查)。`arm-release` 仅在 `nightly.yml` 中运行。两个矩阵都覆盖 `isa=arm` 的兼容组合。32 KiB 板卡的容量超限和独立 MinSizeRel 验证见[矩阵说明](../tool/test/README.md#选择检查)。另查 STM32H750 的编译参数、ELF 浮点属性和打包。
 - **RV32**　[`rv32-build`](#rv32-构建检查) 编译和打包 CH582 Release 固件。
 - **macOS 和 Windows**　macOS 用 Apple Clang 构建并运行宿主应用。两个平台都检查通用 ZIP、J-Link 导出和离线启动器。Windows 另查 `fly.bat` 密钥生成与访问控制、SDK 锁定安装、应用启动脚本和 NTFS 目录联接。
 

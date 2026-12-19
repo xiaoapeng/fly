@@ -44,7 +44,7 @@ static __attribute__((noreturn)) void halt(unsigned reason)
 void mcx_boot_fault(void) { halt(0xef); }
 void __assert_func(const char *file, int line, const char *func, const char *expr) { halt(0xee); }
 void reset(void);
-__attribute__((section(".vectors"))) const uintptr_t vectors[16] = {
+__attribute__((used, section(".vectors"))) const uintptr_t vectors[16] = {
     (uintptr_t)&_stack_top, (uintptr_t)reset,
     /* Keep 0x20, 0x24, 0x28 and 0x34 zero as in NXP's Core 0 startup. */
     [2 ... 7] = (uintptr_t)mcx_boot_fault,
@@ -52,8 +52,14 @@ __attribute__((section(".vectors"))) const uintptr_t vectors[16] = {
     [14 ... 15] = (uintptr_t)mcx_boot_fault,
 };
 
-void reset(void)
+__attribute__((target("general-regs-only"))) void reset(void)
 {
+    /* BOOT 不经过 SystemInit。硬浮点编译时，普通数据复制也可能使用浮点寄存器。 */
+#if defined(__ARM_FP) && __ARM_FP
+    volatile uint32_t *cpacr = (volatile uint32_t *)0xe000ed88;
+    *cpacr |= 0xfu << 20; /* CP10、CP11 */
+    __asm volatile("dsb\nisb" ::: "memory");
+#endif
     extern uint32_t _idata, _data, _edata, _bss, _ebss;
     uint32_t *src = &_idata;
     for (uint32_t *p = &_data; p < &_edata;) *p++ = *src++;

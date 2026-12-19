@@ -20,11 +20,13 @@ message(STATUS "Using LD : ${CMAKE_LINKER}")
 # 报 "invalid linker name"，而纯净的 macOS 只有 Apple ld。装了 lld
 # (brew install lld) 就走 lld，没装就用系统默认链接器。
 find_program(TMP_CMAKE_LLD ld.lld NO_CACHE)
-if(TMP_CMAKE_LLD)
-    message(STATUS "Using LLD: ${TMP_CMAKE_LLD}")
-    add_link_options("-fuse-ld=lld")
+# doctor 以脚本模式采集参数，无法展开生成器表达式，使用系统链接器检查工具链。
+if(TMP_CMAKE_LLD AND NOT CMAKE_SCRIPT_MODE_FILE)
+    # Apple Clang 会把 -Os 传给 ld64.lld，后者只接受数字优化等级。
+    message(STATUS "Using LLD except for MinSizeRel: ${TMP_CMAKE_LLD}")
+    add_link_options("$<$<NOT:$<CONFIG:MinSizeRel>>:-fuse-ld=lld>")
 else()
-    message(STATUS "ld.lld not found, using the default linker")
+    message(STATUS "Using the default linker")
 endif()
 
 # search for program/library/include in the build host directories

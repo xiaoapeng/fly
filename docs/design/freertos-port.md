@@ -27,7 +27,7 @@ OBJECT     freertos-kernel    ←  tasks/queue/list/event_groups/stream_buffer.c
 OBJECT     freertos-port      ←  portable/GCC/ARM_CM33_NTZ/non_secure/{port.c,portasm.c}
 ```
 
-注册顺序 `heap→kernel→port`；`freertos-config` 经 PUBLIC 链被 executable 拉到（不是 PRIVATE chain）。`cmake/package.cmake` 的 `fly_add_package_compile_options` 用 `target_compile_options(${lib} PRIVATE ...)`，INTERFACE 上写 PRIVATE 会硬错误 → `freertos-config` 不可 `fly_register_package_library`。
+注册顺序为 `heap → kernel → port → assert`。`freertos-config` 通过 PUBLIC 链传播头文件和编译定义，无需单独注册。
 
 四个 target 现在注册于 `package/scheduler/freertos/CMakeLists.txt`；其它 OS 子包（eventhub-os 等）各自包内独立 CMake，不与此共享。
 
@@ -97,7 +97,7 @@ endif
 ## 9. 风险
 
 - 默认 `NONE` 与既有 eventhub 行为不兼容 → 必须一次性原子迁移所有 legacy 项目 + defconfig；中间状态不允许 build/flash。
-- Upstream `-Wconversion/-Wsign-conversion` → 三个 OBJECT lib 在 `fly_add_package_compile_options` 之后追加 `-Wno-*`，later flags win。
+- FreeRTOS 目标自行管理警告。应用的转换警告仅用于应用源码。
 - 手工 dual-pin scheduler leg → Kconfig 归一为声明顺序靠后的 leg；不依赖跨 OS guard。
 - 网络/工具链前置 → 沙箱内 `github.com` 不可解析，需切换到有网环境或配置 `FLY_MIRROR_SOURCE_JSON_FILE`。
 

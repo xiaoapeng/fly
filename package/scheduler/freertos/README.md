@@ -26,10 +26,6 @@ The package uses generic Cortex-M architecture settings such as `ARCH_CORE`, `AR
 
 The four object libraries are registered with FLY. Each links to `freertos-config` with `PUBLIC` visibility so the application inherits the include directories and definitions. [Build definitions](CMakeLists.txt)
 
-## Why `freertos-config` is not registered
-
-`fly_add_package_compile_options()` applies `target_compile_options(<lib> PRIVATE ...)` to every library registered with `fly_register_package_library()`. CMake treats `PRIVATE` options on an INTERFACE target as a configuration error. `freertos-config` carries its include directories and definitions through the PUBLIC link chain. [Package helpers](../../../cmake/package.cmake)
-
 ## Configuration bridge
 
 The SDK's Python build entry point writes `build/config/autoconf.h` when generating Kconfig output. Direct CMake configuration calls the same entry point through `cmake/fly-configure.cmake`. [Build script](../../../tool/python/build.py) · [CMake configuration](../../../cmake/fly-configure.cmake)

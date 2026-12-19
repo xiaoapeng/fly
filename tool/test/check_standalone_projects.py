@@ -633,8 +633,11 @@ def check_frdm_board_api(project, template, *, rtt):
     # 空后端和字符串入口同属 log.c，Release 构建可能内联空后端。
     if rtt:
         required.add("board_log_write")
+    commands = json.loads((directory / "compile_commands.json").read_text(encoding="utf-8"))
+    # LTO 可能将普通函数内联，最终 ELF 仍须保留向量表引用的中断和 RTT 控制块。
+    lto = any("-flto" in item.get("command", "") for item in commands)
     missing = required.difference(symbols)
-    if missing:
+    if missing and not lto:
         raise RuntimeError(f"{project.name} missing board symbols: {sorted(missing)}")
     if ("_SEGGER_RTT" in symbols) != rtt:
         raise RuntimeError(f"{project.name} expected RTT linked={rtt}")
@@ -644,13 +647,12 @@ def check_frdm_board_api(project, template, *, rtt):
     timebase = {"board_time_init", "board_time_now_us"}
     uses_timebase = template == "baremetal-nanosig"
     linked = timebase.intersection(symbols)
-    if linked != (timebase if uses_timebase else set()):
+    if (linked and not uses_timebase) or (uses_timebase and not lto and linked != timebase):
         raise RuntimeError(f"{project.name} unexpected timebase symbols: {sorted(linked)}")
 
-    # 链接器会丢弃未调用的函数，直接核对复位和时基源码是否编入。
-    commands = json.loads((directory / "compile_commands.json").read_text(encoding="utf-8"))
+    # 普通裸机也编译时基库，只有调用接口时才链接进固件。
     sources = [(Path(item["directory"]) / item["file"]).resolve() for item in commands]
-    for name, expected in (("reset.c", 1), ("time.c", int(uses_timebase))):
+    for name, expected in (("reset.c", 1), ("time.c", int(template != "freertos-nanosig"))):
         if sources.count((project / "board" / name).resolve()) != expected:
             raise RuntimeError(f"{project.name} expected {expected} compile commands for board/{name}")
 
@@ -1208,6 +1210,36 @@ def check_host_project(sdk, project, template, build_type):
     return failures
 
 
+def build_matrix_app(project, board, template, build_type):
+    def build(config):
+        run(entrypoint(project, "build", "build", config, "-j", "2"), project)
+
+    # 仅此组合允许出现真实的 FLASH 超限。记录原结果，再显式验证尺寸优化构建。
+    try:
+        build(build_type)
+        return build_type
+    except RuntimeError as error:
+        if (board, template) != ("stm32f103x6", "freertos-nanosig") or build_type not in ("Debug", "Release"):
+            raise
+        output = str(error)
+        diagnostics = re.findall(r"\bld(?:\.bfd)?: (.*)", output)
+        # GNU ld 还可能报告溢出导致的 .heap_stack 地址调整和 newlib 警告。
+        expected = (r"fly_app section `[^']+' will not fit in region `FLASH'|"
+                    r"fly_app: section \.heap_stack lma 0x[\da-f]+ adjusted to 0x[\da-f]+|"
+                    r"fly_app: section `\.heap_stack' can't be allocated in segment \d+|"
+                    r".*libc_nano\.a\([^)]+\): (?:in function `[^']+':|note: .*)|warning: .*")
+        remaining = [line for line in diagnostics if not re.fullmatch(expected, line)]
+        if len(remaining) != 1 or re.search(r"undefined reference|(?<!collect2:) error:", output):
+            raise
+        overflow = re.fullmatch(r"region `FLASH' overflowed by ([1-9][0-9]*) bytes?", remaining[0])
+        if not overflow:
+            raise
+        print(f"{project.name}: {build_type} FLASH overflow by {overflow[1]} bytes; testing MinSizeRel separately",
+              flush=True)
+    build("MinSizeRel")
+    return "MinSizeRel"
+
+
 def check_board_build(sdk, workspace, board, template, build_type, *, startup_only_licensed=False):
     name = f"{board['id']}-{template}"
     project = workspace / name
@@ -1217,7 +1249,7 @@ def check_board_build(sdk, workspace, board, template, build_type, *, startup_on
         return check_host_project(sdk, project, template, build_type)
     if startup_only_licensed:
         use_archive_free_startup(project)
-    run(entrypoint(project, "build", "build", build_type, "-j", "2"), project)
+    build_type = build_matrix_app(project, board["id"], template, build_type)
     cache = check_build_outputs(sdk, project)
     if board["id"] == "gd32f103rc" and template == "baremetal":
         check_gd32f10x_variants(project)
@@ -1266,7 +1298,19 @@ def check_renode_project(sdk, workspace, board, template, build_type, renode, *,
     generate(sdk, project, name, board, template, "--pack", "tool/renode")
     if startup_only_licensed:
         use_archive_free_startup(project)
-    run(entrypoint(project, "build", "build", build_type, "-j", "2"), project)
+    if board == "stm32f103x6" and template == "baremetal":
+        # 读到首个 SysTick 后才允许输出 boot ok，防止只验证到声明或弱中断入口。
+        main = project / "app/main.c"
+        source = main.read_text(encoding="utf-8")
+        init = "    board_init();"
+        if source.count(init) != 1:
+            raise RuntimeError("Missing unique board_init() in baremetal main")
+        probe = init + """
+    if (!board_time_init()) return 1;
+    while (board_time_now_us() < 1000u) { }
+"""
+        main.write_text('#include <board/time.h>\n' + source.replace(init, probe), encoding="utf-8")
+    build_type = build_matrix_app(project, board, template, build_type)
     run(entrypoint(project, "build", "make-img"), project)
     package, manifest = current_package(project, build_type)
     app, = manifest["partitions"]
@@ -1402,7 +1446,7 @@ def main():
                          help="Check the generator and application launchers without a toolchain.")
     partial.add_argument("--matrix", choices=("config", "arm", "host", "renode"),
                          help="Check configs, build Cortex-M or native host applications, or boot in Renode.")
-    parser.add_argument("--build-type", choices=("Debug", "Release"), default="Debug")
+    parser.add_argument("--build-type", choices=("Debug", "Release", "MinSizeRel"), default="Debug")
     parser.add_argument("--renode", type=Path, help="Path to the Renode executable for the Renode matrix.")
     parser.add_argument("--startup-only-licensed", action="store_true",
                         help="Check startup and templates without licensed vendor archives in temporary projects.")

@@ -32,7 +32,7 @@ if(CONFIG_PACKAGE_TEST_ADD)
 endif()
 ```
 
-[组件辅助函数](../../cmake/package.cmake)把注册的库链接到固件目标。需要向调用者传递编译定义或头文件目录时，在组件自己的目标上使用 `target_compile_definitions(... PUBLIC ...)` 或 `target_include_directories(... PUBLIC ...)`。工程骨架通过 `fly_add_package_compile_options()` 下发告警选项。仅个别组件需要例外时，在该目标设置 `FLY_EXCLUDED_PACKAGE_COMPILE_OPTIONS`，见 [FreeRTOS 示例](../../package/scheduler/freertos/CMakeLists.txt)。
+[组件辅助函数](../../cmake/package.cmake)把注册的库链接到固件目标。需要向调用者传递编译定义或头文件目录时，在组件自己的目标上使用 `target_compile_definitions(... PUBLIC ...)` 或 `target_include_directories(... PUBLIC ...)`。应用的警告选项仅用于应用源码。组件需要的警告用 `target_compile_options(<目标> PRIVATE ...)` 声明。优化等级遵循用户选定的构建配置。
 
 在 `inc/add.h` 声明接口。
 

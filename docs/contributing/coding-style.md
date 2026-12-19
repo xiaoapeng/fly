@@ -92,7 +92,7 @@ C 函数分阶段获取资源时，默认把清理代码放在函数末尾，用
 
 ## CMake、Python 与 Kconfig
 
-- **CMake**　公共函数用 `fly_<动词>_<对象>`，SDK 私有函数用 `_fly_` 前缀，应用封装用 `app_` 前缀。在公共函数前用 `#` 说明参数、调用阶段、依赖的目标与配置、产生的文件或目标属性变化。以 [fly_add_board_timebase](../../templates/boards/shared/cortex-m-timebase/timebase.cmake) 为例，需要说明固件目标已创建、仅支持裸机调度器，以及函数会添加时基源码和时钟编译定义。
+- **CMake**　公共函数用 `fly_<动词>_<对象>`，SDK 私有函数用 `_fly_` 前缀，应用封装用 `app_` 前缀。在公共函数前用 `#` 说明参数、调用阶段、依赖的目标与配置、产生的文件或目标属性变化。例如 [fly_configure_board](../../templates/boards/shared/stm32/stm32-board.cmake) 要说明固件目标已创建、所需的芯片目标和添加的链接脚本。
 - **Python**　模块和公共函数用中文 docstring 说明用途，按需记录输入、返回值、异常和文件副作用。复杂的依赖顺序、兼容处理和失败回滚在实现处解释。涉及命令行时同步核对帮助与[命令参考](../reference/cli.md)。
 - **Kconfig**　面向配置工程的用户编写 `help`，说明启用后会发生什么、依赖哪些能力、数值单位和错误设置的影响。例如 [FreeRTOS 时钟设置](../../package/scheduler/freertos/Kconfig)需要说明，配置频率与板卡实际频率不符时，延时和超时会按比例缩短或延长。区分[模板必需项与可调初值](../reference/kconfig-rules.md#r5-区分初始配置和必需配置)。
 

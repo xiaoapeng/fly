@@ -176,7 +176,7 @@ J-Link 使用 `HC32F460xE` 和 SWD。Renode 的 `startup-smoke` 验证启动、R
 | `app/mid/nanosig_log.c` | | 将 nanosig 原生日志转发给 `board_log_write()` |
 | `board/board.c`、`board/reset.c` | `<board/board.h>` | 板级初始化、空闲等待和系统复位 |
 | `board/log.c` | `<board/log.h>` | 字符串适配和未启用后端时的空实现。启用 RTT 后由 [`sink.c`](logging/rtt/sink.c) 写入字节 |
-| `board/time.c` | `<board/time.h>` | 裸机 nanosig 使用的 SysTick 时基 |
+| `board/time.c` | `<board/time.h>` | 普通裸机和裸机 NanoSig 共用的 SysTick 时基 |
 
 单文件业务和中间件直接放到 `app/biz/` 或 `app/mid/`。模块需要多个源文件时，再建模块子目录，私有头文件跟实现放在一起。应用的公开头文件从 `app/include/` 搜索，[板级接口](../docs/reference/template-api.md#应用可调用的接口)从 `board/include/` 搜索。选择 MCUboot 时，功能包在 `board/include/board/` 增加 [`boot.h`、`update.h` 和 `fw_types.h`](../docs/reference/template-api.md#mcuboot-启动与固件接收)。
 
@@ -184,9 +184,9 @@ J-Link 使用 `HC32F460xE` 和 SWD。Renode 的 `startup-smoke` 验证启动、R
 
 `app/main.c` 中的裸机入口或 FreeRTOS 应用任务调用 `ns_init()`、`ns_loop_create()` 和 `ns_loop_set_default()`，再用 `ns_module_init()` 启动注册的模块。裸机调用 `ns_loop_poll()` 派发事件，FreeRTOS 应用任务用 `ns_loop_run()` 运行阻塞循环。
 
-提供 `board/timebase` 的板卡实现 `fly_add_board_timebase(target)`，并通过 `<board/time.h>` 提供 `board_time_init()` 和 `board_time_now_us()`。当前 ARM 板卡复用同一份 SysTick 实现，根据清单中的 `clock_hz` 提供 1 ms 时基。FreeRTOS 模板由内核接管 SysTick。
+提供 `board/timebase` 的板卡在引入 `board/timebase.cmake` 时为裸机目标装配时基库。应用包含 `<board/time.h>`，在 `board_init()` 后自行调用 `board_time_init()`，再用 `board_time_now_us()` 读时。未使用时间接口的裸机工程可以自行实现 SysTick 中断。当前 ARM 板卡复用同一份 SysTick 实现，根据清单中的 `clock_hz` 提供 1 ms 时基。FreeRTOS 模板由内核接管 SysTick。
 
-普通 FreeRTOS 示例默认使用 4352 字节堆、256 字的应用任务栈、1024 字节的 nanosig broker 栈和 256 字节的事件环。启用 MCUboot 时，[功能包清单](features/mcuboot/pack.json)将堆初值设为 16384 字节，[FreeRTOS 应用](apps/freertos-nanosig/app/main.c)将应用任务栈设为 2048 字。新增业务时，可以在 `menuconfig` 调整堆与 broker 栈，在应用中调整任务栈和事件环。32 KiB 及以下的 APP 分区在 Debug 和 Release 均采用 `-Os`，减小固件体积。
+普通 FreeRTOS 示例默认使用 4352 字节堆、256 字的应用任务栈、1024 字节的 nanosig broker 栈和 256 字节的事件环。启用 MCUboot 时，[功能包清单](features/mcuboot/pack.json)将堆初值设为 16384 字节，[FreeRTOS 应用](apps/freertos-nanosig/app/main.c)将应用任务栈设为 2048 字。新增业务时，可以在 `menuconfig` 调整堆与 broker 栈，在应用中调整任务栈和事件环。[优化等级](../docs/guides/application-workflow.md#直接运行-cmake)由用户选择，Flash 容量只约束链接结果。
 
 事件循环运行期间，`app/biz/heartbeat.c` 用 nanosig 周期定时器每秒调用一次 `ns_sysln("heartbeat")`。模板通过 `app/mid/nanosig_log.c` 将 nanosig 的原生日志接到所选日志实现，默认日志等级为 System，可在 `menuconfig` 的 nanosig 菜单调整。
 
