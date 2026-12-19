@@ -52,8 +52,14 @@ __attribute__((section(".vectors"))) const uintptr_t vectors[16] = {
     [14 ... 15] = (uintptr_t)mcx_boot_fault,
 };
 
-void reset(void)
+__attribute__((target("general-regs-only"))) void reset(void)
 {
+    /* BOOT 不经过 SystemInit。硬浮点编译时，普通数据复制也可能使用浮点寄存器。 */
+#if defined(__ARM_FP) && __ARM_FP
+    volatile uint32_t *cpacr = (volatile uint32_t *)0xe000ed88;
+    *cpacr |= 0xfu << 20; /* CP10、CP11 */
+    __asm volatile("dsb\nisb" ::: "memory");
+#endif
     extern uint32_t _idata, _data, _edata, _bss, _ebss;
     uint32_t *src = &_idata;
     for (uint32_t *p = &_data; p < &_edata;) *p++ = *src++;
