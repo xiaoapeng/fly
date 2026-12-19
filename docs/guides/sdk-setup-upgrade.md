@@ -66,6 +66,7 @@ Windows 运行 `build.bat setup` 和 `build.bat build Debug`。`setup` 将锁定
 
 若在原工程中合并，按新工程同步根目录和应用的 CMake、`board/`、`app/main.c`、`fly.project.json` 及 `tool/packs/` 中对应包的清单和脚本。按[新版板级接口](../reference/template-api.md#应用可调用的接口)更新调用方，移除已替换的旧文件、声明和编译项。
 
+- **构建和调试**　动作索引移到各自的 CMake 构建目录，默认路径为 `build/cmake/actions.json`。同步新模板的调试工具文件，重新构建并运行 `./build.sh vscode Release` 更新本地调试任务。自定义脚本若读取旧的 `build/config/actions.json`，请改用对应构建目录下的索引。
 - **板卡和日志**　`support/board-api` 独占 `board/include/board/board.h`、`board/include/board/log.h`、`board/reset.c` 和 `board/log.c`。初始化、空闲和复位引入 `<board/board.h>`。原应用层日志迁至 `<board/log.h>`，字符串用 `board_log_write_str()`，字节用 `board_log_write()`。同步 nanosig 日志适配和所选日志包的实现，保证只有一个字节写入实现。
 - **裸机时基**　板卡依赖 `support/cortex-m-timebase` 时，同步 `board/timebase.cmake`、`board/time.c` 和 `board/include/board/time.h`。初始化用 `board_time_init()`，注册时间源用 `ns_baremetal_set_now_us(board_time_now_us)`。
 - **FRDM 分区配置**　用新版模板重新生成工程，将旧 CMake 中的 BOOT 和槽容量写入应用根目录的 [`partitions.json`](application-workflow.md#配置应用存储分区)。旧工程将 `"storage": {"params": "64K"}` 改为 `"storage": [{"name": "params", "size": "64K"}]`，空对象改为 `[]`。按原分配顺序填写，执行 `./build.sh partitions` 核对地址。普通 APP 默认可用全部 2 MiB，双槽默认各 960 KiB。若要维持原有 704 KiB 槽，显式设置 `"slot": "704K"`。重新分配前备份并迁出原有数据。

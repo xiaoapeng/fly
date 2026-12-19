@@ -15,7 +15,8 @@ from build_reporting import archive_file, artifact_summary, package_choices, run
 from cmake_package_targets import configured_package_targets, request as request_package_targets
 from user_guidance import BuildOutput, app_path, build_command, emit, enabled
 from project_actions import (Dispatcher, binding_key, build_tree_lock, choose_profile, file_lock, parse_endpoint,
-                             project_fingerprint, verify_build_symbols)
+                             read_build_elf, verify_build_symbols)
+from project_ide import debug_fragment
 
 
 class MissingPackageTarget(CalledProcessError):
@@ -173,21 +174,12 @@ def _report_export_failure(paths, manifest, disposition):
 
 def _build_elf(paths, build_type, dispatcher):
     try:
-        index = read_json(paths.generated / 'actions.json')
-        if (index['fingerprint'] != project_fingerprint(paths.project)
-                or index['build_type'] != build_type or index['build_dir'] != str(paths.cmake)
-                or index['actions'] != list(dispatcher.composition.actions.values())
-                or index['defaults'] != dispatcher.composition.defaults):
-            raise ValueError('Stale or modified CMake action index')
-        # Build paths come from the build target, not an arbitrary path added to the index.
-        elf = Path(index['elf_path'])
-        target_name = dispatcher.composition.app.data['app']['firmware_target']
-        if elf.parent != paths.cmake or elf.name not in (target_name, f'{target_name}.elf', f'{target_name}.exe'):
-            raise ValueError('Unexpected configured ELF path')
+        elf = read_build_elf(dispatcher.composition, paths.cmake, build_type)
     except (OSError, KeyError, TypeError, ValueError) as error:
         raise ActionError('SYMBOLS_UNAVAILABLE', f'{error} — run ./build.sh build {build_type} first.') from error
     if not elf.is_file():
         raise ActionError('SYMBOLS_UNAVAILABLE', f'{elf} does not exist. Build {build_type} first.')
+    target_name = dispatcher.composition.app.data['app']['firmware_target']
     debug_file = elf.parent / f'{target_name}.debug'
     debug_file = debug_file if debug_file.is_file() else None
     verify_build_symbols(paths.project, build_type, elf, debug_file)
@@ -380,15 +372,18 @@ def _execute_binding(paths, dispatcher, binding_id):
     directory = paths.images / '.sessions' / binding_id
     with file_lock(directory / 'owned.lock', blocking=False):
         print('FLY_GDB_STARTING', flush=True)
-        binding = read_json(paths.project / '.vscode/fly-debug' / f'{binding_id}.json')
-        if (binding_key(binding) != binding_id
-                or binding['fingerprint'] != project_fingerprint(paths.project, generated=False)):
-            raise ActionError('SESSION_MISMATCH', 'Debug configuration changed. Run ./build.sh vscode again.')
-        action = dispatcher.select('debug', binding['provider'])
-        options = binding['options']
-        input_data = binding['input']
-        profile = choose_profile(action, input_kind=input_data['kind'], profile_id=options['profile'],
-                                 mode=options['mode'], server=options['server'], address=options['endpoint'])
+        try:
+            binding = read_json(paths.project / '.vscode/fly-debug' / f'{binding_id}.json')
+            action = dispatcher.select('debug', binding['provider'])
+            options = binding['options']
+            input_data = binding['input']
+            profile = choose_profile(action, input_kind=input_data['kind'], profile_id=options['profile'],
+                                     mode=options['mode'], server=options['server'], address=options['endpoint'])
+            fragment = debug_fragment(paths.project, profile)
+            if binding_key(binding, dispatcher.composition.board.data['board'], profile, fragment) != binding_id:
+                raise ValueError('Stale IDE binding')
+        except (OSError, KeyError, ValueError, TypeError) as error:
+            raise ActionError('SESSION_MISMATCH', 'Debug configuration changed. Run ./build.sh vscode again.') from error
         dispatcher.require_tools(action, binding['target'], profile['input'], profile)
         artifact = None
         if profile['input'] == 'artifact':

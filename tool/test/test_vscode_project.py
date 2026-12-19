@@ -68,6 +68,14 @@ class VscodeProjectTests(unittest.TestCase):
 
             generate(original)
             tasks = read_json(original / '.vscode/tasks.json')
+            bindings = original / '.vscode/fly-debug'
+            baseline = set(bindings.glob('*.json'))
+            self.assertEqual(len(baseline), 1)
+            (original / 'defconfig').write_text('# comment only\n')
+            (original / 'partitions.json').write_text('{"storage": []}')
+            generate(original)
+            self.assertEqual(set(bindings.glob('*.json')), baseline)
+            self.assertEqual(read_json(original / '.vscode/tasks.json'), tasks)
             debug_tasks = [task for task in tasks['tasks'] if task['args'][0] == 'debug']
             self.assertEqual(len(debug_tasks), 2)
             customized = dict(debug_tasks[0], detail='Keep this edited task')
@@ -96,6 +104,29 @@ class VscodeProjectTests(unittest.TestCase):
                 generate(shared)
                 write.assert_not_called()
 
+    def test_alternate_cmake_tree_does_not_replace_default_debug_tasks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory).resolve()
+            for name in ('build.sh', 'build.bat'):
+                (project / name).touch()
+            write_json(project / 'attach.json', {'executable': '@FLY_EXECUTABLE@'})
+            dispatcher = SimpleNamespace(project=project, composition=fixture_composition('mcu'),
+                                         gdb=lambda _: '/usr/bin/gdb', require_tools=lambda *args: None)
+            default, alt = project / 'build/cmake', project / 'alt'
+            vscode = project / '.vscode'
+
+            def configure(build, kind):
+                write_json(build / 'actions.json', {'build_type': kind, 'elf_path': str(build / 'app')})
+                write_debug_configs(project, project, build, None, build_type=kind, elf=build / 'app')
+                return read_json(vscode / 'launch.json')['configurations'][0]['executable']
+
+            with patch('project_ide.Dispatcher', return_value=dispatcher):
+                self.assertEqual(configure(alt, 'Debug'), str(alt / 'app'))
+                self.assertEqual(configure(default, 'Release'), str(default / 'app'))
+                tasks = (vscode / 'tasks.json').read_bytes()
+                self.assertEqual(configure(alt, 'Debug'), str(default / 'app'))
+                self.assertEqual((vscode / 'tasks.json').read_bytes(), tasks)
+
     def test_build_keeps_complete_merge_snippets_for_commented_workspace_files(self):
         for target_kind in ('host', 'mcu'):
             with self.subTest(target_kind=target_kind), tempfile.TemporaryDirectory() as directory:
@@ -104,7 +135,7 @@ class VscodeProjectTests(unittest.TestCase):
                 for name in ('build.sh', 'build.bat'):
                     (project / name).touch()
                 write_json(project / 'attach.json', {'executable': '@FLY_EXECUTABLE@'})
-                write_json(paths.generated / 'actions.json', {
+                write_json(paths.cmake / 'actions.json', {
                     'build_type': 'Debug', 'elf_path': str(paths.cmake / 'app'),
                 })
                 vscode = project / '.vscode'

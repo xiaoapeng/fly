@@ -36,7 +36,7 @@ def _build_elf(request):
     if not request["build_dir"] or request["target"] != "default":
         return None
     project = Path(request["project_root"])
-    index = read_json(project / "build" / "config" / "actions.json")
+    index = read_json(Path(request["build_dir"]) / "actions.json")
     elf = Path(index["elf_path"])
     if elf.parent != Path(request["build_dir"]) or index["build_type"] != request["build_type"]:
         return None
