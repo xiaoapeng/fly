@@ -18,7 +18,7 @@ from build import BuildPaths, refresh_config, run_loadconfig
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "package/mcuboot"))
 from mcuboot_layouts import layout_profile
 from project_new import project_inputs, write_menu
-from template_packs import IncompatiblePacks, Pack, discover, from_registry, load_project
+from template_packs import Pack, discover, from_registry, load_project
 
 BOOT = "support/mcuboot"
 SHELL = "support/mcuboot-shell"
@@ -62,10 +62,14 @@ class ProjectTests(unittest.TestCase):
             boot.set_value(2)
             self.assertEqual(config.syms[names["tool/jlink"]].visibility, 2)
             config.syms[names["tool/jlink"]].set_value(2)
-            self.assertEqual(config.syms[names["tool/renode"]].visibility, 0)
+            renode = config.syms[names["tool/renode"]]
+            self.assertEqual(renode.visibility, 2)
+            renode.set_value(2)
             selected = [pack for pack, symbol in names.items() if config.syms[symbol].tri_value == 2]
             composition = from_registry(registry, selected, {})
-            self.assertEqual([pack.id for pack in composition.packs if pack.kind == "tool"], ["tool/jlink"])
+            self.assertEqual({pack.id for pack in composition.packs if pack.kind == "tool"},
+                             {"tool/jlink", "tool/renode"})
+            renode.set_value(0)
             boot.set_value(0)
 
     def test_menu_explains_automatic_packs_and_restores_manual_choices(self):
@@ -85,22 +89,26 @@ class ProjectTests(unittest.TestCase):
         symbols["board/" + BOARD].set_value(2)
         symbols["app/baremetal-nanosig"].set_value(2)
         boot, shell, probe = (symbols[key] for key in (BOOT, SHELL, "tool/jlink"))
+        renode = symbols["tool/renode"]
+        renode.set_value(2)
         for initial in (0, 2):
             boot.set_value(initial)
             probe.set_value(initial)
             shell.set_value(2)
             self.assertEqual((boot.visibility, probe.visibility), (0, 0))
             messages = comments()
-            self.assertEqual(len(messages), 3)
-            self.assertEqual(sum("required by" in line for line in messages), 2)
-            self.assertTrue(any("Renode" in line and "unavailable with" in line for line in messages))
+            self.assertEqual(len(messages), 2)
+            self.assertTrue(all("required by" in line for line in messages))
+            self.assertEqual((renode.visibility, renode.tri_value), (2, 2))
             selected = [key for key, sym in symbols.items() if sym.tri_value]
             self.assertNotIn(BOOT, selected)
             self.assertNotIn("tool/jlink", selected)
-            self.assertIn("tool/jlink", {pack.id for pack in from_registry(registry, selected, {}).packs})
+            resolved = from_registry(registry, selected, {})
+            self.assertTrue({BOOT, SHELL, "tool/jlink", "tool/renode"} <= {pack.id for pack in resolved.packs})
             shell.set_value(0)
             self.assertEqual((boot.tri_value, probe.tri_value), (initial, initial))
-            self.assertEqual(len(comments()), 1 if initial else 0)
+            self.assertEqual(comments(), [])
+            self.assertEqual(renode.tri_value, 2)
 
     def test_plain_project_and_unsupported_combinations_need_no_imgtool(self):
         self.create("plain", "--pack", "tool/jlink")
@@ -115,9 +123,19 @@ class ProjectTests(unittest.TestCase):
         for option in (("--mcuboot",), ("--pack", BOOT)):
             self.assertRegex(self.create("bad", *option, success=False, board="nucleo-f767zi"),
                              "Incompatible with board/nucleo-f767zi|needs board/mcuboot")
-            self.assertIn("Incompatible with tool/renode", self.create("bad", *option, "--pack", "tool/renode", success=False))
             self.assertIn("pip install imgtool==2.5.0", self.create("bad", *option, success=False))
         self.assertFalse((self.root / "bad").exists())
+
+    @unittest.skipUnless(IMGTOOL, "requires imgtool 2.5.0")
+    def test_renode_only_includes_probe_for_shell(self):
+        self.env["FLY_MCUBOOT_IMGTOOL"] = IMGTOOL
+        for name, options, tools in (("sim", ["--mcuboot"], {"tool/renode"}),
+                                     ("demo", ["--pack", SHELL], {"tool/renode", "tool/jlink"})):
+            with self.subTest(name=name):
+                self.create(name, *options, "--pack", "tool/renode")
+                packs = load_project(self.root / name).packs
+                self.assertIn(BOOT, {pack.id for pack in packs})
+                self.assertEqual({pack.id for pack in packs if pack.kind == "tool"}, tools)
 
     @unittest.skipUnless(IMGTOOL, "requires imgtool 2.5.0")
     def test_baremetal_can_package_without_probe_log_or_event_loop(self):
@@ -134,13 +152,13 @@ class ProjectTests(unittest.TestCase):
         self.assertIn("board_boot_confirm()", (project / "app/main.c").read_text())
         self.assertIn("app/nanosig", self.create("bad", "--pack", SHELL, template="baremetal", success=False))
 
-    def test_manifest_restricts_extra_tools_and_only_overrides_freertos_heap(self):
+    def test_manifest_accepts_unrelated_tools_and_only_overrides_freertos_heap(self):
         registry = discover(SDK / "templates")
         other_tool = "tool/fixture"
         registry[other_tool] = Pack(self.root / "pack.json", {"id": other_tool, "kind": "tool", "files": []})
         board, freertos = f"board/{BOARD}", "app/freertos-nanosig"
-        with self.assertRaisesRegex(IncompatiblePacks, f"Incompatible with {other_tool}"):
-            from_registry(registry, [board, freertos, BOOT, other_tool], {})
+        composition = from_registry(registry, [board, freertos, BOOT, other_tool], {})
+        self.assertEqual([pack.id for pack in composition.packs if pack.kind == "tool"], [other_tool])
 
         heap = "CONFIG_PACKAGE_FREERTOS_TOTAL_HEAP_SIZE"
         for selection, expected in (([board, freertos], 4352), ([board, freertos, BOOT], 16384),

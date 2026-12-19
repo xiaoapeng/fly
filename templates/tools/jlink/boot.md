@@ -4,11 +4,11 @@ With RTT enabled, run these commands in the project directory. On Windows use `b
 
 ```sh
 ./build.sh make-img
-./build.sh flash-run
-./build.sh log
+./build.sh flash-run --via jlink
+./build.sh log --via jlink
 ```
 
-`./build.sh log` reads APP RTT. On bare metal, look for `boot ok`. With NanoSig, look for `[APP] MCUboot version 1.0.0+0 state=confirmed`.
+`./build.sh log --via jlink` reads APP RTT. On bare metal, look for `boot ok`. With NanoSig, look for `[APP] MCUboot version 1.0.0+0 state=confirmed`.
 Close the reader before opening a different session or programming the board.
 
 To see BOOT startup, swap, rollback or rejection messages, extract the matching **default**
@@ -18,7 +18,7 @@ or `log.bat --partition APP`). Each session appends to `log.txt`. The APP-only Z
 
 ## Flash an APP-only release
 
-Use `./build.sh make-img app-only` then `./build.sh flash-run app-only` only if the target
+Use `./build.sh make-img app-only` then `./build.sh flash-run app-only --via jlink` only if the target
 already has the exact BOOT binary required by the archive. J-Link reads it back before writing APP.
 
 ## Export a verified archive

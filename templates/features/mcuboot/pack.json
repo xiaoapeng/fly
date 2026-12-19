@@ -9,9 +9,6 @@
       "app/baremetal",
       "app/baremetal-nanosig",
       "app/freertos-nanosig"
-    ],
-    "tools": [
-      "tool/jlink"
     ]
   },
   "dependencies": [

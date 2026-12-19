@@ -20,7 +20,7 @@
 
 | 要表达的约束 | 清单字段 |
 | --- | --- |
-| 板卡或 APP 提供什么，使用方需要什么 | `provides` 和 `requires` 按能力匹配。用 `compatibility.boards` 和 `compatibility.apps` 限定板卡和 APP。`compatibility.tools` 限定允许的工具（含间接依赖），需要自动引入工具时用 `dependencies`。 |
+| 板卡或 APP 提供什么，使用方需要什么 | `provides` 和 `requires` 按能力匹配。用 `compatibility.boards` 和 `compatibility.apps` 限定板卡和 APP。组合包用 `dependencies` 引入必需的工具。已知的包冲突用 `conflicts` 声明。 |
 | 仅在具备某能力时复制文件 | `files[].if_provided` 指定单个能力。组合解析时筛选文件，生成、README 和再次加载工程使用同一结果。例如 [NanoSig 确认模块](apps/shared/nanosig/pack.json)只在具备 `firmware/boot` 时安装。 |
 | 一起引入或互斥的包 | `dependencies` 和 `conflicts` 引用包 ID。共享实现通常作为 `support` 依赖引入。 |
 | 源码必需的 Kconfig 项 | 在使用方的顶层 `config_requires` 列出必须为 `y` 的符号。APP 指定调度器，[共享运行时](apps/shared/nanosig/pack.json)要求 nanosig。 |
@@ -30,7 +30,7 @@
 
 在 `support` 包中声明 `selectable: true`，用户即可在创建菜单中勾选，或用 `--pack support/<名称>` 选入。其他支持包只能通过依赖引入。
 
-例如，选入 [MCUboot 功能包](features/mcuboot/pack.json) 时，`--pack support/mcuboot` 和 `--mcuboot` 等效，都会通过依赖引入 `tool/jlink`，该组合与 `tool/renode` 互斥。需要 Shell 下发时另选 `support/mcuboot-shell`。板卡通过 `board/mcuboot` 声明支持该示例，并在其固件目标上用 `FLY_BOARD_MCUBOOT_PORT` 指定适配入口。签名工具的自动安装与密钥选择见[创建工程并准备开发密钥](../docs/guides/mcuboot-workflow.md#创建工程并准备开发密钥)。
+例如，选入 [MCUboot 功能包](features/mcuboot/pack.json) 时，`--pack support/mcuboot` 只启用功能，工具可独立选择。`--mcuboot` 的默认工具由[命令行](../docs/reference/cli.md)决定。Shell 示例 `support/mcuboot-shell` 直接依赖 MCUboot 和 J-Link。板卡通过 `board/mcuboot` 声明支持该示例，并在其固件目标上用 `FLY_BOARD_MCUBOOT_PORT` 指定适配入口。签名工具的自动安装与密钥选择见[创建工程并准备开发密钥](../docs/guides/mcuboot-workflow.md#创建工程并准备开发密钥)。
 
 ### 生成应用 README
 

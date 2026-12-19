@@ -25,7 +25,7 @@
 
 ### MCUboot 工程与开发密钥
 
-`new --mcuboot` 默认选择 `support/mcuboot` 和 `tool/jlink`。仅需构建和打包时，用 `--mcuboot --no-tools` 或单独选 `--pack support/mcuboot`。生成器使用 `FLY_MCUBOOT_SIGNING_KEY` 指定的现有私钥，或为新工程准备开发密钥。生成前提供私钥绝对路径可固定已有信任公钥。当前可选的烧录工具为 J-Link。构建时用环境变量 `FLY_MCUBOOT_VERSION` 设置签名版本，格式为 `MAJOR.MINOR.REVISION+BUILD`。 [新工程完整流程](../guides/mcuboot-workflow.md)
+`new --mcuboot` 选择 `support/mcuboot`。没有显式指定工具时默认选择 J-Link。加 `--pack tool/renode` 可只装 Renode。需要两者时显式指定两个工具包。Shell 示例仍会按依赖引入 J-Link。仅需构建和打包时，用 `--mcuboot --no-tools` 或单独选 `--pack support/mcuboot`。生成器使用 `FLY_MCUBOOT_SIGNING_KEY` 指定的现有私钥，或为新工程准备开发密钥。生成前提供私钥绝对路径可固定已有信任公钥。当前可选的烧录工具为 J-Link。构建时用环境变量 `FLY_MCUBOOT_VERSION` 设置签名版本，格式为 `MAJOR.MINOR.REVISION+BUILD`。 [新工程完整流程](../guides/mcuboot-workflow.md)
 
 如需单独创建一对开发密钥，在 SDK 目录运行 `./fly.sh keygen --output ./dev-keys`，Windows 命令提示符运行 `fly.bat keygen --output .\dev-keys`。父目录须已存在，目标目录须尚未创建。可以选择 SDK、FLY 应用、Git 工作树内或其他位置。若 imgtool 2.5.0 未在 PATH 中，用 `FLY_MCUBOOT_IMGTOOL` 指定其路径。
 

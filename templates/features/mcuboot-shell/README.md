@@ -5,7 +5,7 @@ Start with a confirmed image running on the board. Prepare the next version of
 guide in this project's `mcuboot/README.md` for packaging and trial confirmation.
 
 1. Put a build of `rtt-shell` with `run` support on your `PATH`. From the project
-   directory, run `./build.sh log` or `build.bat log`. Use `fw status` to check
+   directory, run `./build.sh log --via jlink` or `build.bat log --via jlink`. Use `fw status` to check
    the running version and confirm that the board is ready.
 2. Press `Ctrl+]` for the local prompt. Replace the path below with the new
    signed image. Wait for `ready` and the byte count.
