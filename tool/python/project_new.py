@@ -171,32 +171,40 @@ def write_menu(path, registry, scaffold):
     ) or "n")
 
     providers = {}
-    prior_options = {}
+    options = [pack for kind in ("support", "tool") for pack in registry.values()
+               if pack.kind == kind and pack.selectable]
+    pairs = {pack.id: {(board, app) for app, boards in valid_applications.items()
+                       for board in boards if available.is_available(board, app, pack.id)}
+             for pack in options}
+    # 依赖方的可选包闭包一定更大。按此顺序决定谁限制谁，避免 Kconfig 循环，
+    # 实际菜单仍按原顺序展示。只隐藏手动选项，自动依赖仍由 compose() 引入。
+    includes = {pack.id: {item.id for item in available.options.get(pack.id, ()) if item.selectable}
+                for pack in options}
+    priority = sorted(options, key=lambda pack: -len(includes[pack.id]))
     for kind, title in (("support", "Features"), ("tool", "Tools")):
-        option_lines = []
-        option_pairs = set()
-        for pack in (pack for pack in registry.values() if pack.kind == kind and pack.selectable):
-            valid_pairs = {
-                (board, app) for app, compatible_boards in valid_applications.items()
-                for board in compatible_boards if available.is_available(board, app, pack.id)
-            }
-            option_pairs.update(valid_pairs)
-            depends = f"({condition(sorted(valid_pairs))})"
-            for earlier, earlier_pairs in prior_options.items():
-                includes_pack = any(item.id == pack.id for item in available.options.get(earlier, ()))
-                blocked = [pair for pair in sorted(valid_pairs & earlier_pairs)
-                           if includes_pack or not available.is_available(*pair, earlier, pack.id)]
-                if blocked:
-                    depends += f" && !({symbols[earlier]} && ({condition(blocked)}))"
-            prior_options[pack.id] = valid_pairs
-            option_lines.append((pack, depends))
-        if not option_lines:
+        entries = [pack for pack in options if pack.kind == kind]
+        if not entries:
             continue
+        option_pairs = set().union(*(pairs[pack.id] for pack in entries))
         lines.extend((f"menu {quote(title)}", f"    visible if {condition(sorted(option_pairs))}"))
-        for pack, depends in option_lines:
+        for pack in entries:
+            depends = f"({condition(sorted(pairs[pack.id]))})"
+            for earlier in priority:
+                if earlier.id == pack.id:
+                    break
+                required = pack.id in includes[earlier.id]
+                blocked = [pair for pair in sorted(pairs[pack.id] & pairs[earlier.id])
+                           if required or not available.is_available(*pair, earlier.id, pack.id)]
+                if not blocked:
+                    continue
+                reason = "required by" if required else "unavailable with"
+                message = f"{tool_name(pack)} ({reason} {earlier.label})"
+                active = f"{symbols[earlier.id]} && ({condition(blocked)})"
+                lines.extend((f"comment {quote(message)}", f"    depends on {active}"))
+                depends += f" && !({active})"
             lines.extend((f"config {symbols[pack.id]}", f"    bool {quote(pack.label)}", f"    depends on {depends}"))
             actions = [action for dependency in available.options.get(pack.id, ())
-                       for action in dependency.data.get("actions", ())] if prior_options[pack.id] else []
+                       for action in dependency.data.get("actions", ())] if pairs[pack.id] else []
             add_help(pack, actions)
             for action in actions:
                 providers.setdefault(action["name"], {}).setdefault(action["provider"], []).append(symbols[pack.id])
