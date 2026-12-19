@@ -80,14 +80,6 @@ target_compile_definitions(lwbtn PUBLIC
     LWBTN_CFG_CLICK_CONSECUTIVE_KEEP_AFTER_SHORT_PRESS=${LWBTN_CFG_CLICK_KEEP_AFTER_SHORT_PRESS}
 )
 
-# fly_add_package_compile_options() appends the project's strict flags AFTER this
-# package is configured (later flags win), so the exemption cannot live in
-# target_compile_options(). Source-level options are applied after target-level
-# ones, which keeps the exemption with the package (same pattern as nanosig).
-set_source_files_properties("${LWBTN_SRC_DIR}/lwbtn/src/lwbtn/lwbtn.c" PROPERTIES
-    COMPILE_OPTIONS "-Wno-conversion;-Wno-sign-conversion"
-)
-
 fly_register_package_library(lwbtn)
 
 endif()

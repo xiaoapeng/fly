@@ -1208,6 +1208,36 @@ def check_host_project(sdk, project, template, build_type):
     return failures
 
 
+def build_matrix_app(project, board, template, build_type):
+    def build(config):
+        run(entrypoint(project, "build", "build", config, "-j", "2"), project)
+
+    # 仅此组合允许出现真实的 FLASH 超限。记录原结果，再显式验证尺寸优化构建。
+    try:
+        build(build_type)
+        return build_type
+    except RuntimeError as error:
+        if (board, template) != ("stm32f103x6", "freertos-nanosig") or build_type not in ("Debug", "Release"):
+            raise
+        output = str(error)
+        diagnostics = re.findall(r"\bld(?:\.bfd)?: (.*)", output)
+        # GNU ld 还可能报告溢出导致的 .heap_stack 地址调整和 newlib 警告。
+        expected = (r"fly_app section `[^']+' will not fit in region `FLASH'|"
+                    r"fly_app: section \.heap_stack lma 0x[\da-f]+ adjusted to 0x[\da-f]+|"
+                    r"fly_app: section `\.heap_stack' can't be allocated in segment \d+|"
+                    r".*libc_nano\.a\([^)]+\): (?:in function `[^']+':|note: .*)|warning: .*")
+        remaining = [line for line in diagnostics if not re.fullmatch(expected, line)]
+        if len(remaining) != 1 or re.search(r"undefined reference|(?<!collect2:) error:", output):
+            raise
+        overflow = re.fullmatch(r"region `FLASH' overflowed by ([1-9][0-9]*) bytes?", remaining[0])
+        if not overflow:
+            raise
+        print(f"{project.name}: {build_type} FLASH overflow by {overflow[1]} bytes; testing MinSizeRel separately",
+              flush=True)
+    build("MinSizeRel")
+    return "MinSizeRel"
+
+
 def check_board_build(sdk, workspace, board, template, build_type, *, startup_only_licensed=False):
     name = f"{board['id']}-{template}"
     project = workspace / name
@@ -1217,7 +1247,7 @@ def check_board_build(sdk, workspace, board, template, build_type, *, startup_on
         return check_host_project(sdk, project, template, build_type)
     if startup_only_licensed:
         use_archive_free_startup(project)
-    run(entrypoint(project, "build", "build", build_type, "-j", "2"), project)
+    build_type = build_matrix_app(project, board["id"], template, build_type)
     cache = check_build_outputs(sdk, project)
     if board["id"] == "gd32f103rc" and template == "baremetal":
         check_gd32f10x_variants(project)
@@ -1266,7 +1296,7 @@ def check_renode_project(sdk, workspace, board, template, build_type, renode, *,
     generate(sdk, project, name, board, template, "--pack", "tool/renode")
     if startup_only_licensed:
         use_archive_free_startup(project)
-    run(entrypoint(project, "build", "build", build_type, "-j", "2"), project)
+    build_type = build_matrix_app(project, board, template, build_type)
     run(entrypoint(project, "build", "make-img"), project)
     package, manifest = current_package(project, build_type)
     app, = manifest["partitions"]

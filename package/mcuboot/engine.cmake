@@ -36,7 +36,7 @@ function(fly_add_mcuboot_engine name)
     foreach(source IN ITEMS utils sha256 ecc ecc_dsa ecc_platform_specific)
         target_sources(${engine} PRIVATE "${tiny}/source/${source}.c")
     endforeach()
-    target_compile_options(${engine} PRIVATE -Os -g -UNDEBUG)
+    target_compile_options(${engine} PRIVATE -UNDEBUG)
     target_include_directories(${engine} PUBLIC "${output}"
         "${upstream}/include" "${boot_source}/sim/mcuboot-sys/csupport"
         "${tiny}/include" "${mbedtls_source}/include")
@@ -45,7 +45,6 @@ function(fly_add_mcuboot_engine name)
 
     add_executable(${name})
     target_link_libraries(${name} PRIVATE ${engine} c gcc)
-    target_compile_options(${name} PRIVATE -Os -g)
     fly_configure_mcuboot_port(${name} ${engine} ${args_APP})
     fly_add_target_bin(${name})
     fly_add_target_map(${name})

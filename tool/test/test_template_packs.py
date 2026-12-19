@@ -315,6 +315,29 @@ class MatrixCompatibilityTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Installed file is missing: board/log.c"):
                 load_project(project)
 
+    def test_matrix_only_accepts_isolated_flash_overflow_for_small_freertos_app(self):
+        board, template = "stm32f103x6", "freertos-nanosig"
+        overflow = "ld: region `FLASH' overflowed by 4728 bytes"
+        project = Path("fixture")
+        with patch.object(standalone, "run", side_effect=[RuntimeError(overflow), ""]) as run_build, \
+                redirect_stdout(StringIO()) as output:
+            result = standalone.build_matrix_app(project, board, template, "Release")
+            self.assertEqual(result, "MinSizeRel")
+            self.assertIn("Release FLASH overflow by 4728 bytes", output.getvalue())
+            self.assertIn("Release", run_build.call_args_list[0].args[0])
+            self.assertIn("MinSizeRel", run_build.call_args_list[1].args[0])
+        for target, app, diagnostic in (
+            ("other", template, overflow), (board, "baremetal-nanosig", overflow),
+            (board, template, overflow + "\nundefined reference to foo"),
+            (board, template, overflow.replace("FLASH", "RAM")),
+            (board, template, overflow + "\n/usr/bin/ld: boot table assertion failed"),
+            (board, template, overflow + "\nld.bfd: section .text LMA overlaps section .isr_vector LMA"),
+        ):
+            with patch.object(standalone, "run", side_effect=RuntimeError(diagnostic)) as run_build:
+                with self.subTest(diagnostic=diagnostic), self.assertRaises(RuntimeError):
+                    standalone.build_matrix_app(project, target, app, "Debug")
+                run_build.assert_called_once()
+
     def test_matrix_fails_for_invalid_compositions(self):
         board = self.registry["board/hc32f460petb"]
         workspace = SDK / "unused-test-workspace"
