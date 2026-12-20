@@ -61,6 +61,22 @@ class TemplateCompositionTests(unittest.TestCase):
             self.assertEqual(bool(composition.app.data["files"]), bool(extra))
             self.assertEqual(len(app.data["files"]), 1)
 
+    def test_entry_variants_are_exclusive_and_reselected_for_each_project(self):
+        registry = discover(SDK / "templates")
+        mcu = "board/frdm-mcxn947-core0"
+        for board, extras, expected in (
+            (mcu, [], "app/main.c"),
+            (mcu, ["support/mcuboot"], "app/boot_main.c"),
+            ("board/host-linux-x64", [], "app/host_main.c"),
+            (mcu, [], "app/main.c"),
+        ):
+            with self.subTest(board=board, extras=extras):
+                selection = [board, "app/baremetal", *extras]
+                project = from_registry(registry, selection, {})
+                entries = [item["source"] for item in project.app.data["files"]
+                           if item["destination"] == "app/main.c"]
+                self.assertEqual(entries, [expected])
+
     def test_shared_dependency_is_resolved_once_in_stable_order(self):
         shared, feature, tool = "support/shared", "support/feature", "tool/fixture"
         symbol = "CONFIG_FIXTURE_REQUIRED"

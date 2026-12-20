@@ -20,7 +20,7 @@ python3 tool/test/check_standalone_projects.py --matrix config
 | --- | --- | --- |
 | `--matrix config` | 校验生成配置、架构与调度器，验证必需配置的冲突处理，以及包清单发现和工具菜单的默认提供者规则 | 无 |
 | `--matrix arm` | 构建 ARM 板卡与 APP 的兼容组合，并对三个 FRDM-MCXN947 模板执行完整检查 | `arm-none-eabi` 工具链，包括 binutils 和 newlib |
-| `--matrix host` | 检查当前宿主平台的 `doctor`，编译链接最小工程，验证启动日志和退出状态 | Linux 用原生 GCC，macOS 用 Apple Clang，Windows 用 MinGW-w64 GCC |
+| `--matrix host` | 检查当前宿主平台的 `doctor`，编译链接最小工程，验证启动日志和退出状态，再修改 `app/main.c` 并增量构建，确认输出随之改变 | Linux 用原生 GCC，macOS 用 Apple Clang，Windows 用 MinGW-w64 GCC |
 | `--matrix renode` | 核对编译生成的 BIN 与归档字节、SHA-256，在真实 Renode 进程中验证 RTT 启动日志和连续心跳，并验证两个 FRDM nanosig 模板的初始化失败回滚 | ARM 工具链和 Renode 1.17.0，可用 `--renode /path/to/renode` 指定可执行文件 |
 | 无参数 | 检查 SDK 锁定安装，并行验证三个 FRDM-MCXN947 模板的生成、CMake 入口、编译、VS Code 配置和固件包 | ARM 工具链 |
 | `--sdk-setup-only` | 验证独立 Git 工程的 SDK 安装、版本更新和应用启动脚本 | 无 |

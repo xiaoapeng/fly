@@ -95,7 +95,7 @@ class BoardApiTests(unittest.TestCase):
                 "void BOARD_InitBootClocks(void); void __WFI(void); void __WFE(void);\n", encoding="utf-8")
             subprocess.run([CC, "-std=c11", "-I", root, "-I", BOARD_API / "include",
                             "-I", TEMPLATES / "boards/shared/boot-api/include",
-                            TEMPLATES / "apps/baremetal/app/main.c",
+                            TEMPLATES / "apps/baremetal/app/boot_main.c",
                             TEMPLATES / "boards/frdm-mcxn947-core0/board.c",
                             BOARD_API / "log.c", "-x", "c", "-", "-o", executable], check=True, text=True,
                            input=r"""
@@ -140,7 +140,7 @@ void __WFI(void)
             for template in standalone.FRDM_SMOKES:
                 with self.subTest(template=template):
                     symbols = ["board_init", "board_idle", "board_log_write_str"]
-                    sources = ["board/reset.c"]
+                    sources = ["app/main.c", "board/reset.c"]
                     if template == "baremetal-nanosig":
                         symbols.extend(["board_time_init", "board_time_now_us"])
                     if template != "freertos-nanosig":

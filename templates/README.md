@@ -21,7 +21,7 @@
 | 要表达的约束 | 清单字段 |
 | --- | --- |
 | 板卡或 APP 提供什么，使用方需要什么 | `provides` 和 `requires` 按能力匹配。用 `compatibility.boards` 和 `compatibility.apps` 限定板卡和 APP。组合包用 `dependencies` 引入必需的工具。已知的包冲突用 `conflicts` 声明。 |
-| 仅在具备某能力时复制文件 | `files[].if_provided` 指定单个能力。组合解析时筛选文件，生成、README 和再次加载工程使用同一结果。例如 [NanoSig 确认模块](apps/shared/nanosig/pack.json)只在具备 `firmware/boot` 时安装。 |
+| 按平台和能力选文件 | `files[].if_target_kind` 匹配板卡的 `mcu` 或 `host`。`if_provided` 要求具备指定能力，`unless_provided` 要求未提供该能力。所列条件须同时满足。生成、README 和再次加载工程使用同一筛选结果。见[裸机入口](apps/baremetal/pack.json)，筛选后每个目标路径只能有一个来源。 |
 | 一起引入或互斥的包 | `dependencies` 和 `conflicts` 引用包 ID。共享实现通常作为 `support` 依赖引入。 |
 | 源码必需的 Kconfig 项 | 在使用方的顶层 `config_requires` 列出必须为 `y` 的符号。APP 指定调度器，[共享运行时](apps/shared/nanosig/pack.json)要求 nanosig。 |
 | 用户可调整的初值 | APP 用 `app.config_defaults`，`support` 包用顶层 `config_defaults`。`support` 包用 `config_default_overrides` 覆盖板卡、支持包或 APP 已设置的初值，未设置的符号会跳过。APP 通过 `app.board_bindings` 声明 `@TOKEN@` 对应的板卡字段和类型。 |
@@ -40,10 +40,10 @@
 
 - **文件导航**　在 `files[]` 的文件项用 `readme` 写一句用途，生成器按 `destination` 链接实际安装的文件。可选接口标明启用条件。见[板级头文件](boards/shared/board-api/pack.json)和 [Shell 教程](features/mcuboot-shell/pack.json)。
 - **操作前提**　若首次构建或烧写前必须完成准备，在指南文件项用 `before_build` 写一句提醒。提醒和指南链接出现在首条命令前。两个文件字段都可省略，填写时使用非空单行文字。见 [MCUboot 密钥和分区提醒](features/mcuboot/pack.json)。
-- **入口和运行结果**　APP 和宿主板卡在顶层 `readme` 用 `entry` 和 `description` 说明入口。[共享包](apps/shared/nanosig/pack.json)的 `readme` 用 `example_source`、`example_log` 和 `example_description` 声明练习。生成时把说明中的 `{source}` 替换为工程内源码链接。仅当 APP 声明对应日志且工程同时提供日志传输和读取动作时才展示练习。
+- **入口和运行结果**　APP 在顶层 `readme` 用 `entry` 和 `description` 说明入口。宿主板卡仅用 `description` 说明本机运行行为。[共享包](apps/shared/nanosig/pack.json)的 `readme` 用 `example_source`、`example_log` 和 `example_description` 声明练习。生成时把说明中的 `{source}` 替换为工程内源码链接。仅当 APP 声明对应日志且工程同时提供日志传输和读取动作时才展示练习。
 - **工具操作**　工具包的 `readme` 用 `name`、`prerequisites` 和 `examples` 说明工具和用法。每条示例填写本包已注册的 `action`、`provider` 和说明 `description`，参数 `args` 可选。缺少示例时可从动作帮助查看用法。
 
-在 SDK 根目录运行 `python3 -m unittest discover -s tool/test -p 'test_project_readme.py'`。确认链接和锚点可达，宿主工程使用本机入口，裸机和 FreeRTOS 各自只介绍所用的时基。改 MCUboot 时加跑 [MCUboot 生成测试](../tool/test/test_mcuboot_project.py)，核对首次操作前的提醒和 Shell 教程的选包条件。
+在 SDK 根目录运行 `python3 -m unittest discover -s tool/test -p 'test_project_readme.py'`。确认链接和锚点可达，宿主工程链接到 `app/main.c`，裸机和 FreeRTOS 各自只介绍所用的时基。改 MCUboot 时加跑 [MCUboot 生成测试](../tool/test/test_mcuboot_project.py)，核对首次操作前的提醒和 Shell 教程的选包条件。
 
 ## 架构与板卡
 

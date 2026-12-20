@@ -4,13 +4,12 @@
   "kind": "board",
   "label": "macOS host (Arm64)",
   "readme": {
-    "entry": "board/app_main.c",
     "description": "The host program enters at `main` and prints to the terminal."
   },
   "files": [
     {
-      "source": "app_main.c",
-      "destination": "board/app_main.c"
+      "source": "target.c",
+      "destination": "board/target.c"
     },
     {
       "source": "board.cmake",
