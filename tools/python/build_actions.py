@@ -317,6 +317,8 @@ def execute(paths, args, *, cache, configure, build_target, started=None):
         if published_id and artifact['artifact_id'] != published_id:
             raise ActionError('ARTIFACT_MISMATCH', 'Packaged output does not match its intended artifact ID')
         target, build_type = artifact['target'], artifact['build_type']
+        # 历史归档可能与当前构建缓存不同，后续工具检查按归档配置执行。
+        dispatcher.build_type = build_type
         input_data.update(manifest_path=str(artifact_path), artifact_id=artifact['artifact_id'])
     if pack_guided:
         if package_zip is None and args.artifact is None:
@@ -327,7 +329,7 @@ def execute(paths, args, *, cache, configure, build_target, started=None):
     artifact_result = {**input_data, 'target': target, 'build_type': build_type}
     if not action:
         if pack_guided and disposition != 'Current package verified':
-            run_hints(dispatcher, target, artifact_path)
+            run_hints(dispatcher, target, input_data)
         print(json.dumps(artifact_result))
         return
 
@@ -377,7 +379,7 @@ def execute(paths, args, *, cache, configure, build_target, started=None):
         emit(f'Export ready · {action["provider"]} · {target} / {build_type}')
         archive_file('Export archive', export_path)
         if disposition != 'Current package verified':
-            run_hints(dispatcher, target, artifact_path)
+            run_hints(dispatcher, target, input_data)
     elif name == 'flash-run':
         run_summary(dispatcher, action, target, data, artifact_path=artifact_path, artifact=artifact)
     if name != 'log':

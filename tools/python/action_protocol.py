@@ -152,10 +152,12 @@ def validate_request(request):
         uuid(input_data['session_id'], 'session_id')
     options = request['options']
     if operation == 'check':
-        if kind != 'none':
-            raise ValueError('Tool checks require an empty input')
         allowed = ('input_kind', 'profile') if action == 'debug' else ('input_kind',)
         exact(options, optional=allowed)
+        # 仅打包后的运行提示携带本次归档，环境自检无需已有产物。
+        if kind != 'none' and not (action == 'flash-run' and kind == 'artifact'
+                                   and options.get('input_kind') == kind):
+            raise ValueError('Unexpected input for tool check')
         if 'input_kind' in options and options['input_kind'] not in ('none', 'build', 'artifact'):
             raise ValueError('Unknown options.input_kind')
         if 'profile' in options:

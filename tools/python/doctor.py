@@ -94,7 +94,7 @@ def probe_workspace(seconds):
         yield Probes(Path(directory), monotonic() + seconds)
 
 
-def _check_sdk_action(probes, dispatcher, action, target, input_kind, profile):
+def _check_sdk_action(probes, dispatcher, action, target, input_kind, profile, input_data=None):
     provider, name = action['provider'], action['name']
     pack = next((pack for pack in dispatcher.composition.packs if action in pack.data.get('actions', [])), None)
     if pack is None or 'tool_check' not in action:
@@ -139,7 +139,7 @@ def _check_sdk_action(probes, dispatcher, action, target, input_kind, profile):
     with TemporaryDirectory(prefix=f'{provider}-', dir=probes.directory) as directory:
         scratch = Path(directory)
         stage_sdk_provider(scratch, python_sources, pack)
-        request = dispatcher.request(action, 'check', target=target, options={
+        request = dispatcher.request(action, 'check', target=target, input_data=input_data, options={
             **({'input_kind': input_kind} if input_kind is not None else {}),
             **({'profile': profile['id']} if profile is not None else {}),
         })
@@ -169,10 +169,10 @@ def _check_sdk_action(probes, dispatcher, action, target, input_kind, profile):
     return {'available': not missing, 'missing': missing}
 
 
-def check_offline(dispatcher, action, *, target, input_kind=None, profile=None):
+def check_offline(dispatcher, action, *, target, input_kind=None, profile=None, input_data=None):
     """Check an SDK built-in without running any code from the application."""
     with probe_workspace(2) as probes:
-        return _check_sdk_action(probes, dispatcher, action, target, input_kind, profile)
+        return _check_sdk_action(probes, dispatcher, action, target, input_kind, profile, input_data)
 
 
 def first_line(output):
