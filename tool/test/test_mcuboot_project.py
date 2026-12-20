@@ -291,13 +291,19 @@ class ProjectTests(unittest.TestCase):
         self.assertIn(BOOT, json.loads((first / "fly.project.json").read_text())["packs"])
         for path in ("mcuboot.py", "fw_send.py", "app/mid/console.c", "mcuboot/console.cmake", "app/biz/update.c"):
             self.assertFalse((first / path).exists(), path)
-        for path in ("boot/CMakeLists.txt", "app/Kconfig", "board/include/board/boot.h",
+        for path in ("boot/CMakeLists.txt", "boot/main.c", "app/Kconfig", "board/include/board/boot.h",
                      "board/include/board/update.h", "board/include/board/fw_types.h",
                      "app/biz/boot_confirm.c", "boot/public.pem"):
             self.assertTrue((first / path).is_file(), path)
         overview = (first / "README.md").read_text(encoding="utf-8")
         root = (first / "CMakeLists.txt").read_text(encoding="utf-8")
-        declarations = ["add_subdirectory(boot)", "add_subdirectory(app)", "fly_finalize_application()",
+        app = (first / "app/CMakeLists.txt").read_text(encoding="utf-8")
+        boot = (first / "boot/CMakeLists.txt").read_text(encoding="utf-8")
+        self.assertIn('fly_target_partition(fly_app APP VERSION "1.0.0+0")', app)
+        self.assertIn('fly_target_partition(fly_boot BOOT VERSION "1.0.0")', boot)
+        self.assertIn("add_executable(fly_boot main.c)", boot)
+        self.assertIn("board_boot_run();", (first / "boot/main.c").read_text(encoding="utf-8"))
+        declarations = ["add_subdirectory(app .app)", "add_subdirectory(boot)",
                         "fly_add_mcuboot_image(app_signed", "fly_add_firmware_image(default TARGETS fly_boot app_signed)",
                         "fly_add_firmware_image(app-only TARGETS app_signed)"]
         positions = [root.index(item) for item in declarations]

@@ -31,7 +31,7 @@
 
 在 `support` 包中声明 `selectable: true`，用户即可在创建菜单中勾选，或用 `--pack support/<名称>` 选入。其他支持包只能通过依赖引入。
 
-例如，选入 [MCUboot 功能包](features/mcuboot/pack.json) 时，`--pack support/mcuboot` 只启用功能，工具可独立选择。`--mcuboot` 的默认工具由[命令行](../docs/reference/cli.md)决定。Shell 示例 `support/mcuboot-shell` 直接依赖 MCUboot 和 J-Link。板卡通过 `board/mcuboot` 声明支持该示例，并在其固件目标上用 `FLY_BOARD_MCUBOOT_PORT` 指定适配入口。签名工具的自动安装与密钥选择见[创建工程并准备开发密钥](../docs/guides/mcuboot-workflow.md#创建工程并准备开发密钥)。
+例如，选入 [MCUboot 功能包](features/mcuboot/pack.json) 时，`--pack support/mcuboot` 只启用功能，工具可独立选择。`--mcuboot` 的默认工具由[命令行](../docs/reference/cli.md)决定。Shell 示例 `support/mcuboot-shell` 直接依赖 MCUboot 和 J-Link。板卡通过 `board/mcuboot` 声明支持该示例，并在 `fly_board` 接口目标上用 `FLY_BOARD_MCUBOOT_PORT` 指定适配入口。签名工具的自动安装与密钥选择见[创建工程并准备开发密钥](../docs/guides/mcuboot-workflow.md#创建工程并准备开发密钥)。
 
 ### 生成应用 README
 
@@ -59,10 +59,10 @@
 按[骨架 CMake 入口](scaffold/CMakeLists.txt)排查配置、链接或打包问题。
 
 1. **定位与配置**　应用的 `tool/cmake/app-sdk.cmake` 解析锁定的 SDK。根目录声明编译参数、LTO 和自研源码警告。[fly-configure.cmake](../cmake/fly-configure.cmake) 在 `project()` 前准备工具链和 Kconfig。检查应用 `build/config/` 下的 `.config`、`.config.cmake` 和 `autoconf.h`。
-2. **创建目标**　`project()` 之后，MCU 工程声明固件名和版本。加载 [fly-sdk.cmake](../cmake/fly-sdk.cmake) 时，SDK 读取清单，按 `app.firmware_target` 创建目标，加载板卡、支持包并检查日志后端。内置模板通常使用 `fly_app` 和 `board/board.cmake`。
-3. **加入子目录**　MCUboot 工程先用 `add_subdirectory(boot)` 加载启动目标。所有工程都用 `add_subdirectory(app)` 加载应用的源码清单。应用可直接使用 CMake 目标命令和 `FLY_PACK_TARGET`。详见[模板接口](../docs/reference/template-api.md)。
-4. **完成装配**　加载子目录后调用一次 `fly_finalize_application()`。[SDK](../cmake/application.cmake) 链接[已启用的组件](../docs/contributing/add-sdk-package.md)，配置构建产物和工具动作。宿主工程到此结束。
-5. **声明发布包**　普通 MCU 在根目录用 `fly_add_firmware_image(default TARGETS "${FLY_PACK_TARGET}")` 声明 APP 包。MCUboot 工程先声明签名目标，再组合[工厂包与 app-only 包](../docs/guides/mcuboot-workflow.md#查看启动与发布目标)。外部 BIN 和显式地址见[配置固件分区](../docs/guides/application-workflow.md#配置固件分区)。
+2. **加载 SDK**　`project()` 之后加载 [fly-sdk.cmake](../cmake/fly-sdk.cmake)。SDK 读取清单，加载板卡、组件和支持包，检查日志后端并提供 `fly::board` 和 `fly::packages`。
+3. **创建 APP**　根目录用 `add_subdirectory(app .app)` 引入 [应用目标](scaffold/app/CMakeLists.txt)。MCU 工程用 `fly_target_partition()` 在此绑定分区和版本。链接板卡和[所需组件](../docs/contributing/add-sdk-package.md)后调用 `fly_configure_application(fly_app)` 配置产物和工具动作。宿主工程到此结束。
+4. **创建 BOOT**　仅 MCUboot 工程调用 `add_subdirectory(boot)`。在 [启动目录](features/mcuboot/CMakeLists.txt)定义独立目标、版本和分区，指定所服务的 APP 和公钥。参见[模板接口](../docs/reference/template-api.md#cmake-扩展点)。
+5. **声明发布包**　普通 MCU 在根目录用 `fly_add_firmware_image(default TARGETS fly_app)` 声明 APP 包。MCUboot 工程先声明签名目标，再组合[工厂包与 app-only 包](../docs/guides/mcuboot-workflow.md#查看启动与发布目标)。外部 BIN 和显式地址见[配置固件分区](../docs/guides/application-workflow.md#配置固件分区)。
 
 ## 工具与动作
 
@@ -116,8 +116,8 @@ Renode 默认持续运行并实时输出 RTT，按 `Ctrl+C` 停止。`--duration
 
 先按[模板接口参考](../docs/reference/template-api.md)核对调用方需要的 C 接口、CMake 扩展点和可选能力，再选包并验证生成结果。
 
-- **板卡**　参考 [FRDM-MCXN947 清单](boards/frdm-mcxn947-core0/pack.json)和[板级 CMake](boards/frdm-mcxn947-core0/board.cmake)，在 `boards/<板卡>/` 登记清单、板级初始化、专用头文件和链接脚本。内置 MCU 板卡通过 [`support/board-api`](boards/shared/board-api/pack.json) 共用 `<board/board.h>` 和 `<board/log.h>`。板卡实现 `board_init()` 和 `board_idle()`，板级 CMake 将 `board/log.c` 和 `board/reset.c` 加入应用目标。按[架构与板卡](#架构与板卡)选择芯片和 CPU 配置，核对时钟、内存范围和 APP 分区边界。用 `provides` 声明已实现的能力。
-- **APP 模板**　参考[裸机清单](apps/baremetal/pack.json)和 [FreeRTOS + nanosig 清单](apps/freertos-nanosig/pack.json)，在 `apps/<模板>/` 登记入口源码，填写 `app.firmware_target`、`app.config_defaults` 和 `app.expected_log`。按[包清单](#包清单与生成结果)声明板卡能力要求、共享依赖和必需配置。
+- **板卡**　参考 [FRDM-MCXN947 清单](boards/frdm-mcxn947-core0/pack.json)和[板级 CMake](boards/frdm-mcxn947-core0/board.cmake)，在 `boards/<板卡>/` 登记清单、板级初始化、专用头文件和链接脚本。内置 MCU 板卡通过 [`support/board-api`](boards/shared/board-api/pack.json) 共用 `<board/board.h>` 和 `<board/log.h>`。板卡实现 `board_init()` 和 `board_idle()`，板级 CMake 通过 `fly::board` 向应用提供 `board/log.c` 和 `board/reset.c`。按[架构与板卡](#架构与板卡)选择芯片和 CPU 配置，核对时钟、内存范围和 APP 分区边界。用 `provides` 声明已实现的能力。
+- **APP 模板**　参考[裸机清单](apps/baremetal/pack.json)和 [FreeRTOS + nanosig 清单](apps/freertos-nanosig/pack.json)，在 `apps/<模板>/` 登记入口源码，填写 `app.config_defaults` 和 `app.expected_log`。按[包清单](#包清单与生成结果)声明板卡能力要求、共享依赖和必需配置。
 - **工具支持**　在 [J-Link 清单](tools/jlink/pack.json)或 [Renode 清单](tools/renode/pack.json)登记适用的器件或模型。新增工具见[工具与动作](#工具与动作)。
 
 1. 在 SDK 根目录用 `./fly.sh packs --board <板卡ID> --template <模板ID>` 检查板卡、APP 和可选工具。
@@ -147,7 +147,7 @@ SDK 的 `PATCH_DIR` 和应用的 `patches/<依赖名>/` 各自先按文件名应
 ```cmake
 get_property(firmware TARGET arch-gd32e53x PROPERTY FLY_VENDOR_SOURCE_DIR)
 set(drivers "${firmware}/Firmware/GD32E53x_standard_peripheral")
-target_sources("${FLY_PACK_TARGET}" PRIVATE
+target_sources(fly_app PRIVATE
     "${drivers}/Source/gd32e53x_gpio.c"
     "${drivers}/Source/gd32e53x_rcu.c"
 )

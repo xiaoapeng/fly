@@ -41,11 +41,13 @@
 
 **板级接口的边界**　应用入口、nanosig 日志适配和 [APP 确认模块](../../templates/apps/shared/nanosig/app/biz/boot_confirm.c)都要输出日志。将字节输出放在 `<board/log.h>` 后，调用方只依赖板级契约，具体后端可以随选包变化。事件循环的所有权仍在应用入口，直接调用 `ns_*` 能看清谁启动、谁回滚。迁移旧工程需要同时更新头文件、实现和调用方。引入新接口前，先确认它代表板卡能力还是组件自身的操作。
 
-**工程装配**　[生成工程](../../templates/scaffold/CMakeLists.txt)保留 SDK 可用前所需的引导、用户参数和原生 CMake 入口。清单处理、目标创建和归档实现随 SDK 升级，避免每次修复都要改应用。板卡和支持包在根作用域加载，应用可直接给已有目标增加源码或依赖。根目录直接列出参与发布的目标，避免从多个包脚本追踪发布回调。代价是调用顺序有约束，`fly_finalize_application()` 必须在登记完源码后、签名和组包之前调用一次。若同一工程需要独立装配多个 APP，再评估按目标隔离配置和发布声明。旧工程需[一次性同步骨架](../guides/sdk-setup-upgrade.md#同步-cmake-工程骨架)。
+**工程装配**　[生成工程](../../templates/scaffold/CMakeLists.txt)保留 SDK 引导、编译参数、目标组合和发布声明。APP 和 BOOT 子目录分别创建可执行目标并绑定分区与版本。目标改名需要同步修改引用它的 CMake 调用，调试工具从 CMake 写出的 `actions.json` 取实际目标和 ELF 路径，避免另行维护一份清单名称。当前只有一份主应用调试索引。若需同时调试多个独立 APP，再评估按目标索引。旧工程需[一次性同步骨架](../guides/sdk-setup-upgrade.md#同步-cmake-工程骨架)。
+
+**组件链接**　Kconfig 选择可用组件，应用用 `target_link_libraries()` 链接 `fly::packages` 或单个[组件目标](../contributing/add-sdk-package.md)。CMake 的接口库间接依赖 OBJECT 库时只传递使用要求，[组件注册](../../cmake/package.cmake)还会转发对象文件，以保留启动代码和注册段。板卡通过 `fly::board` 提供硬件依赖。组件如果改为静态库，需重新验证未被显式引用的注册项是否保留。
 
 **日志后端的取舍**　`board_log_write()` 返回后端接受的字节数。[SDK 装配入口](../../cmake/fly-sdk.cmake)拒绝同时启用多个后端，调用方能据此判断短写。代价是无法直接组合多个输出。若出现同一固件必须同时写入两个通道的需求，再评估由单个后端分发或放宽装配约束，并先确定两端写入量不同时应返回什么。
 
-**启动与升级**　[引擎](../../package/mcuboot/engine.cmake)组装上游库、可信公钥和接收器，板卡提供布局、Flash、跳转和默认自检。应用控制试启动确认时机及任务栈。通过选包决定链接哪份实现，出现运行时切换需求时再评估动态分派。应用根 CMake 管理产品版本。BOOT 的发布标记与上游库版本分开，只有需要在设备上读取该标记时再考虑写入镜像。签名 APP 仅缓存显式覆盖，避免默认值被缓存后修改工程版本无效。发布包通过 `FLY_RELEASE_VERSION_ENV` 声明触发重配的同名环境变量和 CMake 缓存项。签名目标通过 `FLY_FIRMWARE_IMAGE_FORMAT` 和 `FLY_FIRMWARE_IMAGE_METADATA` 交付格式和元数据。
+**启动与升级**　[引擎](../../package/mcuboot/engine.cmake)组装上游库、可信公钥和接收器，板卡提供布局、Flash、跳转和默认自检。应用控制试启动确认时机及任务栈。通过选包决定链接哪份实现，出现运行时切换需求时再评估动态分派。复位代码完成运行环境初始化后调用 [BOOT 入口](../../templates/features/mcuboot/main.c)。用户在调用 `board_boot_run()` 前添加启动逻辑，板卡保留镜像检查和跳转。BOOT 的发布标记与上游库版本分开，只有需要在设备上读取该标记时再考虑写入镜像。签名 APP 仅缓存显式覆盖，避免默认值被缓存后修改工程版本无效。发布包通过 `FLY_RELEASE_VERSION_ENV` 声明触发重配的同名环境变量和 CMake 缓存项。签名目标通过 `FLY_FIRMWARE_IMAGE_FORMAT` 和 `FLY_FIRMWARE_IMAGE_METADATA` 交付格式和元数据。
 
 **发布目录**　[打包器](../../tool/python/firmware_payload.py)管理当前固件、符号和清单。各工具读取同一份清单并独立导出同级 ZIP。固定路径方便用户直接获取 BIN，代价是再次发布会替换当前文件，需要复现历史版本时使用独立解压的 ZIP。只有需要并行使用多份未解压的历史产物时再考虑额外索引。
 

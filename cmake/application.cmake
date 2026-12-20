@@ -8,20 +8,62 @@ execute_process(
 include("${CMAKE_CURRENT_BINARY_DIR}/fly-packs.cmake")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${FLY_WORKSPACE_DIR}/fly.project.json")
 
-add_executable("${FLY_PACK_TARGET}")
-app_add_sdk_check("${FLY_PACK_TARGET}")
+add_library(fly_board INTERFACE)
+add_library(fly::board ALIAS fly_board)
 include("${FLY_WORKSPACE_DIR}/${FLY_PACK_BOARD_CMAKE}")
-fly_configure_board("${FLY_PACK_TARGET}")
+fly_configure_board(fly_board)
+if(NOT FLY_BOARD_HOST AND NOT DEFINED FLY_PARTITION_APP_ADDRESS)
+    set(FLY_PARTITION_APP_ADDRESS "${FLY_FLASH_ADDRESS}")
+    set(FLY_PARTITION_APP_SIZE "${FLY_FLASH_SIZE}")
+endif()
+
+# 绑定板卡已解析的分区。链接偏移和签名留白仍由对应的板级端口处理。
+function(fly_target_partition target partition)
+    cmake_parse_arguments(PARSE_ARGV 2 args "" "VERSION" "")
+    if(NOT TARGET "${target}" OR NOT partition MATCHES "^[A-Za-z][A-Za-z0-9_]*$"
+       OR NOT DEFINED FLY_PARTITION_${partition}_ADDRESS OR NOT DEFINED FLY_PARTITION_${partition}_SIZE)
+        message(FATAL_ERROR "${target}: unknown firmware target or partition ${partition}")
+    endif()
+    if(args_UNPARSED_ARGUMENTS OR NOT DEFINED args_VERSION)
+        message(FATAL_ERROR "Expected fly_target_partition(target partition VERSION version)")
+    endif()
+    if(NOT (partition STREQUAL "APP" AND CONFIG_BOARD_BOOT) AND
+       NOT args_VERSION MATCHES "^[0-9]+[.][0-9]+[.][0-9]+$")
+        message(FATAL_ERROR "${target}: VERSION must be major.minor.patch.")
+    endif()
+    set_target_properties("${target}" PROPERTIES
+        FLY_FIRMWARE_PARTITION "${partition}" FLY_FIRMWARE_VERSION "${args_VERSION}"
+        FLY_FIRMWARE_ADDRESS "${FLY_PARTITION_${partition}_ADDRESS}"
+        FLY_FIRMWARE_CAPACITY "${FLY_PARTITION_${partition}_SIZE}")
+endfunction()
+
 if(NOT FLY_BOARD_HOST AND NOT FLY_FIRMWARE_NAME MATCHES "^[A-Za-z0-9][A-Za-z0-9_-]*$")
     message(FATAL_ERROR "Use letters, digits, hyphens or underscores for FLY_FIRMWARE_NAME.")
 endif()
 
 # 同一目标可能混编上游源码，仅给工程与 SDK 自有目录中的 C/C++ 源码追加警告。
 function(_fly_apply_project_warnings target)
+    set_property(DIRECTORY "${CMAKE_SOURCE_DIR}" APPEND PROPERTY FLY_WARNING_TARGETS "${target}")
+endfunction()
+
+function(_fly_finalize_warnings)
+    get_property(targets DIRECTORY PROPERTY FLY_WARNING_TARGETS)
+    foreach(target IN LISTS targets)
+        _fly_set_source_warnings("${target}")
+    endforeach()
+endfunction()
+cmake_language(DEFER CALL _fly_finalize_warnings)
+
+function(_fly_set_source_warnings target)
     if(NOT PROJECT_WARNING_OPTIONS)
         return()
     endif()
     get_target_property(sources "${target}" SOURCES)
+    get_property(links TARGET "${target}" PROPERTY LINK_LIBRARIES)
+    if("fly::board" IN_LIST links)
+        get_property(board_sources TARGET fly_board PROPERTY INTERFACE_SOURCES)
+        list(APPEND sources ${board_sources})
+    endif()
     get_target_property(base "${target}" SOURCE_DIR)
     foreach(source IN LISTS sources)
         cmake_path(ABSOLUTE_PATH source BASE_DIRECTORY "${base}" NORMALIZE)
@@ -44,12 +86,12 @@ list(LENGTH FLY_PACK_LOG_SINKS sink_count)
 if(sink_count GREATER 1)
     message(FATAL_ERROR "Multiple active firmware log sinks: ${FLY_PACK_LOG_SINKS}")
 elseif(sink_count EQUAL 1)
-    target_link_libraries("${FLY_PACK_TARGET}" ${FLY_PACK_LOG_SINKS})
-    target_compile_definitions("${FLY_PACK_TARGET}" PRIVATE BOARD_LOG_HAS_SINK=1)
+    _fly_link_interface(fly_board ${FLY_PACK_LOG_SINKS})
+    target_compile_definitions(fly_board INTERFACE BOARD_LOG_HAS_SINK=1)
 endif()
 
 function(_fly_configure_actions firmware_target)
-    set(firmware_elf "${CMAKE_CURRENT_BINARY_DIR}/${firmware_target}${CMAKE_EXECUTABLE_SUFFIX}")
+    set(firmware_elf "${CMAKE_BINARY_DIR}/${firmware_target}${CMAKE_EXECUTABLE_SUFFIX}")
     foreach(entry IN LISTS FLY_PACK_ACTION_TARGETS)
         string(REPLACE ":" ";" fields "${entry}")
         list(GET fields 0 action)
@@ -66,16 +108,16 @@ function(_fly_configure_actions firmware_target)
     endforeach()
     execute_process(
         COMMAND "${Python3_EXECUTABLE}" -B "${fly_project_actions}" index
-            --project "${FLY_WORKSPACE_DIR}" --build-dir "${CMAKE_CURRENT_BINARY_DIR}"
-            "--build-type=${CMAKE_BUILD_TYPE}" --elf "${firmware_elf}"
+            --project "${FLY_WORKSPACE_DIR}" --build-dir "${CMAKE_BINARY_DIR}"
+            "--build-type=${CMAKE_BUILD_TYPE}" --target "${firmware_target}" --elf "${firmware_elf}"
         COMMAND_ERROR_IS_FATAL ANY
     )
     # 显式 vscode 命令在配置完成后生成 IDE 文件，直接报告失败。
     if(NOT "$ENV{_FLY_DEFER_VSCODE}" STREQUAL "1")
         execute_process(
             COMMAND "${Python3_EXECUTABLE}" -B "${FLY_SDK_DIR}/tool/python/project_ide.py"
-                --project "${FLY_WORKSPACE_DIR}" --build-dir "${CMAKE_CURRENT_BINARY_DIR}"
-                "--build-type=${CMAKE_BUILD_TYPE}" --elf "${firmware_elf}" "--gdb=${CMAKE_GDB}"
+                --project "${FLY_WORKSPACE_DIR}" --build-dir "${CMAKE_BINARY_DIR}"
+                "--gdb=${CMAKE_GDB}"
             RESULT_VARIABLE ide_status
         )
         if(NOT ide_status EQUAL 0)
@@ -84,39 +126,23 @@ function(_fly_configure_actions firmware_target)
     endif()
 endfunction()
 
-function(fly_finalize_application)
-    fly_link_package_libraries("${FLY_PACK_TARGET}")
-
-    # 子目录登记完自定义源码后再应用警告，避免遗漏用户追加的源文件。
-    get_property(targets TARGET "${FLY_PACK_TARGET}" PROPERTY FLY_PROJECT_WARNING_TARGETS)
-    foreach(target IN ITEMS "${FLY_PACK_TARGET}" ${targets})
-        _fly_apply_project_warnings("${target}")
-    endforeach()
-
-    fly_add_target_map("${FLY_PACK_TARGET}")
+# 由应用明确选择构建、调试和运行命令的主目标。
+function(fly_configure_application target)
+    app_add_sdk_check("${target}")
+    set_target_properties("${target}" PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+    _fly_apply_project_warnings("${target}")
+    fly_add_target_map("${target}")
     if(NOT FLY_BOARD_HOST)
-        fly_add_target_bin("${FLY_PACK_TARGET}")
-        add_custom_command(TARGET "${FLY_PACK_TARGET}" POST_BUILD
+        fly_add_target_bin("${target}" APPLICATION)
+        add_custom_command(TARGET "${target}" POST_BUILD
             COMMAND "${Python3_EXECUTABLE}" -B "${fly_project_actions}" symbols
                 --project "${FLY_WORKSPACE_DIR}" "--build-type=$<CONFIG>"
-                --elf "$<TARGET_FILE:${FLY_PACK_TARGET}>" --debug-file "${CMAKE_CURRENT_BINARY_DIR}/${FLY_PACK_TARGET}.debug"
-            VERBATIM
-        )
-        fly_add_target_memory_report("${FLY_PACK_TARGET}")
-        # 需转换后发布的固件由转换目标提供最终分区和版本。
-        get_property(transformed TARGET "${FLY_PACK_TARGET}" PROPERTY FLY_FIRMWARE_REQUIRES_TRANSFORM)
-        if(NOT transformed)
-            if(NOT FLY_APP_VERSION MATCHES "^[0-9]+[.][0-9]+[.][0-9]+$")
-                message(FATAL_ERROR "FLY_APP_VERSION must be major.minor.patch.")
-            endif()
-            set_target_properties("${FLY_PACK_TARGET}" PROPERTIES
-                FLY_FIRMWARE_PARTITION APP FLY_FIRMWARE_VERSION "${FLY_APP_VERSION}"
-                FLY_FIRMWARE_ADDRESS "${FLY_FLASH_ADDRESS}" FLY_FIRMWARE_CAPACITY "${FLY_FLASH_SIZE}")
-        endif()
+                --elf "$<TARGET_FILE:${target}>" --debug-file "${CMAKE_BINARY_DIR}/${target}.debug"
+            VERBATIM)
+        fly_add_target_memory_report("${target}")
     endif()
-
     foreach(entry IN LISTS FLY_PACK_TOOLS_CMAKE)
         include("${FLY_WORKSPACE_DIR}/${entry}")
     endforeach()
-    _fly_configure_actions("${FLY_PACK_TARGET}")
+    _fly_configure_actions("${target}")
 endfunction()

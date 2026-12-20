@@ -8,7 +8,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from action_protocol import ActionError, ID_PATTERN, endpoint, read_json
-from project_actions import Dispatcher, _endpoint_text, binding_key
+from project_actions import Dispatcher, _endpoint_text, binding_key, build_output_paths
 from vscode_project import (WORKSPACE_FOLDER, workspace_task, write_json_if_changed, write_owned_entries,
                             write_vscode_scaffold)
 
@@ -110,15 +110,15 @@ def _configuration(dispatcher, profile, provider, binding, label, address):
                     _task(stop, '--ide-stop', identifier)]
 
 
-def write_debug_configs(project, sdk, build_dir, gdb_hint, *, build_type=None, elf=None):
+def write_debug_configs(project, sdk, build_dir, gdb_hint):
     # 多个 CMake 构建目录共享一份 IDE 配置。默认构建已配置时，其他目录只写自己的动作索引。
     default = project / 'build/cmake'
     if build_dir.resolve() != default.resolve() and (default / 'actions.json').is_file():
         return
     vscode = project / '.vscode'
-    if build_type is None or elf is None:
-        index = read_json(build_dir / 'actions.json')
-        build_type, elf = index['build_type'], Path(index['elf_path'])
+    index = read_json(build_dir / 'actions.json')
+    build_type = index['build_type']
+    elf, build_debug_file = build_output_paths(index, build_dir)
     dispatcher = Dispatcher(project, sdk, build_dir=build_dir, build_type=build_type)
     debug_actions = [action for key, action in dispatcher.composition.actions.items() if key[0] == 'debug']
     artifact_path = artifact = None
@@ -144,9 +144,6 @@ def write_debug_configs(project, sdk, build_dir, gdb_hint, *, build_type=None, e
     configs = []
     tasks = []
     used_ports = set()
-    target_name = dispatcher.composition.app.data['app']['firmware_target']
-    # Project scaffold always creates a companion .debug on embedded targets.
-    build_debug_file = elf.with_name(f'{target_name}.debug')
     for action in debug_actions:
         provider = action['provider']
         for profile in action['debug_profiles']:
@@ -211,13 +208,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--project', required=True, type=Path)
     parser.add_argument('--build-dir', required=True, type=Path)
-    parser.add_argument('--build-type', required=True)
     parser.add_argument('--gdb')
-    parser.add_argument('--elf', required=True, type=Path)
     args = parser.parse_args()
     try:
         write_debug_configs(args.project.resolve(), Path(__file__).resolve().parents[2], args.build_dir,
-                            args.gdb, build_type=args.build_type, elf=args.elf)
+                            args.gdb)
     except (OSError, ValueError) as error:
         print(f'FLY VS Code: {error}', file=sys.stderr)
         return 1

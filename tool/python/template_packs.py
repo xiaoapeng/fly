@@ -185,8 +185,7 @@ def validate_board(board, path):
 
 
 def validate_app(app, path):
-    fields(app, path, "app", ("firmware_target", "config_defaults", "expected_log"), ("board_bindings",))
-    require(matches(IDENTIFIER, app["firmware_target"]), path, "Invalid app.firmware_target")
+    fields(app, path, "app", ("config_defaults", "expected_log"), ("board_bindings",))
     config_defaults(app["config_defaults"], path)
     array(app["expected_log"], path, "app.expected_log", text)
     bindings = app.get("board_bindings", {})

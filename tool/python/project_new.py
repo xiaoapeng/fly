@@ -438,20 +438,18 @@ def generate(sdk_dir, destination, name, composition, selection, defaults, copie
         write_vscode_scaffold(destination)
         (destination / "defconfig").write_text(config, encoding="utf-8")
         cmake_file = destination / "CMakeLists.txt"
-        settings = []
-        boot = ""
-        release = ""
+        firmware = boot = release = partition = ""
         if composition.board.data["board"]["target_kind"] != "host":
-            settings.append('set(FLY_FIRMWARE_NAME "${PROJECT_NAME}")')
+            firmware = 'set(FLY_FIRMWARE_NAME "${PROJECT_NAME}")\n\n'
             if mcuboot_selected(composition):
                 boot = "add_subdirectory(boot)\n"
                 release = (sdk_dir / "templates/features/mcuboot/release.cmake").read_text(encoding="utf-8")
-                settings.extend(['set(FLY_APP_VERSION "1.0.0+0")', 'set(FLY_BOOT_VERSION "1.0.0")'])
+                version = "1.0.0+0"
             else:
-                settings.append('set(FLY_APP_VERSION "0.1.0")')
-                release = 'fly_add_firmware_image(default TARGETS "${FLY_PACK_TARGET}")\n'
+                version = "0.1.0"
+                release = "fly_add_firmware_image(default TARGETS fly_app)\n"
+            partition = f'fly_target_partition(fly_app APP VERSION "{version}")\n'
         content = cmake_file.read_text(encoding="utf-8").replace("@PROJECT_NAME@", name)
-        firmware = "\n".join(settings) + "\n\n" if settings else ""
         content = content.replace("@FIRMWARE_SETTINGS@\n", firmware).replace("@BOOT_DIRECTORY@\n", boot)
         cmake_file.write_text(content.replace("@FIRMWARE_RELEASE@\n", "\n" + release if release else ""),
                               encoding="utf-8")
@@ -463,7 +461,7 @@ def generate(sdk_dir, destination, name, composition, selection, defaults, copie
         content = app_cmake.read_text(encoding="utf-8").replace("@APP_SOURCES@", sources)
         if composition.app.data.get("cmake"):
             content += 'include("${FLY_WORKSPACE_DIR}/${FLY_PACK_APP_CMAKE}")\n'
-        app_cmake.write_text(content, encoding="utf-8")
+        app_cmake.write_text(content.replace("@APP_PARTITION@", partition), encoding="utf-8")
 
         readme = destination / "README.md"
         board = composition.board

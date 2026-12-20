@@ -24,7 +24,6 @@ def fixture_composition(target_kind):
         }]}
     return SimpleNamespace(
         board=SimpleNamespace(data={'board': {'target_kind': target_kind}}),
-        app=SimpleNamespace(data={'app': {'firmware_target': 'app'}}),
         actions=actions,
     )
 
@@ -64,13 +63,17 @@ class VscodeProjectTests(unittest.TestCase):
                                              gdb=lambda _: '/usr/bin/gdb', require_tools=lambda *args: None)
                 build = project / 'build/cmake'
                 with patch('project_ide.Dispatcher', return_value=dispatcher):
-                    write_debug_configs(project, root, build, None, build_type='Release', elf=build / 'app')
+                    write_json(build / 'actions.json', {'build_type': 'Release', 'target': 'my-app.v2',
+                                                        'elf_path': str(build / 'my-app.v2.elf')})
+                    write_debug_configs(project, root, build, None)
 
             generate(original)
             tasks = read_json(original / '.vscode/tasks.json')
             bindings = original / '.vscode/fly-debug'
             baseline = set(bindings.glob('*.json'))
             self.assertEqual(len(baseline), 1)
+            self.assertEqual(read_json(next(iter(baseline)))['symbols'],
+                             [str(original / 'build/cmake' / name) for name in ('my-app.v2.elf', 'my-app.v2.debug')])
             (original / 'defconfig').write_text('# comment only\n')
             (original / 'partitions.json').write_text('{"storage": []}')
             generate(original)
@@ -116,8 +119,8 @@ class VscodeProjectTests(unittest.TestCase):
             vscode = project / '.vscode'
 
             def configure(build, kind):
-                write_json(build / 'actions.json', {'build_type': kind, 'elf_path': str(build / 'app')})
-                write_debug_configs(project, project, build, None, build_type=kind, elf=build / 'app')
+                write_json(build / 'actions.json', {'build_type': kind, 'target': 'app', 'elf_path': str(build / 'app')})
+                write_debug_configs(project, project, build, None)
                 return read_json(vscode / 'launch.json')['configurations'][0]['executable']
 
             with patch('project_ide.Dispatcher', return_value=dispatcher):
@@ -136,7 +139,7 @@ class VscodeProjectTests(unittest.TestCase):
                     (project / name).touch()
                 write_json(project / 'attach.json', {'executable': '@FLY_EXECUTABLE@'})
                 write_json(paths.cmake / 'actions.json', {
-                    'build_type': 'Debug', 'elf_path': str(paths.cmake / 'app'),
+                    'build_type': 'Debug', 'target': 'app', 'elf_path': str(paths.cmake / 'app'),
                 })
                 vscode = project / '.vscode'
                 vscode.mkdir()

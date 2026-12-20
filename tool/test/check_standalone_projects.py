@@ -196,9 +196,12 @@ def generate(sdk, project, name, board, template, *pack_options):
         raise RuntimeError(f"{project.name} selected the wrong board or APP pack")
     if any(tool in cmake for tool in ("FLY_JLINK_DEVICE", "add_jlink_image", "add_openocd_image", "RENODE")):
         raise RuntimeError(f"{project.name} coupled the application skeleton to a specific tool")
-    app_index = cmake.find("add_subdirectory(app)")
-    if app_index < 0 or cmake.find("fly_finalize_application()") < app_index:
-        raise RuntimeError(f"{project.name} must add app before calling fly_finalize_application()")
+    app_index = cmake.find("add_subdirectory(app .app)")
+    app_cmake = (project / "app/CMakeLists.txt").read_text(encoding="utf-8")
+    if app_index < 0 or not all(step in app_cmake for step in (
+            "add_executable(fly_app)", "target_link_libraries(fly_app PRIVATE fly::board fly::packages)",
+            "fly_configure_application(fly_app)")):
+        raise RuntimeError(f"{project.name} must declare and configure the application in app/")
     assembly = ("fly-packs.cmake", "FLY_PACK_SUPPORT_CMAKE", "FLY_PACK_LOG_SINKS", "FLY_PACK_TOOLS_CMAKE",
                 "fly_configure_board(", "fly_link_package_libraries(", "fly_add_target_bin(",
                 "app_configure_firmware(", "fly_add_firmware_payload(", "app_configure_actions(")
@@ -526,7 +529,7 @@ fly_add_firmware_image(bundle
     IMAGE_NAME "${FLY_FIRMWARE_NAME}"
     CHIP "${FLY_BOARD_CHIP}"
     FIRMWARE_LIST
-        "APP:${FLY_APP_VERSION}:${FLY_FLASH_ADDRESS}:0x100000:fly_app.bin"
+        "APP:0.2.7:${FLY_FLASH_ADDRESS}:0x100000:fly_app.bin"
         "BOOT:1.2.3:0x00100000:${TEST_BOOT_CAPACITY}:${boot_bin}"
     SYMBOLS APP fly_app
     DEPENDS fly_app test_bootloader
@@ -774,9 +777,9 @@ def check_frdm_project(sdk, workspace, template, build_type):
         revision = commit(project, "Change application revision", allow_empty=True)
         run(package_command, project)
         check_image(project, name, "0.1.0", revision, build_type)
-        cmake = project / "CMakeLists.txt"
+        cmake = project / "app/CMakeLists.txt"
         cmake.write_text(cmake.read_text(encoding="utf-8").replace(
-            'set(FLY_APP_VERSION "0.1.0")', 'set(FLY_APP_VERSION "0.2.7")',
+            'VERSION "0.1.0"', 'VERSION "0.2.7"',
         ), encoding="utf-8")
         run(package_command, project)
         check_image(project, name, "0.2.7", revision, build_type)
@@ -898,7 +901,7 @@ config FIXTURE_REQUIRED
                         "    if(NOT CONFIG_ARCH_FIXTURE_CAPABILITY OR NOT TARGET fixture_arch)\n"
                         '        message(FATAL_ERROR "The discovered architecture was not loaded")\n'
                         "    endif()\n"
-                        "    target_link_libraries(${target} fixture_arch)\n"
+                        "    target_link_libraries(${target} INTERFACE fixture_arch)\n"
                         "endfunction()\n"),
     }, cmake="board/board.cmake", dependencies=["support/fixture-board-shared"], board={
         "target_kind": "host" if build_type else "mcu", "chip": None if build_type else "Fixture",
@@ -913,7 +916,7 @@ config FIXTURE_REQUIRED
         "main.c": ("app/main.c", "int main(void) { return 0; }\n"),
         "biz/fixture.c": ("app/biz/fixture.c", "/* fixture business */\n"),
     }, app={
-        "firmware_target": "fixture_firmware", "expected_log": ["fixture says hello"],
+        "expected_log": ["fixture says hello"],
         "config_defaults": ["CONFIG_FIXTURE_NUMBER=@FIXTURE_NUMBER@"],
         "board_bindings": {"FIXTURE_NUMBER": {"field": "clock_hz", "type": "positive_integer"}},
     })
@@ -1055,6 +1058,9 @@ config FIXTURE_REQUIRED
     check_fixture_menu_saves(fixture, project)
     if build_type:
         run(entrypoint(project, "build", "build", build_type), project)
+        app_cmake = project / "app/CMakeLists.txt"
+        app_cmake.write_text(app_cmake.read_text(encoding="utf-8").replace("fly_app", "app"),
+                             encoding="utf-8")
     moved_arch = fixture / "arch/relocated/fixture"
     moved_arch.parent.mkdir()
     arch_dir.rename(moved_arch)
@@ -1064,7 +1070,7 @@ config FIXTURE_REQUIRED
         raise RuntimeError("Moving an architecture directory changed its saved configuration or failed to update CMake")
     if build_type:
         run(entrypoint(project, "build", "build", build_type), project)
-        check_build_outputs(fixture, project, host=True, target="fixture_firmware")
+        check_build_outputs(fixture, project, host=True, target="app")
         print("New architecture and board discovered, configured and built: PASS", flush=True)
 
     rejected = workspace / "invalid-board-app"
@@ -1171,7 +1177,7 @@ def check_gd32e535_drivers(project, build_type):
         cmake.write('''
 get_property(firmware TARGET arch-gd32e53x PROPERTY FLY_VENDOR_SOURCE_DIR)
 set(drivers "${firmware}/Firmware/GD32E53x_standard_peripheral")
-target_sources("${FLY_PACK_TARGET}" PRIVATE
+target_sources(fly_app PRIVATE
     "${drivers}/Source/gd32e53x_gpio.c"
     "${drivers}/Source/gd32e53x_rcu.c"
 )
@@ -1296,7 +1302,7 @@ def check_nanosig_rollback(sdk, project, build_type, options, original_artifact_
     shutil.copyfile(fixture, app_source / fixture.name)
     cmake = app_source / "CMakeLists.txt"
     original = cmake.read_text(encoding="utf-8")
-    cmake.write_text(original + f'\ntarget_sources("${{FLY_PACK_TARGET}}" PRIVATE {fixture.name})\n',
+    cmake.write_text(original + f'\ntarget_sources(fly_app PRIVATE {fixture.name})\n',
                      encoding="utf-8")
 
     run(entrypoint(project, "build", "build", build_type, "-j", "2"), project)

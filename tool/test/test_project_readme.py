@@ -73,7 +73,7 @@ class ProjectReadmeTests(unittest.TestCase):
         self.assertNotIn("To change the firmware layout, start in", readme)
         for expected in ("./build.sh make-img", "build.bat make-img", "final BIN", "No run tool", "app/main.c"):
             self.assertIn(expected, readme)
-        for expected in ("board/include/board/board.h", "board/include/board/log.h", 'target_sources("${FLY_PACK_TARGET}"'):
+        for expected in ("board/include/board/board.h", "board/include/board/log.h", 'target_sources(fly_app'):
             self.assertIn(expected, readme)
         for excluded in ("flash-run", "Renode", "J-Link", "debug --", "SEGGER RTT", "board/time.h", "board/boot.h"):
             self.assertNotIn(excluded, readme)

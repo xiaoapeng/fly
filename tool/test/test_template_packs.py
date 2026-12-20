@@ -33,7 +33,7 @@ class TemplateCompositionTests(unittest.TestCase):
             "core": {"id": "native", "architecture": "fixture"},
             "arch": "x64-linux", "toolchain": "fixture", "clock_hz": None, "memories": [],
         }
-        self.app = {"firmware_target": "fly_app", "config_defaults": [], "expected_log": []}
+        self.app = {"config_defaults": [], "expected_log": []}
         self.make_pack("board/fixture", board=self.board)
         self.make_pack("app/fixture", app=self.app)
 

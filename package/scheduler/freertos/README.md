@@ -1,6 +1,6 @@
 # package/scheduler/freertos — FreeRTOS-Kernel v1 integration
 
-When the scheduler choice selects FreeRTOS, this package fetches FreeRTOS-Kernel into the SDK's `dl/` cache and builds `V11.1.0` by default. Applications link the registered libraries through `fly_link_package_libraries()`. [FreeRTOS-Kernel](https://github.com/FreeRTOS/FreeRTOS-Kernel) · [RTOS selection](../../../docs/reference/rtos-choice.md)
+When the scheduler choice selects FreeRTOS, this package fetches FreeRTOS-Kernel into the SDK's `dl/` cache and builds `V11.1.0` by default. Applications link `fly::packages` or select `fly::freertos` in `target_link_libraries()`. [FreeRTOS-Kernel](https://github.com/FreeRTOS/FreeRTOS-Kernel) · [RTOS selection](../../../docs/reference/rtos-choice.md)
 
 ## Package boundary
 
@@ -24,7 +24,7 @@ The package uses generic Cortex-M architecture settings such as `ARCH_CORE`, `AR
 | `freertos-port` | OBJECT | GCC portable sources selected for the Cortex-M profile |
 | `freertos-assert` | OBJECT | Weak default implementation of `vAssertCalled()` |
 
-The four object libraries are registered with FLY. Each links to `freertos-config` with `PUBLIC` visibility so the application inherits the include directories and definitions. [Build definitions](CMakeLists.txt)
+The public target `fly::freertos` includes all four object libraries. Each links to `freertos-config` with `PUBLIC` visibility so the application inherits the include directories and definitions. [Build definitions](CMakeLists.txt)
 
 ## Configuration bridge
 

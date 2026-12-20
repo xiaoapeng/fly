@@ -5,5 +5,5 @@ function(fly_configure_board target)
         message(FATAL_ERROR "This application requires a Windows x86-64 host and its original defconfig.")
     endif()
 
-    target_sources(${target} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/target.c")
+    target_sources(${target} INTERFACE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/target.c")
 endfunction()

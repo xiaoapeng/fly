@@ -1,8 +1,7 @@
 # APP 签名
 fly_add_mcuboot_image(app_signed
-    TARGET "${FLY_PACK_TARGET}"
+    TARGET fly_app
     BOOT_TARGET fly_boot
-    VERSION "${FLY_APP_VERSION}"
 )
 
 # 工厂包和 OTA 升级包

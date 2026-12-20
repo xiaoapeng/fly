@@ -13,17 +13,17 @@ function(fly_configure_board target)
     endif()
 
     target_include_directories(${FLY_STM32_ARCH_TARGET} PRIVATE "${FLY_BOARD_DIR}/include")
-    target_include_directories(${target} PRIVATE "${FLY_BOARD_DIR}/include")
-    target_compile_definitions(${target} PRIVATE FLY_STM32_DEVICE_HEADER="${device_header}")
-    target_sources(${target} PRIVATE
+    target_include_directories(${target} INTERFACE "${FLY_BOARD_DIR}/include")
+    target_compile_definitions(${target} INTERFACE FLY_STM32_DEVICE_HEADER="${device_header}")
+    target_sources(${target} INTERFACE
         "${FLY_BOARD_DIR}/board.c"
         "${FLY_BOARD_DIR}/log.c"
         "${FLY_BOARD_DIR}/reset.c"
     )
-    target_link_libraries(${target} ${FLY_STM32_ARCH_TARGET} c m gcc)
+    _fly_link_interface(${target} ${FLY_STM32_ARCH_TARGET} c m gcc)
 
     set(linker_script "${CMAKE_CURRENT_BINARY_DIR}/${target}.ld")
     configure_file("${FLY_BOARD_DIR}/flash.ld.in" "${linker_script}" @ONLY)
-    target_link_options(${target} PRIVATE "-T${linker_script}")
-    set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${linker_script}")
+    target_link_options(${target} INTERFACE "-T${linker_script}")
+    set_property(TARGET ${target} APPEND PROPERTY INTERFACE_LINK_DEPENDS "${linker_script}")
 endfunction()

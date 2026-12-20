@@ -11,7 +11,7 @@
 示例的 `app/CMakeLists.txt` 源码登记如下。
 
 ```cmake
-target_sources(${FLY_PACK_TARGET} PRIVATE mid/console.c biz/echo.c biz/version.c)
+target_sources(fly_app PRIVATE mid/console.c biz/echo.c biz/version.c)
 ```
 
 FreeRTOS 需要为 shell 的定时器预留堆空间。FRDM-MCXN947 的 FreeRTOS + nanosig 示例在默认 4352 字节堆上只剩 80 字节，启动 shell 时会报告内存不足。已验证的示例配置使用 `CONFIG_PACKAGE_FREERTOS_TOTAL_HEAP_SIZE=6144`。

@@ -194,6 +194,13 @@ def verify_generated_signed_project(root, env, template):
     (project / "boot/product.c").write_text("int product_revision(void) { return 1; }\n", encoding="utf-8")
     with (project / "boot/CMakeLists.txt").open("a", encoding="utf-8") as boot:
         boot.write('\ntarget_sources(fly_boot PRIVATE product.c)\n')
+    entry = project / "boot/main.c"
+    source = entry.read_text(encoding="utf-8")
+    require("board_boot_run();" in source, "Missing BOOT entry")
+    entry.write_text(source.replace("board_boot_run();",
+                                    "extern int product_revision(void);\n"
+                                    "    if (product_revision() != 1) return 1;\n"
+                                    "    board_boot_run();"), encoding="utf-8")
     automatic = json.loads(build(project, env).strip().splitlines()[-1])
     check_mcuboot_warnings(project)
     historical, historical_parts, first_image = signed_release(project, "default", (1, 0, 0, 0), secret, env)
@@ -226,17 +233,24 @@ def verify_generated_signed_project(root, env, template):
     if template == TEMPLATES[0]:
         cmake = project / "CMakeLists.txt"
         original = cmake.read_text(encoding="utf-8")
+        raw = original.replace("TARGETS fly_boot app_signed", "TARGETS fly_boot fly_app")
+        cmake.write_text(raw, encoding="utf-8")
+        failure = run(["cmake", "-S", ".", "-B", "build/cmake"], cwd=project, env=env, expected_failure=True)
+        require("requires transformation" in failure, "Unsigned APP was not rejected")
         conflicting = original.replace("BOOT_TARGET fly_boot", "BOOT_TARGET fly_boot SLOT_SIZE 0x1234")
         cmake.write_text(conflicting, encoding="utf-8")
         failure = run(["cmake", "-S", ".", "-B", "build/cmake"], cwd=project, env=env, expected_failure=True)
         require("SLOT_SIZE is provided by BOOT target" in failure, "Ambiguous layout was not diagnosed")
-        updated = original.replace('set(FLY_APP_VERSION "1.0.0+0")', 'set(FLY_APP_VERSION "1.2.3+4")')
-        cmake.write_text(updated, encoding="utf-8")
+        cmake.write_text(original, encoding="utf-8")
+        app_file = project / "app/CMakeLists.txt"
+        boot_file = project / "boot/CMakeLists.txt"
+        app_original = app_file.read_text(encoding="utf-8")
+        boot_original = boot_file.read_text(encoding="utf-8")
+        app_file.write_text(app_original.replace('VERSION "1.0.0+0"', 'VERSION "1.2.3+4"'), encoding="utf-8")
         build(project, env, "--no-export")
         _, parts, signed = signed_release(project, "default", (1, 2, 3, 4), secret, env)
         require(parts["BOOT"]["version"] == "v1.0.0", "APP version changed BOOT metadata")
-        cmake.write_text(updated.replace('set(FLY_BOOT_VERSION "1.0.0")', 'set(FLY_BOOT_VERSION "1.0.1")'),
-                         encoding="utf-8")
+        boot_file.write_text(boot_original.replace('VERSION "1.0.0"', 'VERSION "1.0.1"'), encoding="utf-8")
         build(project, env, "--no-export")
         _, parts, again = signed_release(project, "default", (1, 2, 3, 4), secret, env)
         require(parts["BOOT"]["version"] == "v1.0.1" and signed == again,
@@ -244,7 +258,8 @@ def verify_generated_signed_project(root, env, template):
         build(project, env, "app-only", "--no-export")
         _, _, app_only = signed_release(project, "app-only", (1, 2, 3, 4), secret, env)
         require(app_only == signed, "APP-only package ignored project version")
-        cmake.write_text(original, encoding="utf-8")
+        app_file.write_text(app_original, encoding="utf-8")
+        boot_file.write_text(boot_original, encoding="utf-8")
         verify_layout_overrides(project, env, secret)
 
     # Force historical export to recreate the provider ZIP without the private key.
@@ -271,6 +286,10 @@ def verify_renode_boot(root, env, renode):
     project = root / "signed-sim"
     run([SDK / "fly.sh", "new", project.name, "--board", BOARD, "--template", TEMPLATES[0],
          "--mcuboot", "--pack", "tool/renode", "--output", project], cwd=root, env=env)
+    entry = project / "boot/main.c"
+    source = entry.read_text(encoding="utf-8")
+    entry.write_text('#include "boot_log.h"\n' + source.replace(
+        "board_boot_run();", 'boot_log_write("[BOOT] Product startup\\n");\n    board_boot_run();'), encoding="utf-8")
     build(project, env, "--no-export")
     secret = (project / ".fly-dev-keys/private.pem").read_bytes()
     manifest, _, _ = signed_release(project, "default", (1, 0, 0, 0), secret, env)
@@ -279,11 +298,12 @@ def verify_renode_boot(root, env, renode):
                cwd=project, env=env)
     replay = run(["./build.sh", "log", *options], cwd=project, env=env)
     for output in (live, replay):
+        product = output.find("[BOOT] Product startup")
         verified = output.find("[BOOT] SHA-256 and ECDSA-P256 verified")
         jump = output.find("[BOOT] Jumping to APP at 0x00010400")
         beats = list(re.finditer(r"^\[\s*\d+\.\d+\]\s+\[\s*SYS\]\s+heartbeat$", output, re.MULTILINE))
-        require(len(beats) >= 2 and 0 <= verified < jump < beats[0].start(),
-                f"Expected BOOT verification and jump followed by APP heartbeats:\n{output[-3000:]}")
+        require(len(beats) >= 2 and 0 <= product < verified < jump < beats[0].start(),
+                f"Expected custom BOOT entry, verification and jump followed by APP heartbeats:\n{output[-3000:]}")
     build(project, env, "app-only", "--no-export")
     output = run(["./build.sh", "flash-run", "app-only", "--via", "renode", "--tool", f"renode={renode}",
                   "--duration-ms", "100"], cwd=project, env=env, expected_failure=True)

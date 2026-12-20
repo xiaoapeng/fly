@@ -15,7 +15,7 @@ from build_reporting import archive_file, artifact_summary, package_choices, run
 from cmake_package_targets import configured_package_targets, request as request_package_targets
 from user_guidance import BuildOutput, app_path, build_command, emit, enabled
 from project_actions import (Dispatcher, binding_key, build_tree_lock, choose_profile, file_lock, parse_endpoint,
-                             read_build_elf, verify_build_symbols)
+                             read_build_outputs, verify_build_symbols)
 from project_ide import debug_fragment
 
 
@@ -193,13 +193,11 @@ def _report_export_failure(paths, manifest, disposition):
 
 def _build_elf(paths, build_type, dispatcher):
     try:
-        elf = read_build_elf(dispatcher.composition, paths.cmake, build_type)
+        elf, debug_file = read_build_outputs(dispatcher.composition, paths.cmake, build_type)
     except (OSError, KeyError, TypeError, ValueError) as error:
         raise ActionError('SYMBOLS_UNAVAILABLE', f'{error} — run ./build.sh build {build_type} first.') from error
     if not elf.is_file():
         raise ActionError('SYMBOLS_UNAVAILABLE', f'{elf} does not exist. Build {build_type} first.')
-    target_name = dispatcher.composition.app.data['app']['firmware_target']
-    debug_file = elf.parent / f'{target_name}.debug'
     debug_file = debug_file if debug_file.is_file() else None
     verify_build_symbols(paths.project, build_type, elf, debug_file)
     return elf, debug_file

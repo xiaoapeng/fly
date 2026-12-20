@@ -40,19 +40,20 @@ cd ../fly-project/signed-sim
 
 ## 查看启动与发布目标
 
-在应用根 `CMakeLists.txt` 查看启动、业务和发布的顺序。[boot/CMakeLists.txt](../../templates/features/mcuboot/CMakeLists.txt) 调用 SDK 引擎加载板卡适配，用 `boot/public.pem` 建立 `fly_boot` 的信任配置。启动入口由板卡提供，工程无需另写 `boot/main.c`。业务入口是 `app/main.c`。
+应用根 `CMakeLists.txt` 依次引入 APP、BOOT，再签名和打包。APP 和 BOOT 在各自的子目录中创建目标、绑定分区并设置版本。
 
 ```cmake
+add_subdirectory(app .app)
 add_subdirectory(boot)
-add_subdirectory(app)
-fly_finalize_application()
 
-fly_add_mcuboot_image(app_signed TARGET "${FLY_PACK_TARGET}" BOOT_TARGET fly_boot VERSION "${FLY_APP_VERSION}")
+fly_add_mcuboot_image(app_signed TARGET fly_app BOOT_TARGET fly_boot)
 fly_add_firmware_image(default TARGETS fly_boot app_signed)
 fly_add_firmware_image(app-only TARGETS app_signed)
 ```
 
-`fly_app` 提供可调试的应用 ELF，`app_signed` 按 `fly_boot` 的布局和信任配置生成签名镜像。`default` 和 `app-only` 复用这份镜像。修改发布版本时，编辑根目录中的 `FLY_APP_VERSION` 和 `FLY_BOOT_VERSION`。
+[boot/CMakeLists.txt](../../templates/features/mcuboot/CMakeLists.txt) 创建 `fly_boot`，通过 `fly_configure_mcuboot()` 配置板卡适配和信任公钥 `boot/public.pem`。`app_signed` 读取 `fly_app` 的分区和版本以及 `fly_boot` 的布局和信任配置。`default` 和 `app-only` 复用这份签名镜像。
+
+在 [boot/main.c](../../templates/features/mcuboot/main.c) 的 `board_boot_run()` 前添加启动逻辑。新增源码可在 `boot/CMakeLists.txt` 中用 `target_sources(fly_boot PRIVATE product.c)` 加入。进入 `main()` 时已完成 BOOT 的数据段初始化和日志准备，尚未执行 APP 的板卡初始化或启动调度器。保留末尾的 `board_boot_run()`，由它处理升级、回滚、镜像校验和跳转。若 `main()` 返回，BOOT 停机。更改 BOOT 代码后重新生成并安装完整包，再用匹配该 BOOT 的 APP 单包。
 
 ## 配置分区大小
 
@@ -109,12 +110,12 @@ FRDM 的两个 Bank 各有 1024 KiB。先扣除第一个 Bank 的 BOOT，再从�
 
 `default` 与 `app-only` 共用一个签名目标。要发布同一版本的多份产物，保留同一次构建及缓存，并对照两个清单中 APP 的 `bin.sha256`。重复签名可能改变文件摘要，请直接复用已发布归档的签名字节。直接烧录主槽会跳过试启动。工程和离线烧录校验待写的文件，APP-only 还会读取板上 BOOT 核对摘要。两条入口都按归档执行写入，设备正在升级时请先用当前应用的升级接口查询状态，按需要完成确认或回退。
 
-在应用根目录的 `CMakeLists.txt` 中分别设置两个产品版本，修改后重新运行 `./build.sh make-img`。
+修改对应 `fly_target_partition()` 调用中的 `VERSION` 参数，修改后重新运行 `./build.sh make-img`。
 
-- `FLY_APP_VERSION` 默认是 `1.0.0+0`，使用 `MAJOR.MINOR.REVISION+BUILD`。完整包和 APP 单包共用这个签名镜像版本。
-- `FLY_BOOT_VERSION` 默认是 `1.0.0`，使用三段数字。它标记完整包中的 BOOT 发布版本，仅修改该值不会改变 BOOT 二进制或 MCUboot 上游版本。
+- `app/CMakeLists.txt` 中的 APP 版本默认是 `1.0.0+0`，使用 `MAJOR.MINOR.REVISION+BUILD`。完整包和 APP 单包共用这个签名镜像版本。
+- `boot/CMakeLists.txt` 中的 BOOT 版本默认是 `1.0.0`，使用三段数字。它标记完整包中的 BOOT 发布版本，仅修改该值不会改变 BOOT 二进制或 MCUboot 上游版本。
 
-自动化发布可用同名环境变量覆盖签名 APP 版本。构建目录会缓存该值，撤销环境变量后继续使用上次配置的版本。发布前核对本次生成的 `manifest.json` 中 APP 分区的 `version`。
+自动化发布可用环境变量 `FLY_APP_VERSION`覆盖签名 APP 版本。构建目录会缓存该值，撤销环境变量后继续使用上次配置的版本。发布前核对本次生成的 `manifest.json` 中 APP 分区的 `version`。
 
 ```sh
 FLY_APP_VERSION=2.0.0+0 ./build.sh make-img
@@ -125,7 +126,7 @@ set "FLY_APP_VERSION=2.0.0+0"
 build.bat make-img
 ```
 
-要恢复根 `CMakeLists.txt` 中的版本，先清除环境变量（在 POSIX Shell 执行 `unset FLY_APP_VERSION`，在 Windows 命令提示符执行 `set "FLY_APP_VERSION="`）。在已有构建目录的应用根目录执行 `cmake -S . -B build/cmake -U FLY_APP_VERSION`，再运行打包命令。默认模板的 APP 版本应恢复为 `v1.0.0+0`。
+要恢复 `app/CMakeLists.txt` 中的版本，先清除环境变量（在 POSIX Shell 执行 `unset FLY_APP_VERSION`，在 Windows 命令提示符执行 `set "FLY_APP_VERSION="`）。在已有构建目录的应用根目录执行 `cmake -S . -B build/cmake -U FLY_APP_VERSION`，再运行打包命令。默认模板的 APP 版本应恢复为 `v1.0.0+0`。
 
 ## 试启动、确认和回退
 

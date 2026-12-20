@@ -29,7 +29,6 @@
   ],
   "app": {
     "config_defaults": [],
-    "firmware_target": "fly_app",
     "expected_log": [
       "heartbeat"
     ]

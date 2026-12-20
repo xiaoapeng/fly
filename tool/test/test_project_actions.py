@@ -33,7 +33,7 @@ class ActionContracts(unittest.TestCase):
             'arch': 'dummy', 'toolchain': 'arm-none-eabi-gcc',
             'clock_hz': 1000, 'memories': [{'id': 'app', 'kind': 'flash', 'address': 0, 'size': 4096}],
         })
-        self.make_pack('app/dummy', app={'config_defaults': [], 'expected_log': [], 'firmware_target': 'fly_app'})
+        self.make_pack('app/dummy', app={'config_defaults': [], 'expected_log': []})
         def handler(name, provider, inputs, profiles=None):
             script = f'tool/packs/tool/{provider}/actions.py'
             action = {'name': name, 'provider': provider, 'handler': script, 'inputs': inputs,
@@ -104,19 +104,19 @@ class ActionContracts(unittest.TestCase):
         rules, _ = project_fingerprints(self.root)
         cache.write_text(f'FLY_PROJECT_RULES_HASH:INTERNAL={rules}\n')
         self.assertTrue(action_index_changed(paths, 'Release'))
-        write_index(self.root, paths.cmake, 'Release', paths.cmake / 'fly_app')
+        write_index(self.root, paths.cmake, 'Release', 'fly_app', paths.cmake / 'fly_app')
         index = paths.cmake / 'actions.json'
         release = read_json(index)
         self.assertNotIn('fingerprint', release)
         other = self.root / 'alt'
-        write_index(self.root, other, 'Debug', other / 'fly_app')
+        write_index(self.root, other, 'Debug', 'fly_app', other / 'fly_app')
         self.assertEqual(read_json(index), release)
         self.assertFalse((paths.generated / 'actions.json').exists())
         self.assertFalse(action_index_changed(paths, 'Release'))
         self.assertTrue(action_index_changed(paths, 'Debug'))
         for field, value in (('build_dir', str(other)), ('build_type', 'Debug'), ('actions', []),
                              ('defaults', {'log': 'dummy'}), ('elf_path', str(other / 'fly_app')),
-                             ('elf_path', str(paths.cmake / 'other'))):
+                             ('target', 'other'), ('elf_path', str(paths.cmake / 'other'))):
             with self.subTest(field=field, value=value):
                 write_json(index, {**release, field: value})
                 self.assertTrue(action_index_changed(paths, 'Release'))
@@ -146,7 +146,7 @@ class ActionContracts(unittest.TestCase):
         write_json(self.root / 'fly.project.json', project)
         cache = paths.cmake / 'CMakeCache.txt'
         configure()
-        write_index(self.root, paths.cmake, 'Release', paths.cmake / 'fly_app')
+        write_index(self.root, paths.cmake, 'Release', 'fly_app', paths.cmake / 'fly_app')
         self.assertFalse(action_index_changed(paths, 'Release'))
 
         original = script.stat().st_mtime_ns
