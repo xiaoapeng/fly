@@ -19,13 +19,13 @@ def build_flags(args):
     return [flag for flag in args if flag.startswith("-O") or flag in ("-g", "-DNDEBUG")]
 
 
-def check(project, config, override=None):
+def check(project, config, override=None, *, extra=(), warnings=APP_WARNINGS, ipo=None):
     build = project / "build/cmake"
     key = f"CMAKE_C_FLAGS_{config.upper()}"
     command = ["cmake", "-S", ".", "-B", build, f"-DCMAKE_BUILD_TYPE={config}", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]
     if override:
         command.append(f"-D{key}={override}")
-    run(command, project)
+    run([*command, *extra], project)
     flags = shlex.split(get_cmake_cache_value(build, "CMAKE_C_FLAGS"))
     flags += shlex.split(override or DEFAULTS[config])
     expected = build_flags(flags)
@@ -37,12 +37,12 @@ def check(project, config, override=None):
         args = shlex.split(entry["command"])
         options = build_flags(args)
         lto = any(flag.startswith("-flto") for flag in args) and "-fno-lto" not in args
-        if lto != (config == "MinSizeRel"):
+        if lto != ((config == "MinSizeRel") if ipo is None else ipo):
             raise RuntimeError(f"{project.name} {config} {source}: unexpected LTO state {lto}")
-        warnings = APP_WARNINGS.intersection(args)
-        if options != expected or warnings != (APP_WARNINGS if source in APPLICATION else set()):
+        actual = (APP_WARNINGS | {"-Wshadow"}).intersection(args)
+        if options != expected or actual != (warnings if source in APPLICATION else set()):
             raise RuntimeError(f"{project.name} {config} {source}: expected build flags {expected} and "
-                               f"application warnings only on application sources, got {options} and {sorted(warnings)}")
+                               f"application warnings only on application sources, got {options} and {sorted(actual)}")
         checked.add(source)
     if checked != SOURCES:
         raise RuntimeError(f"{project.name} {config}: missing compile commands for {SOURCES - checked}")
@@ -58,3 +58,12 @@ if __name__ == "__main__":
                 check(app, build_type)
             check(app, "Debug", "-O1")
             check(app, "Release", "-O1 -g -DNDEBUG")
+            ipo = "CMAKE_INTERPROCEDURAL_OPTIMIZATION_DEBUG"
+            check(app, "Debug", "-O1", extra=[f"-D{ipo}=ON"], ipo=True)
+            cmake = app / "CMakeLists.txt"
+            text = cmake.read_text(encoding="utf-8")
+            start = text.index("set(APP_WARNING_OPTIONS")
+            end = text.index(")", start)
+            for options in ("-Wshadow", ""):
+                cmake.write_text(text[:start] + "set(APP_WARNING_OPTIONS " + options + text[end:], encoding="utf-8")
+                check(app, "Debug", extra=["-UCMAKE_C_FLAGS_DEBUG", f"-U{ipo}"], warnings=set(options.split()))

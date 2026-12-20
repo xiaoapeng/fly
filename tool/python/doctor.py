@@ -640,8 +640,7 @@ def _run(sdk, project, options, sdk_info=None, *, build_python=None):
         selected = None
         if project:
             try:
-                for file in ('CMakeLists.txt', 'Kconfig', 'app/CMakeLists.txt', 'tool/cmake/app-sdk.cmake',
-                             'tool/cmake/app-tools.cmake'):
+                for file in ('CMakeLists.txt', 'Kconfig', 'app/CMakeLists.txt', 'tool/cmake/app-sdk.cmake'):
                     if not (project / file).is_file():
                         raise ValueError(f'installed project file is missing: {project / file}')
                 build_type = get_cmake_cache_value(paths.cmake, 'CMAKE_BUILD_TYPE') or 'Release'

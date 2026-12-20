@@ -29,3 +29,5 @@ add_custom_target(package_update_show_list
     COMMAND ${CMAKE_COMMAND} -E cat "${MERGED_INFO_FILE}"
     VERBATIM
 )
+
+include("${FLY_TOP_DIR}/cmake/application.cmake")

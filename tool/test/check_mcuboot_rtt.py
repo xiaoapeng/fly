@@ -72,8 +72,9 @@ def prepare_app(root):
     rtt, = {Path(c["file"]).parent for c in commands if Path(c["file"]).name == "SEGGER_RTT.c"}
     cmake = app / "CMakeLists.txt"
     text = cmake.read_text()
-    start = text.index("    fly_add_firmware_image(default")
-    cmake.write_text(text[:start] + PACKAGE + text[text.index("endif()", start):])
+    finalize = "fly_finalize_application()"
+    require(text.count(finalize) == 1, "missing application finalization")
+    cmake.write_text(text.replace(finalize, f"function(app_configure_firmware)\n{PACKAGE}endfunction()\n\n{finalize}"))
     return app, rtt
 
 

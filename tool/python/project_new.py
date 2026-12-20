@@ -438,13 +438,16 @@ def generate(sdk_dir, destination, name, composition, selection, defaults, copie
         write_vscode_scaffold(destination)
         (destination / "defconfig").write_text(config, encoding="utf-8")
         cmake_file = destination / "CMakeLists.txt"
-        versions = 'set(FLY_APP_VERSION "0.1.0")'
-        if mcuboot_selected(composition):
-            versions = 'set(FLY_APP_VERSION "1.0.0+0")\nset(FLY_BOOT_VERSION "1.0.0")'
-        elif composition.board.data["board"]["target_kind"] == "host":
-            versions = ""
+        settings = []
+        if composition.board.data["board"]["target_kind"] != "host":
+            settings.append('set(FLY_FIRMWARE_NAME "${PROJECT_NAME}")')
+            if mcuboot_selected(composition):
+                settings.extend(['set(FLY_APP_VERSION "1.0.0+0")', 'set(FLY_BOOT_VERSION "1.0.0")'])
+            else:
+                settings.append('set(FLY_APP_VERSION "0.1.0")')
         content = cmake_file.read_text(encoding="utf-8").replace("@PROJECT_NAME@", name)
-        cmake_file.write_text(content.replace("@FIRMWARE_VERSIONS@", versions), encoding="utf-8")
+        firmware = "\n".join(settings) + "\n\n" if settings else ""
+        cmake_file.write_text(content.replace("@FIRMWARE_SETTINGS@\n", firmware), encoding="utf-8")
 
         # 只在创建时写出选中模块。此后增删源码完全由用户维护。
         app_cmake = destination / "app/CMakeLists.txt"

@@ -196,8 +196,14 @@ def generate(sdk, project, name, board, template, *pack_options):
         raise RuntimeError(f"{project.name} selected the wrong board or APP pack")
     if any(tool in cmake for tool in ("FLY_JLINK_DEVICE", "add_jlink_image", "add_openocd_image", "RENODE")):
         raise RuntimeError(f"{project.name} coupled the application skeleton to a specific tool")
-    if "fly_add_firmware_image(" not in cmake or "fly_add_firmware_payload(" in cmake:
-        raise RuntimeError(f"{project.name} must declare its firmware with fly_add_firmware_image()")
+    app_index = cmake.find("add_subdirectory(app)")
+    if app_index < 0 or cmake.find("fly_finalize_application()") < app_index:
+        raise RuntimeError(f"{project.name} must add app before calling fly_finalize_application()")
+    assembly = ("fly-packs.cmake", "FLY_PACK_SUPPORT_CMAKE", "FLY_PACK_LOG_SINKS", "FLY_PACK_TOOLS_CMAKE",
+                "fly_configure_board(", "fly_link_package_libraries(", "fly_add_target_bin(",
+                "fly_add_firmware_image(", "fly_add_firmware_payload(", "app_configure_actions(")
+    if any(step in cmake for step in assembly) or (project / "tool/cmake/app-tools.cmake").exists():
+        raise RuntimeError(f"{project.name} copied SDK assembly into the application")
     # 只校验当前组合应安装的文件，避免要求所有入口变体同时存在。
     load_project(project)
 
