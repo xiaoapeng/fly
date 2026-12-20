@@ -78,7 +78,7 @@ J-Link 工具包的 `assets/` 存放 SDK 随附的 Git LFS 二进制。生成应
 
 工具包可用 `discovery.label` 和有序的 `discovery.candidates` 声明 SDK 的离线工具发现。候选项的 `root` 为 `path`、`home`、`system` 或 `pack`，分别对应 PATH、用户目录、系统根目录和 SDK 工具包目录。填写文件 `path`，可用 `system` 或 `machines` 限定平台。诊断只检查本地文件与执行权限，包内的 Git LFS 指针不算已安装的程序。
 
-动作可声明 `offline_check`。只有经过审定并登记在 SDK `tools/python/doctor-audited-packs.json` 的工具包才会执行限时的本机检查。其他扩展仍可声明用于 SDK 总览的文件候选项。运行提示来自 `flash-run` 动作的 `run_hint`。日志包可声明 `log_sink.symbol`，供烧写后检查相应归档是否包含日志实现。
+动作可声明 `offline_check`。只有经过审定并登记在 SDK `tools/python/doctor-audited-packs.json` 的工具包才会执行限时的本机检查。其他扩展仍可声明用于 SDK 总览的文件候选项。运行提示来自 `flash-run` 动作的 `run_hint`。打包后的 `check` 请求可携带与执行相同的 `artifact` 输入（清单路径和固件 ID）。工具应复用运行时的固件兼容性判断，不兼容时通过 `missing` 说明原因。独立环境检查仍使用 `none` 输入，无需先打包。日志包可声明 `log_sink.symbol`，供烧写后检查相应归档是否包含日志实现。
 
 ### Renode 验证
 

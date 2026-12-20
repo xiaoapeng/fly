@@ -36,6 +36,8 @@ Windows 运行 `build.bat setup` 和 `build.bat build Debug`。`setup` 将锁定
 
 旧版工具可能在 CMake 缓存或 VS Code 配置中自动写入 `FLY_SDK_DIR`。迁移后，清除这类自动生成的设置再配置。显式使用 `-DFLY_SDK_DIR=/path/to/fly` 的应用可用该参数继续指定所需 SDK。
 
+已生成的 Renode 工程要使用打包后的固件兼容性提示，请对照相同组合的新工程同步 `tools/packs/tool/renode/actions.py`。保留自定义脚本时，若脚本与 SDK 审定版本不同，运行提示会标明无法核实。普通 FRDM-MCXN947 工程可以移除 `partitions.json` 中未使用的 `boot` 和 `slot`，保留原有 `storage`。使用 MCUboot 的工程保留全部字段。
+
 ### 迁移工程工具目录
 
 如果应用仍有 `tool/`，升级到使用 `tools/` 的 SDK 时需要同步更新工程副本。先保存自定义文件，用目标 SDK 在临时目录生成相同组合的工程。MCUboot 工程沿用原签名密钥。

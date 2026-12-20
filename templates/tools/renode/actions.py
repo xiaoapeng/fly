@@ -291,6 +291,12 @@ def _debug(request, session, manifest, model, pack):
     )
 
 
+def _incompatible_image(manifest):
+    if boot_requirement(manifest) is not None:
+        return "Renode has no installed BOOT. Use the full BOOT + APP package."
+    return None
+
+
 def action(request, session):
     operation = request["operation"]
     if operation == "stop":
@@ -302,10 +308,17 @@ def action(request, session):
             missing.append({"id": TOOL_ID, "message": "Install Renode or set the renode tool path"})
         if not model.is_file() and request["action"] != "log":
             missing.append({"id": "model", "message": f"Model not found: {model}"})
+        if request["input"]["kind"] == "artifact":
+            _, manifest = validate_artifact(request)
+            reason = _incompatible_image(manifest)
+            if reason:
+                missing.append({"id": "boot", "message": reason})
         return {"available": not missing, "missing": missing}
     artifact, manifest = validate_artifact(request)
-    if request["action"] in ("flash-run", "debug") and boot_requirement(manifest) is not None:
-        raise ProviderError("INCOMPATIBLE_TARGET", "Renode has no installed BOOT. Use the full BOOT + APP package.")
+    if request["action"] in ("flash-run", "debug"):
+        reason = _incompatible_image(manifest)
+        if reason:
+            raise ProviderError("INCOMPATIBLE_TARGET", reason)
     if request["action"] == "flash-run":
         return _run(request, artifact, manifest, model)
     if request["action"] == "log":

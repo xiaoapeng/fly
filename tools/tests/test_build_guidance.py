@@ -153,8 +153,10 @@ class GuidanceTests(unittest.TestCase):
                     stdout.isatty = lambda: terminals[0]
                     stderr.isatty = lambda: terminals[1]
                     with patch('sys.stdout', stdout), patch('sys.stderr', stderr):
-                        execute(paths, args, cache=lambda *args: None, configure=lambda *args, **kwargs: None,
-                                build_target=build_target)
+                        execute(paths, args, cache=lambda *_: 'Debug' if no_rebuild else None,
+                                configure=lambda *args, **kwargs: None, build_target=build_target)
+                    if no_rebuild:
+                        self.assertEqual(dispatcher.return_value.build_type, 'Release')
                     if legacy_receipt:
                         fallback.assert_called_once_with(manifest, artifact)
                     else:
@@ -249,10 +251,11 @@ class GuidanceTests(unittest.TestCase):
 
     @patch('build_reporting.enabled', return_value=True)
     @patch('user_guidance.enabled', return_value=True)
-    @patch('build_reporting._check_ready', return_value={'available': True, 'missing': []})
+    @patch('doctor.check_offline', return_value={'available': True, 'missing': []})
     def test_run_choices_are_bound_to_this_archive(self, check, _, __):
         path = Path('/tmp/fixture')
         artifact = path / 'archive A' / 'manifest.json'
+        input_data = {'kind': 'artifact', 'manifest_path': str(artifact), 'artifact_id': 'a' * 64}
         simulation = {'name': 'flash-run', 'provider': 'virtual', 'help': 'sim',
                       'run_hint': {'label': 'Simulate', 'duration_ms': 6000}}
         hardware = {'name': 'flash-run', 'provider': 'probe', 'help': 'write',
@@ -262,11 +265,22 @@ class GuidanceTests(unittest.TestCase):
         dispatcher = SimpleNamespace(project=path, composition=composition, tools={})
         buf = io.StringIO()
         with patch('sys.stderr', buf):
-            run_hints(dispatcher, 'other', artifact)
+            run_hints(dispatcher, 'other', input_data)
+        self.assertEqual([call.kwargs['input_data'] for call in check.call_args_list], [input_data, input_data])
         text = buf.getvalue()
         self.assertIn('Choose a run provider', text)
         self.assertEqual(text.count('archive A'), 2)
         self.assertIn('--via virtual --duration-ms 6000 --artifact', text)
+        self.assertIn('--via probe --artifact', text)
+
+        check.side_effect = [{'available': False, 'missing': [{'message': 'incompatible image'}]},
+                             {'available': True, 'missing': []}]
+        with patch('sys.stderr', new_callable=io.StringIO) as buf:
+            run_hints(dispatcher, 'other', input_data)
+        text = buf.getvalue()
+        self.assertIn('virtual · incompatible image', text)
+        self.assertNotIn('--via virtual', text)
+        self.assertNotIn('Choose a run provider', text)
         self.assertIn('--via probe --artifact', text)
 
     @patch('build_reporting.enabled', return_value=True)
@@ -281,7 +295,8 @@ class GuidanceTests(unittest.TestCase):
         dispatcher = SimpleNamespace(project=root, composition=composition, tools={}, select=lambda name: probe)
         buf = io.StringIO()
         with patch('sys.stderr', buf):
-            run_hints(dispatcher, 'default', root / 'image/A/manifest.json')
+            run_hints(dispatcher, 'default', {'kind': 'artifact', 'artifact_id': 'b' * 64,
+                                              'manifest_path': str(root / 'image/A/manifest.json')})
         self.assertIn('probe · program missing', buf.getvalue())
         self.assertNotIn('--via', buf.getvalue())
         self.assertNotIn('virtual', buf.getvalue())

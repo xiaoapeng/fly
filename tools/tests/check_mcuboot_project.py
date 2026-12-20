@@ -18,6 +18,8 @@ from check_compile_options import check_mcuboot_warnings
 SDK = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(SDK / "tools/python"))
 import firmware_payload as payload
+from doctor import check_offline
+from project_actions import Dispatcher
 
 
 BOARD = "frdm-mcxn947-core0"
@@ -282,6 +284,14 @@ def verify_generated_signed_project(root, env, template):
           flush=True)
 
 
+def package_and_check_renode(dispatcher, env, target):
+    output = build(dispatcher.project, env, target, "--no-export")
+    artifact = json.loads(output.strip().splitlines()[-1])
+    action = dispatcher.select("flash-run", "renode")
+    return check_offline(dispatcher, action, target=target, input_kind="artifact",
+                         input_data={key: artifact[key] for key in ("kind", "manifest_path", "artifact_id")})
+
+
 def verify_renode_boot(root, env, renode):
     project = root / "signed-sim"
     run([SDK / "fly.sh", "new", project.name, "--board", BOARD, "--template", TEMPLATES[0],
@@ -290,7 +300,9 @@ def verify_renode_boot(root, env, renode):
     source = entry.read_text(encoding="utf-8")
     entry.write_text('#include "boot_log.h"\n' + source.replace(
         "board_boot_run();", 'boot_log_write("[BOOT] Product startup\\n");\n    board_boot_run();'), encoding="utf-8")
-    build(project, env, "--no-export")
+    dispatcher = Dispatcher(project, SDK, build_type=BUILD_TYPE, tools={"renode": str(renode)})
+    ready = package_and_check_renode(dispatcher, env, "default")
+    require(ready["available"], f"Expected Renode to accept BOOT + APP: {ready}")
     secret = (project / ".fly-dev-keys/private.pem").read_bytes()
     manifest, _, _ = signed_release(project, "default", (1, 0, 0, 0), secret, env)
     options = ["--via", "renode", "--artifact", manifest]
@@ -304,7 +316,9 @@ def verify_renode_boot(root, env, renode):
         beats = list(re.finditer(r"^\[\s*\d+\.\d+\]\s+\[\s*SYS\]\s+heartbeat$", output, re.MULTILINE))
         require(len(beats) >= 2 and 0 <= product < verified < jump < beats[0].start(),
                 f"Expected custom BOOT entry, verification and jump followed by APP heartbeats:\n{output[-3000:]}")
-    build(project, env, "app-only", "--no-export")
+    ready = package_and_check_renode(dispatcher, env, "app-only")
+    require(not ready["available"] and any("no installed BOOT" in item["message"] for item in ready["missing"]),
+            f"Expected Renode to reject APP-only before launch: {ready}")
     output = run(["./build.sh", "flash-run", "app-only", "--via", "renode", "--tool", f"renode={renode}",
                   "--duration-ms", "100"], cwd=project, env=env, expected_failure=True)
     require("no installed BOOT" in output, f"Unexpected APP-only diagnostic: {output[-1000:]}")

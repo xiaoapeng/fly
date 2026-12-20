@@ -87,16 +87,16 @@ def artifact_summary(project, artifact, path, disposition, started, output=None,
         archive_file('Common firmware ZIP', zip_path)
 
 
-def _check_ready(dispatcher, action, target, kind):
+def _check_ready(dispatcher, action, target, kind, input_data=None):
     from doctor import check_offline
 
     try:
-        return check_offline(dispatcher, action, target=target, input_kind=kind)
+        return check_offline(dispatcher, action, target=target, input_kind=kind, input_data=input_data)
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
 
 
-def run_hints(dispatcher, target, artifact_path):
+def run_hints(dispatcher, target, input_data):
     if not enabled():
         return
     actions = dispatcher.composition.actions
@@ -107,26 +107,31 @@ def run_hints(dispatcher, target, artifact_path):
     default = dispatcher.composition.defaults.get('flash-run')
     if default:
         candidates = [dispatcher.select('flash-run')]
-    elif len(candidates) > 1:
-        emit('Choose a run provider for this package.')
+    ready = []
     for action in candidates:
         provider = action['provider']
-        availability = _check_ready(dispatcher, action, target, 'artifact')
+        availability = _check_ready(dispatcher, action, target, 'artifact', input_data)
         if availability is None or not availability['available']:
             if availability is None:
                 emit(f'{provider} · readiness unverified')
             else:
                 for missing in availability['missing']:
                     emit(f'{provider} · {missing["message"]}')
-            _show_command('Check run providers', 'flash-run', '--list')
             continue
+        ready.append(action)
+    if not ready:
+        _show_command('Check run providers', 'flash-run', '--list')
+    elif len(ready) > 1:
+        emit('Choose a run provider for this package.')
+    for action in ready:
+        provider = action['provider']
         hint = action.get('run_hint', {})
         label = hint.get('label', action['help'])
         args = ['flash-run', '--via', provider]
         if 'duration_ms' in hint:
             args.extend(('--duration-ms', hint['duration_ms']))
             label += f' for {hint["duration_ms"] / 1000:g} seconds of virtual time'
-        args.extend(('--artifact', app_path(dispatcher.project, artifact_path)))
+        args.extend(('--artifact', app_path(dispatcher.project, input_data['manifest_path'])))
         for name, path in dispatcher.tools.items():
             args.extend(('--tool', f'{name}={path}'))
         _show_command(label, *args)
