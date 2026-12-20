@@ -80,7 +80,7 @@ my-app/
 │   ├── include/board/              当前配置可用的板级接口
 │   ├── time.c / flash.c            按板卡和配置提供
 │   └── *.ld 或 *.ld.in             板卡自带的链接脚本或模板
-├── mcuboot/                        选中后提供公钥、工程配置和使用说明
+├── boot/                           选中 MCUboot 后提供 CMakeLists.txt、公钥和使用说明
 ├── fw_send.py                      仅升级 Shell 示例提供
 ├── tools/                          当前为 tool/
 │   ├── cmake/                      最小 SDK 定位与构建引导
@@ -107,7 +107,7 @@ my-app/
 [编译参数专项与容量验收](../../tool/test/README.md#选择检查)覆盖小容量和常规板卡。实测 STM32F103C6 的裸机 NanoSig 可正常链接，FreeRTOS + NanoSig 在 Debug 和 Release 下超出 Flash，显式选择 MinSizeRel 后链接成功。不同工具链和功能组合的大小可能不同。
 
 - **复现**　在 STM32F103C6 和 FRDM-MCXN947 上生成相同的裸机 NanoSig 应用。核对 [NanoSig 模板](../../templates/apps/shared/nanosig/pack.json)的 32 KiB 分支、[根 CMake](../../templates/scaffold/CMakeLists.txt)和[组件选项传播](../../cmake/package.cmake)，记录应用、NanoSig、FreeRTOS 各自的编译命令。
-- **改动**　删除容量触发的 `-Os`。工具链负责 CPU 和 ABI，根 CMake 声明构建类型默认值，用户显式优化选项优先。应用警告只作用于应用源码，组件维护自己的警告要求。核对所有调用方后删除失去用途的排除列表，保留必要的调试符号和 ABI 一致性。
+- **改动**　删除容量触发的 `-Os`。工具链负责 CPU 和 ABI，根 CMake 声明构建类型默认值，用户显式优化选项优先。阶段 1 先隔离应用与组件的警告，阶段 6 将自研源码统一到工程警告设置。核对所有调用方后删除失去用途的排除列表，保留必要的调试符号和 ABI 一致性。
 - **验收**　分别构建 Debug、Release、MinSizeRel，再显式指定优化等级。逐目标核对 `compile_commands.json` 中实际生效的参数及顺序。另用 FreeRTOS 工程核对组件警告。32 KiB 超限应报告实际链接错误，禁止自动降级或吞掉失败。CI 如需验证小容量工程能运行，可显式另跑适合的构建类型，同时保留用户配置检查。
 
 ### 阶段 2　让时间接口与硬件资源一致
@@ -134,16 +134,16 @@ my-app/
 
 ### 阶段 5　让发布版本与产物一致
 
-- **复现**　分别修改根工程的 `FLY_FIRMWARE_VERSION` 和[签名工程](../../templates/features/mcuboot/project.cmake)的 `FLY_MCUBOOT_VERSION`，对照普通包、完整签名包和 APP 单包的实际版本。
+- **复现**　分别修改根工程的 `FLY_FIRMWARE_VERSION` 和旧签名工程的 `FLY_MCUBOOT_VERSION`，对照普通包、完整签名包和 APP 单包的实际版本。
 - **改动**　为每种工程保留一个明确的 APP 发布版本入口。先确定普通三段版本、签名构建号与 CI 显式覆盖之间的映射，保留签名构建号表达能力。BOOT 版本仍独立维护。没有实际作用的变量不再展示或阻止配置。
 - **验收**　只改版本并增量构建，核对归档清单、签名镜像头与设备报告的 APP 版本。完整包和 APP 单包必须一致，BOOT 版本不变。验证 CI 覆盖、清除覆盖、非法值、未改版本的重复打包及历史归档导出。
 
 ### 阶段 6　把通用装配流程留在 SDK
 
 - **复现**　用一份生成后已修改业务代码的应用切换 SDK，定位哪些通用装配逻辑仍由旧模板执行。区分必须在 SDK 可用前运行的引导代码与可迁回 SDK 的构建流程。
-- **改动**　按[工程装配顺序](../../templates/README.md#工程装配)划分职责。根 CMake 保留 SDK 引导、工程参数、适用的固件版本、应用子目录和最终装配调用。SDK 负责通用构建流程。旧工程[一次性迁移](../guides/sdk-setup-upgrade.md#同步-cmake-工程骨架)。
-- **模板验收**　对比宿主、普通 MCU、MCUboot 工程。确认根目录只显示适用的版本设置，修改构建参数、LTO 和应用警告后核对实际编译命令。新增业务源码只改应用清单，应用可直接定义 CMake 目标和[自定义发布包](../guides/application-workflow.md#配置固件分区)。
-- **行为验收**　核对日志冲突诊断、组件链接、工具动作、符号文件、默认包和命名包。宿主验证程序运行，MCUboot 验证工厂包和 APP 单包、烧录、启动、升级及回滚。
+- **改动**　按[工程装配顺序](../../templates/README.md#工程装配)划分职责。根 CMake 保留 SDK 引导、工程参数、适用的固件版本、子目录、装配调用和显式发布声明。SDK 负责通用构建流程。旧工程[一次性迁移](../guides/sdk-setup-upgrade.md#同步-cmake-工程骨架)。
+- **模板验收**　对比宿主、普通 MCU、MCUboot 工程。确认根目录只显示适用的版本设置，修改构建参数、LTO 和工程警告后核对实际编译命令，确保自研源码使用工程警告，第三方源码不受影响。新增业务源码只改应用清单，应用可直接定义 CMake 目标和[自定义发布包](../guides/application-workflow.md#配置固件分区)。
+- **行为验收**　核对日志冲突诊断、组件链接、工具动作、符号文件、默认包和命名包。对照 [MCUboot 目标](../guides/mcuboot-workflow.md#查看启动与发布目标)确认 BOOT 独立构建，两个发布包复用同一签名目标。宿主验证程序运行，MCUboot 验证工厂包和 APP 单包、烧录、启动、升级及回滚。
 - **升级验收**　从无本地路径覆盖的干净克隆恢复 SDK。分别验证命令行、直接 CMake、Make、Ninja、VS Code 和备用构建目录。切换 SDK 后通用修复生效，用户源码不被覆盖。对旧工程给出一次性迁移步骤，核对离线构建、错误恢复和历史包读取。
 
 ### 阶段 7　统一工具目录名称

@@ -97,7 +97,7 @@ endif
 ## 9. 风险
 
 - 默认 `NONE` 与既有 eventhub 行为不兼容 → 必须一次性原子迁移所有 legacy 项目 + defconfig；中间状态不允许 build/flash。
-- FreeRTOS 目标自行管理警告。应用的转换警告仅用于应用源码。
+- FreeRTOS 内核源码沿用第三方警告设置。工程通过 `PROJECT_WARNING_OPTIONS` 管理自研源码的警告。
 - 手工 dual-pin scheduler leg → Kconfig 归一为声明顺序靠后的 leg；不依赖跨 OS guard。
 - 网络/工具链前置 → 沙箱内 `github.com` 不可解析，需切换到有网环境或配置 `FLY_MIRROR_SOURCE_JSON_FILE`。
 

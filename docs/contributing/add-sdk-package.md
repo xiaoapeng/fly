@@ -32,7 +32,7 @@ if(CONFIG_PACKAGE_TEST_ADD)
 endif()
 ```
 
-[组件辅助函数](../../cmake/package.cmake)把注册的库链接到固件目标。需要向调用者传递编译定义或头文件目录时，在组件自己的目标上使用 `target_compile_definitions(... PUBLIC ...)` 或 `target_include_directories(... PUBLIC ...)`。应用的警告选项仅用于应用源码。组件需要的警告用 `target_compile_options(<目标> PRIVATE ...)` 声明。优化等级遵循用户选定的构建配置。
+[组件辅助函数](../../cmake/package.cmake)把注册的库链接到固件目标。需要向调用者传递编译定义或头文件目录时，在组件自己的目标上使用 `target_compile_definitions(... PUBLIC ...)` 或 `target_include_directories(... PUBLIC ...)`。工程通过 `PROJECT_WARNING_OPTIONS` 统一设置自研源码的警告，第三方源码独立管理。组件额外需要的警告用 `target_compile_options(<目标> PRIVATE ...)` 声明。优化等级遵循用户选定的构建配置。
 
 在 `inc/add.h` 声明接口。
 

@@ -58,10 +58,11 @@
 
 按[骨架 CMake 入口](scaffold/CMakeLists.txt)排查配置、链接或打包问题。
 
-1. **定位与配置**　应用的 `tool/cmake/app-sdk.cmake` 解析锁定的 SDK。根目录声明编译参数、LTO 和应用警告。[fly-configure.cmake](../cmake/fly-configure.cmake) 在 `project()` 前准备工具链和 Kconfig。检查应用 `build/config/` 下的 `.config`、`.config.cmake` 和 `autoconf.h`。
+1. **定位与配置**　应用的 `tool/cmake/app-sdk.cmake` 解析锁定的 SDK。根目录声明编译参数、LTO 和自研源码警告。[fly-configure.cmake](../cmake/fly-configure.cmake) 在 `project()` 前准备工具链和 Kconfig。检查应用 `build/config/` 下的 `.config`、`.config.cmake` 和 `autoconf.h`。
 2. **创建目标**　`project()` 之后，MCU 工程声明固件名和版本。加载 [fly-sdk.cmake](../cmake/fly-sdk.cmake) 时，SDK 读取清单，按 `app.firmware_target` 创建目标，加载板卡、支持包并检查日志后端。内置模板通常使用 `fly_app` 和 `board/board.cmake`。
-3. **加入业务**　根目录用 `add_subdirectory(app)` 加载应用的源码清单。应用可直接使用 CMake 目标命令和 `FLY_PACK_TARGET`。详见[模板接口](../docs/reference/template-api.md)。
-4. **完成装配**　根目录最后调用一次 `fly_finalize_application()`。[SDK](../cmake/application.cmake) 链接[已启用的组件](../docs/contributing/add-sdk-package.md)，为应用源码设置警告选项，配置产物和工具动作。普通 MCU 默认发布 APP，宿主跳过固件打包。自定义发布见[配置固件分区](../docs/guides/application-workflow.md#配置固件分区)和 [MCUboot 的工厂包与 app-only 包](features/mcuboot/project.cmake)。
+3. **加入子目录**　MCUboot 工程先用 `add_subdirectory(boot)` 加载启动目标。所有工程都用 `add_subdirectory(app)` 加载应用的源码清单。应用可直接使用 CMake 目标命令和 `FLY_PACK_TARGET`。详见[模板接口](../docs/reference/template-api.md)。
+4. **完成装配**　加载子目录后调用一次 `fly_finalize_application()`。[SDK](../cmake/application.cmake) 链接[已启用的组件](../docs/contributing/add-sdk-package.md)，配置构建产物和工具动作。宿主工程到此结束。
+5. **声明发布包**　普通 MCU 在根目录用 `fly_add_firmware_image(default TARGETS "${FLY_PACK_TARGET}")` 声明 APP 包。MCUboot 工程先声明签名目标，再组合[工厂包与 app-only 包](../docs/guides/mcuboot-workflow.md#查看启动与发布目标)。外部 BIN 和显式地址见[配置固件分区](../docs/guides/application-workflow.md#配置固件分区)。
 
 ## 工具与动作
 

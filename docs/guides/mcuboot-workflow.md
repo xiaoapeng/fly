@@ -35,8 +35,24 @@ cd ../fly-project/signed-sim
 **只生成签名归档**　使用 `--mcuboot --no-tools`，在应用根目录执行 `./build.sh make-img`。检查 `image/Release/` 下的归档包含 BOOT 和签名 APP。此组合不生成 J-Link ZIP，也没有探针烧录和日志命令。
 
 - 默认情况下，生成器为此工程创建 ECDSA-P256 开发密钥。私钥位于已加入忽略规则的 `.fly-dev-keys/private.pem`，用于本机测试。**立即安全离线备份未加密的私钥。** 提交或发布前检查交付内容，以免泄露私钥。
-- 若在生成之前已把 `FLY_MCUBOOT_SIGNING_KEY` 设为现有未加密 ECDSA-P256 私钥的绝对路径，生成器会导出并固定对应公钥。之后签名时也应提供原私钥。BOOT 从应用的 `mcuboot/public.pem` 获取信任公钥，安装包和历史归档可以保存公钥。生成新私钥无法恢复原有设备的签名信任。
+- 若在生成之前已把 `FLY_MCUBOOT_SIGNING_KEY` 设为现有未加密 ECDSA-P256 私钥的绝对路径，生成器会导出并固定对应公钥。之后签名时也应提供原私钥。BOOT 从应用的 `boot/public.pem` 获取信任公钥，安装包和历史归档可以保存公钥。生成新私钥无法恢复原有设备的签名信任。
 - 项目使用官方 `imgtool==2.5.0`。缺少工具且启用了自动设置时，生成器会把它装进 SDK 的 `.venv`。离线环境可提前安装相同版本，再用 `FLY_MCUBOOT_IMGTOOL` 提供可执行文件的绝对路径。 [工具安装与配置](../../package/mcuboot/README.md#安装工具) · [imgtool 官方说明](https://docs.mcuboot.com/imgtool.html)
+
+## 查看启动与发布目标
+
+在应用根 `CMakeLists.txt` 查看启动、业务和发布的顺序。[boot/CMakeLists.txt](../../templates/features/mcuboot/CMakeLists.txt) 调用 SDK 引擎加载板卡适配，用 `boot/public.pem` 建立 `fly_boot` 的信任配置。启动入口由板卡提供，工程无需另写 `boot/main.c`。业务入口是 `app/main.c`。
+
+```cmake
+add_subdirectory(boot)
+add_subdirectory(app)
+fly_finalize_application()
+
+fly_add_mcuboot_image(app_signed TARGET "${FLY_PACK_TARGET}" BOOT_TARGET fly_boot VERSION "${FLY_APP_VERSION}")
+fly_add_firmware_image(default TARGETS fly_boot app_signed)
+fly_add_firmware_image(app-only TARGETS app_signed)
+```
+
+`fly_app` 提供可调试的应用 ELF，`app_signed` 按 `fly_boot` 的布局和信任配置生成签名镜像。`default` 和 `app-only` 复用这份镜像。修改发布版本时，编辑根目录中的 `FLY_APP_VERSION` 和 `FLY_BOOT_VERSION`。
 
 ## 配置分区大小
 

@@ -2,7 +2,7 @@
 
 **先区分应用里保存的文件和构建时使用的 SDK。** [生成器](../../tool/python/project_new.py)按选包结果把工程骨架、包文件和清单复制到应用。应用保存 `fly.project.json` 和 `tool/packs/`，构建时从[选定的 SDK](../guides/sdk-setup-upgrade.md#使用本地-sdk)加载架构和组件。只更新 `fly.lock` 不会替换已复制的文件。
 
-以 FRDM-MCXN947 的 MCUboot 工程为例。[`board/boot.h`](../../templates/boards/shared/boot-api/include/board/boot.h) 随工程生成。[板级 CMake](../../templates/boards/frdm-mcxn947-core0/board.cmake)指定适配脚本，[功能包](../../templates/features/mcuboot/project.cmake)在构建时从 SDK 加载 [`port.cmake`](../../templates/boards/frdm-mcxn947-core0/mcuboot/port.cmake)。升级后若声明与实现不匹配，用相同选项生成新工程，对照[迁移步骤](../guides/sdk-setup-upgrade.md#迁移早期板卡工程)核对两边的版本。
+以 FRDM-MCXN947 的 MCUboot 工程为例。[`board/boot.h`](../../templates/boards/shared/boot-api/include/board/boot.h) 随工程生成。[板级 CMake](../../templates/boards/frdm-mcxn947-core0/board.cmake)指定适配脚本，[启动工程](../../templates/features/mcuboot/CMakeLists.txt)调用引擎从 SDK 加载 [`port.cmake`](../../templates/boards/frdm-mcxn947-core0/mcuboot/port.cmake)。升级后若声明与实现不匹配，用相同选项生成新工程，对照[迁移步骤](../guides/sdk-setup-upgrade.md#迁移早期板卡工程)核对两边的版本。
 
 ## 基础组件与组合层的职责
 
@@ -41,7 +41,7 @@
 
 **板级接口的边界**　应用入口、nanosig 日志适配和 [APP 确认模块](../../templates/apps/shared/nanosig/app/biz/boot_confirm.c)都要输出日志。将字节输出放在 `<board/log.h>` 后，调用方只依赖板级契约，具体后端可以随选包变化。事件循环的所有权仍在应用入口，直接调用 `ns_*` 能看清谁启动、谁回滚。迁移旧工程需要同时更新头文件、实现和调用方。引入新接口前，先确认它代表板卡能力还是组件自身的操作。
 
-**工程装配**　[生成工程](../../templates/scaffold/CMakeLists.txt)保留 SDK 可用前所需的引导、用户参数和原生 CMake 入口。清单处理、目标创建和产物注册随 SDK 升级，避免每次修复都要改应用。板卡和支持包在根作用域加载，应用可直接给已有目标增加源码或依赖。代价是调用顺序有约束，`fly_finalize_application()` 必须在应用登记完源码和发布声明后调用一次。若同一工程需要独立装配多个 APP，再评估按目标隔离配置和发布声明。旧工程需[一次性同步骨架](../guides/sdk-setup-upgrade.md#同步-cmake-工程骨架)。
+**工程装配**　[生成工程](../../templates/scaffold/CMakeLists.txt)保留 SDK 可用前所需的引导、用户参数和原生 CMake 入口。清单处理、目标创建和归档实现随 SDK 升级，避免每次修复都要改应用。板卡和支持包在根作用域加载，应用可直接给已有目标增加源码或依赖。根目录直接列出参与发布的目标，避免从多个包脚本追踪发布回调。代价是调用顺序有约束，`fly_finalize_application()` 必须在登记完源码后、签名和组包之前调用一次。若同一工程需要独立装配多个 APP，再评估按目标隔离配置和发布声明。旧工程需[一次性同步骨架](../guides/sdk-setup-upgrade.md#同步-cmake-工程骨架)。
 
 **日志后端的取舍**　`board_log_write()` 返回后端接受的字节数。[SDK 装配入口](../../cmake/fly-sdk.cmake)拒绝同时启用多个后端，调用方能据此判断短写。代价是无法直接组合多个输出。若出现同一固件必须同时写入两个通道的需求，再评估由单个后端分发或放宽装配约束，并先确定两端写入量不同时应返回什么。
 

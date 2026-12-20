@@ -64,7 +64,7 @@ set "FLY_MCUBOOT_SIGNING_KEY=%USERPROFILE%\fly-dev-keys\private.pem"
 
 假定 Bootloader 占用前 64 KiB，主槽从 `0x10000` 开始，槽长 `0x30000`，槽头占用 `0x400`。此时 APP 的 ELF 首个加载地址应为 **`0x10400`**。请按实际板卡和 Bootloader 设置链接脚本。槽容量需要覆盖头、载荷、签名 TLV 和交换状态预留空间。示例使用 imgtool 默认的 128 个扇区上限。
 
-在应用根目录的 `CMakeLists.txt` 中，保留 `fly_add_target_bin(fly_app)`，将原有的默认打包声明替换为以下内容。示例假定已备好与开发公钥匹配的 `boot.bin`。
+在应用根目录的 `CMakeLists.txt` 中，保留 `fly_finalize_application()`，将它后面的 `fly_add_firmware_image(default TARGETS "${FLY_PACK_TARGET}")` 替换为以下内容。示例假定已备好与开发公钥匹配的 `boot.bin`。
 
 ```cmake
 fly_add_mcuboot_image(signed_app TARGET fly_app VERSION 1.2.3+4
@@ -86,7 +86,7 @@ fly_add_firmware_image(app-release IMAGE_NAME "${FLY_FIRMWARE_NAME}" CHIP "${FLY
 
 ## 将 APP 绑定到 BOOT 布局
 
-在 `fly_add_mcuboot_image()` 中同时传入 `TRUSTED_PUBLIC_KEY`、`BOOT_TARGET`、`TRAILER_SIZE` 和 `LAYOUT <id>`。也可以由 BOOT 目标的 `FLY_MCUBOOT_LAYOUT` 属性提供 ID。两处都有声明时必须一致。省略整组参数时沿用独立签名流程。
+[双槽模板](../../docs/guides/mcuboot-workflow.md#查看启动与发布目标)使用 `BOOT_TARGET fly_boot` 读取工程内 BOOT 的签名参数。自定义 BOOT 需要显式提供参数时，在 `fly_add_mcuboot_image()` 中同时传入 `TRUSTED_PUBLIC_KEY`、`BOOT_TARGET`、`TRAILER_SIZE` 和 `LAYOUT <id>`。也可以由 BOOT 目标的 `FLY_MCUBOOT_LAYOUT` 属性提供 ID。两处都有声明时必须一致。省略整组参数时沿用独立签名流程。
 
 ID 以 ASCII 字母或数字开头，后续可含字母、数字和 `_.:+-`，总长最多 128 字节。更改槽地址或其他不兼容的布局参数时应分配新 ID。新移植的 BOOT 需核对受签名保护的 TLV `0xA0`，其值为 ASCII 文本 `v1|ID|HEADER_SIZE|SLOT_SIZE|ALIGN|TRAILER_SIZE`，各数值以十进制字节数表示，无前导零，末尾无 NUL。生成签名文件后仍需在目标 BOOT 验证升级流程。
 
