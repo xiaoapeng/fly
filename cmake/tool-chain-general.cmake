@@ -9,9 +9,13 @@ function(_fly_mirror_firmware_exclusion executable)
 endfunction()
 
 function(fly_add_target_bin ELF_FILE)
-    set(debug_file "${CMAKE_CURRENT_BINARY_DIR}/${ELF_FILE}.debug")
+    get_property(output_dir TARGET "${ELF_FILE}" PROPERTY RUNTIME_OUTPUT_DIRECTORY)
+    if(NOT output_dir)
+        set(output_dir "${CMAKE_CURRENT_BINARY_DIR}")
+    endif()
+    set(debug_file "${output_dir}/${ELF_FILE}.debug")
     set(link_outputs "${debug_file}")
-    if(ELF_FILE STREQUAL FLY_PACK_TARGET AND DEFINED FLY_PACK_SYMBOL_FINGERPRINT)
+    if("${ARGV1}" STREQUAL "APPLICATION" AND DEFINED FLY_PACK_SYMBOL_FINGERPRINT)
         # Make 3.81 compares whole seconds. Invalidate a private stamp by content
         # even when fly-packs.cmake and the previous ELF have identical mtimes.
         set(stamp "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/${ELF_FILE}.symbols")
@@ -41,8 +45,8 @@ function(fly_add_target_bin ELF_FILE)
         TARGET ${ELF_FILE}
         POST_BUILD
         BYPRODUCTS
-            "${CMAKE_CURRENT_BINARY_DIR}/${ELF_FILE}.list"
-            "${CMAKE_CURRENT_BINARY_DIR}/${ELF_FILE}.S"
+            "${output_dir}/${ELF_FILE}.list"
+            "${output_dir}/${ELF_FILE}.S"
             ${link_outputs}
         COMMAND ${CMAKE_SIZE} --format=berkeley $<TARGET_FILE:${ELF_FILE}>
         COMMAND ${CMAKE_OBJDUMP} --all-headers --demangle --disassemble $<TARGET_FILE:${ELF_FILE}> > ${ELF_FILE}.list
@@ -50,12 +54,13 @@ function(fly_add_target_bin ELF_FILE)
         COMMAND ${CMAKE_OBJCOPY} --only-keep-debug $<TARGET_FILE:${ELF_FILE}> ${ELF_FILE}.debug
         COMMAND ${CMAKE_OBJCOPY} --strip-debug $<TARGET_FILE:${ELF_FILE}> 
         COMMAND ${CMAKE_OBJCOPY} --add-gnu-debuglink=${ELF_FILE}.debug $<TARGET_FILE:${ELF_FILE}> 
+        WORKING_DIRECTORY "${output_dir}"
         COMMENT "Preparing ${ELF_FILE} debug symbols and listings"
     )
 
     # BIN and HEX can be recreated from the linked ELF, even after it was stripped.
-    set(binary "${CMAKE_CURRENT_BINARY_DIR}/${ELF_FILE}.bin")
-    set(hex "${CMAKE_CURRENT_BINARY_DIR}/${ELF_FILE}.hex")
+    set(binary "${output_dir}/${ELF_FILE}.bin")
+    set(hex "${output_dir}/${ELF_FILE}.hex")
     if(CMAKE_GENERATOR MATCHES "Makefiles")
         # The old images can also have the same whole-second timestamp as the
         # new ELF. Discard them only after a successful link and extraction.
@@ -94,7 +99,11 @@ function(fly_add_target_map TARGET_NAME)
     endif()
 
     # 设置 map 文件输出路径
-    set(MAP_FILE "${CMAKE_CURRENT_BINARY_DIR}/${TARGET_NAME}.map")
+    get_property(output_dir TARGET "${TARGET_NAME}" PROPERTY RUNTIME_OUTPUT_DIRECTORY)
+    if(NOT output_dir)
+        set(output_dir "${CMAKE_CURRENT_BINARY_DIR}")
+    endif()
+    set(MAP_FILE "${output_dir}/${TARGET_NAME}.map")
 
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         # GNU ld on Linux: -Wl,-Map=file.map

@@ -33,7 +33,6 @@
       "CONFIG_PACKAGE_FREERTOS_SYSTICK_CLOCK_HZ=@BOARD_CLOCK_HZ@",
       "CONFIG_PACKAGE_NANOSIG_FREERTOS_BROKER_STACK_BYTES=1024"
     ],
-    "firmware_target": "fly_app",
     "expected_log": [
       "heartbeat"
     ],

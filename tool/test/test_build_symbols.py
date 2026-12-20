@@ -29,12 +29,12 @@ class BuildSymbolTests(unittest.TestCase):
             cmake_config = paths.generated / '.config.cmake'
             cmake_config.write_text('set(CONFIG_PACKAGE_SEGGER_RTT y)\n')
             packs = paths.cmake / 'fly-packs.cmake'
-            elf, debug = paths.cmake / 'fly_app', paths.cmake / 'fly_app.debug'
+            elf, debug = paths.cmake / 'my-app.v2.elf', paths.cmake / 'my-app.v2.debug'
             dispatcher = Dispatcher(app, SDK, build_dir=paths.cmake, build_type='Release')
 
             def configure():
                 write_cmake(app, packs)
-                write_index(app, paths.cmake, 'Release', elf)
+                write_index(app, paths.cmake, 'Release', 'my-app.v2', elf)
 
             def reject():
                 with self.assertRaises(ActionError) as raised:

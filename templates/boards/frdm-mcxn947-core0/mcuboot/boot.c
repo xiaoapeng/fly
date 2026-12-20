@@ -1,4 +1,5 @@
 #include <stdint.h>
+#include <board/bootloader.h>
 #include <string.h>
 #include "bootutil/bootutil.h"
 #include "bootutil/bootutil_public.h"
@@ -74,6 +75,14 @@ __attribute__((target("general-regs-only"))) void reset(void)
     _diag[0] = 1;
     _diag[1] = 0;
     boot_log_start();
+    extern int main(void);
+    main();
+    /* 入口意外返回时不允许落入跳转路径。 */
+    halt(0xe4);
+}
+
+void board_boot_run(void)
+{
     int swap = boot_swap_type();
     if (swap == BOOT_SWAP_TYPE_TEST) boot_log_write("[BOOT] Installing trial image\n");
     if (swap == BOOT_SWAP_TYPE_REVERT) boot_log_write("[BOOT] Restoring confirmed image\n");

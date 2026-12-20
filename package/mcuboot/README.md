@@ -64,7 +64,7 @@ set "FLY_MCUBOOT_SIGNING_KEY=%USERPROFILE%\fly-dev-keys\private.pem"
 
 假定 Bootloader 占用前 64 KiB，主槽从 `0x10000` 开始，槽长 `0x30000`，槽头占用 `0x400`。此时 APP 的 ELF 首个加载地址应为 **`0x10400`**。请按实际板卡和 Bootloader 设置链接脚本。槽容量需要覆盖头、载荷、签名 TLV 和交换状态预留空间。示例使用 imgtool 默认的 128 个扇区上限。
 
-在应用根目录的 `CMakeLists.txt` 中，保留 `fly_finalize_application()`，将它后面的 `fly_add_firmware_image(default TARGETS "${FLY_PACK_TARGET}")` 替换为以下内容。示例假定已备好与开发公钥匹配的 `boot.bin`。
+在应用根目录的 `CMakeLists.txt` 中，将 `fly_add_firmware_image(default TARGETS fly_app)` 替换为以下内容。示例假定已备好与开发公钥匹配的 `boot.bin`。
 
 ```cmake
 fly_add_mcuboot_image(signed_app TARGET fly_app VERSION 1.2.3+4

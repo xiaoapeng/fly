@@ -82,14 +82,30 @@ Flash 容量不会改变优化等级。如果链接报告 `FLASH overflowed`，�
 
 在 `app/biz/` 新建 `sensor.c`，在 `app/CMakeLists.txt` 已有的 `target_sources` 列表里添加一行 `"biz/sensor.c"`。运行 `./build.sh build`（Windows 用 `build.bat build`），在 `build/cmake/compile_commands.json` 中确认出现该文件。移除这行并重建后，即使源码仍在磁盘上，也不会再编译。删除心跳示例时一起移除清单里的 `"biz/heartbeat.c"`。新建工程时选中的确认、日志和控制台实现承担相应功能，修改时保留需要的行为。
 
-如果要把传感器实现编成独立静态库，可在 `app/CMakeLists.txt` 使用下面的写法，并从原有源码清单移除同一文件。APP 目标沿用板卡的无关键字链接写法，库自己的编译选项可用 `PRIVATE` 限定。
+如果要把传感器实现编成独立静态库，可在 `app/CMakeLists.txt` 使用下面的写法，并从原有源码清单移除同一文件。链接 APP 时沿用 `PRIVATE` 关键字。
 
 ```cmake
 add_library(sensor STATIC biz/sensor.c)
-target_link_libraries("${FLY_PACK_TARGET}" sensor)
+target_link_libraries(fly_app PRIVATE sensor)
 ```
 
-应用根目录的 `CMakeLists.txt` 声明工程参数和适用的固件版本，SDK 创建目标并注册工具动作。`app/CMakeLists.txt` 登记应用源码、头文件目录和可选应用配置。SDK 在 `project()` 启用编译语言前选择工具链。嵌入式工程从 `app/main.c` 启动，业务和中间件分别放在 `app/biz/` 与 `app/mid/`，应用公开头文件放在 `app/include/`。
+根目录负责工程参数、子目录、签名和打包。`app/CMakeLists.txt` 创建可执行目标，并用 `fly_configure_application(fly_app)` 选定命令行和 IDE 使用的主应用。给目标改名时，同步修改子目录和根目录中引用该目标的地方，包含 MCUboot 工程的 `boot/CMakeLists.txt` 中的 `APP_TARGET`。重新构建后，检查 `build/cmake/actions.json` 的 `target` 和 `elf_path`，以及 VS Code 调试配置。分区名仍然是 `APP`。
+
+默认的 `fly::board` 提供板级实现、启动文件、链接脚本和已选择的板级日志输出。`fly::packages` 链接 Kconfig 已启用的组件。若仅需其中几项，用具体组件替换 `fly::packages`。例如在启用了这些组件的 FreeRTOS + NanoSig 工程中使用下面的声明。
+
+```cmake
+target_link_libraries(fly_app PRIVATE
+    fly::board
+    fly::freertos
+    fly::nanosig
+    fly::rtt
+    fly::nsshell
+)
+```
+
+组件会传递必要的依赖。需要 MCUboot Shell 的 `fw` 命令时，还应保留 `fly::mcuboot-shell`。[组件注册和链接规则](../contributing/add-sdk-package.md)
+
+SDK 在 `project()` 启用编译语言前选择工具链。嵌入式工程从 `app/main.c` 启动，业务和中间件分别放在 `app/biz/` 与 `app/mid/`，应用公开头文件放在 `app/include/`。
 
 板级构建配置来自 `board/board.cmake`。按需从 `board/include/board/` 引入[板级接口](../reference/template-api.md#应用可调用的接口)，例如用 `#include <board/board.h>` 调用 `board_init()`，用 `#include <board/log.h>` 调用 `board_log_write_str()`。
 
@@ -119,7 +135,7 @@ cmake --build build/cmake
 
 在应用根目录运行 `./build.sh make-img` 即可构建并打包模板预设的 `default` 固件包。发布其他包时，把包名作为位置参数传入，例如 `./build.sh make-img app-release`。Windows 使用 `build.bat` 和相同的参数。
 
-普通 MCU 工程在应用根目录的 `CMakeLists.txt` 中设置 `FLY_APP_VERSION`，默认值为 `0.1.0`。修改三段数字后重新执行 `make-img`，核对清单中的 APP 版本。带 MCUboot 的工程见[签名 APP 和 BOOT 版本](mcuboot-workflow.md#同一次发布的交付方式)。
+普通 MCU 工程在 `app/CMakeLists.txt` 中设置 `fly_target_partition(fly_app APP VERSION "0.1.0")` 的版本，默认值为 `0.1.0`。修改三段数字后重新执行 `make-img`，核对清单中的 APP 版本。带 MCUboot 的工程见[签名 APP 和 BOOT 版本](mcuboot-workflow.md#同一次发布的交付方式)。
 
 FLY 原样归档每个分区的 BIN，包括供应商提供的文件。打包、导出和加载都使用相同的字节。固件名、分区版本、Git 提交和打包时间保存在 `manifest.json` 中。每个分区的 `bin` 记录文件路径、字节数和 SHA-256，可用来核对交付文件。
 
@@ -195,12 +211,11 @@ static board_flash_result_t read_params(void *data, uint32_t size)
 
 ### 配置固件分区
 
-普通 MCU 工程在根 `CMakeLists.txt` 中按目标名发布 APP。内置模板的 `FLY_PACK_TARGET` 为 `fly_app`。`fly_finalize_application()` 完成目标装配后，`TARGETS` 从目标读取分区信息。宿主工程只需前两行，无需发布固件。MCUboot 工程使用[同一签名目标生成两种包](mcuboot-workflow.md#查看启动与发布目标)。
+普通 MCU 工程在根 `CMakeLists.txt` 中按目标名发布 APP。`TARGETS` 从目标读取分区信息。应用的构建子目录使用 `.app`，这样可执行文件可以命名为 `app`。宿主工程只需第一行，无需发布固件。MCUboot 工程使用[同一签名目标生成两种包](mcuboot-workflow.md#查看启动与发布目标)。
 
 ```cmake
-add_subdirectory(app)
-fly_finalize_application()
-fly_add_firmware_image(default TARGETS "${FLY_PACK_TARGET}")
+add_subdirectory(app .app)
+fly_add_firmware_image(default TARGETS fly_app)
 ```
 
 每次调用 `fly_add_firmware_image()` 声明一份可独立发布的固件包。包名请避开 `symbols`、`manifest.json`、以点结尾的名称及 `.bin`、`.zip` 后缀，防止与默认包文件冲突。一个包可以包含多个分区。`IMAGE_NAME` 和 `CHIP` 默认取 `FLY_FIRMWARE_NAME` 和 `FLY_BOARD_CHIP`。
@@ -211,15 +226,15 @@ fly_add_firmware_image(default TARGETS "${FLY_PACK_TARGET}")
 | `IMAGE_NAME` | `${FLY_FIRMWARE_NAME}` | 用于清单和 ZIP 文件名的固件名称。多个包可以共用这个名称。 |
 | 分区名和版本 | `BOOT`、`1.2.3` | 分区记录的前两个字段。清单将示例版本记为 `v1.2.3`。 |
 | 分区起始地址和容量 | `${BOOT_FLASH_ADDRESS}`、`${BOOT_FLASH_SIZE}` | 分区记录的第三、四个字段。容量按字节计，BIN 大小可以等于分区容量。 |
-| CMake 可执行目标 | `bootloader` 或 `fly_app` | `FIRMWARE_TARGETS` 记录的第五个字段。模板通过 `${FLY_PACK_TARGET}` 引用 `fly_app`。打包时从该目标获取 BIN、ELF 和 `.debug`，并自动安排构建依赖。 |
+| CMake 可执行目标 | `bootloader` 或 `fly_app` | `FIRMWARE_TARGETS` 记录的第五个字段。打包时从该目标获取 BIN、ELF 和 `.debug`，并自动安排构建依赖。 |
 
-`TARGETS` 适用于已提供分区名、地址、版本和容量的目标。自建目标可通过 `FIRMWARE_TARGETS` 显式传入这些信息，格式为 `NAME:VERSION:ADDRESS:CAPACITY:CMAKE_TARGET`。SDK 在 `fly_finalize_application()` 中已用 `fly_add_target_bin("${FLY_PACK_TARGET}")` 注册 APP。新增可执行目标时，在定义目标的同一个 `CMakeLists.txt` 中注册一次。例如，在 `boot/CMakeLists.txt` 定义并配置 `bootloader` 后添加下面一行，再在应用根目录的打包声明前加入 `add_subdirectory(boot)`。
+`TARGETS` 适用于已提供分区名、地址、版本和容量的目标。自建目标可通过 `FIRMWARE_TARGETS` 显式传入这些信息，格式为 `NAME:VERSION:ADDRESS:CAPACITY:CMAKE_TARGET`。`fly_configure_application(fly_app)` 已注册主应用的 BIN。新增可执行目标时，在定义目标的同一个 `CMakeLists.txt` 中注册一次。例如，在 `boot/CMakeLists.txt` 定义并配置 `bootloader` 后添加下面一行，再在应用根目录的打包声明前加入 `add_subdirectory(boot)`。
 
 ```cmake
 fly_add_target_bin(bootloader)
 ```
 
-普通 MCU 工程从下面三个示例中选一个，替换 `fly_finalize_application()` 后的 `fly_add_firmware_image(default TARGETS "${FLY_PACK_TARGET}")`。先按实际分区布局在根目录设置 `BOOT_FLASH_ADDRESS` 和 `BOOT_FLASH_SIZE`，并让 Bootloader 的链接地址与 `BOOT_FLASH_ADDRESS` 一致。使用工程内目标的前两个方案还需要上面的 `bootloader` 注册。
+普通 MCU 工程从下面三个示例中选一个，替换 `fly_add_firmware_image(default TARGETS fly_app)`。先按实际分区布局在根目录设置 `BOOT_FLASH_ADDRESS` 和 `BOOT_FLASH_SIZE`，并让 Bootloader 的链接地址与 `BOOT_FLASH_ADDRESS` 一致。使用工程内目标的前两个方案还需要上面的 `bootloader` 注册。
 
 | 发布方式 | 命令 | 产物位置 |
 | --- | --- | --- |

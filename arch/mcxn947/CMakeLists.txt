@@ -165,7 +165,7 @@ target_sources(arch-mcxn947-core0 PRIVATE
 
 # 在板卡配置阶段为已有 APP 或 MCUboot 引擎目标链接 K4 驱动。
 # 仅首次调用时获取源码并创建静态库，普通应用没有存储分区时无需调用。
-function(fly_link_mcxn947_flash target)
+function(fly_link_mcxn947_flash target scope)
     if(NOT TARGET mcxn947-flash)
         fly_fetch_git_project(mcuboot-mcx-flash
             GIT_REPOSITORY "https://github.com/nxp-mcuxpresso/mcuxsdk-core.git"
@@ -181,5 +181,5 @@ function(fly_link_mcxn947_flash target)
         target_compile_definitions(mcxn947-flash PUBLIC FLASH_DRIVER_IS_FLASH_RESIDENT=1
             "$<TARGET_PROPERTY:arch-mcxn947-core0,INTERFACE_COMPILE_DEFINITIONS>")
     endif()
-    target_link_libraries(${target} mcxn947-flash)
+    target_link_libraries(${target} ${scope} mcxn947-flash)
 endfunction()

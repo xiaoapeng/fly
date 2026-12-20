@@ -26,6 +26,11 @@
       "destination": "boot/CMakeLists.txt"
     },
     {
+      "source": "main.c",
+      "destination": "boot/main.c",
+      "readme": "BOOT entry point. Add startup logic before board_boot_run()."
+    },
+    {
       "source": "README.md",
       "destination": "boot/README.md",
       "before_build": "**The default MCUboot package contains BOOT and a signed APP.** Back up board data and the original signing key. Keep the private key out of version control. Check the flash layout and signing setup before continuing."

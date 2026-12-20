@@ -24,10 +24,19 @@ images out of this range first. When changing BOOT or slot size, prepare erased
 swap status and install the full `default` package with the original signing key.
 To switch back to a plain APP, package and flash it from the plain project.
 
+## Customize startup
+
+Add product startup logic in [main.c](main.c) before `board_boot_run()`. Register
+extra sources in [CMakeLists.txt](CMakeLists.txt) with `target_sources(fly_boot PRIVATE ...)`.
+The reset handler has initialized RAM and BOOT logging. APP clocks, peripherals
+and the scheduler are not initialized. Keep `board_boot_run()` as the final call
+to process upgrades, verify the image and start APP. Returning from `main()` halts BOOT.
+
 ## Package the next version
 
-Set `FLY_APP_VERSION` (signed APP, initially `1.0.0+0`) and `FLY_BOOT_VERSION`
-(BOOT package metadata, initially `1.0.0`) in the project root `CMakeLists.txt`.
+Edit `VERSION` in the respective `fly_target_partition()` calls in
+[../app/CMakeLists.txt](../app/CMakeLists.txt) (signed APP, initially `1.0.0+0`)
+and [CMakeLists.txt](CMakeLists.txt) (BOOT package metadata, initially `1.0.0`).
 To override the signed APP version, use `FLY_APP_VERSION=2.0.0+0 ./build.sh make-img`
 to build your next release (Windows CMD: `set FLY_APP_VERSION=2.0.0+0` then `build.bat make-img`).
 The override stays cached. Clear the environment variable and run

@@ -122,9 +122,6 @@ target_link_libraries(freertos-kernel PUBLIC freertos-heap freertos-config)
 target_link_libraries(freertos-port   PUBLIC freertos-kernel freertos-heap freertos-config)
 target_link_libraries(freertos-assert PUBLIC freertos-kernel freertos-heap freertos-config)
 
-fly_register_package_library(freertos-heap)
-fly_register_package_library(freertos-kernel)
-fly_register_package_library(freertos-port)
-fly_register_package_library(freertos-assert)
+fly_register_package_library(freertos freertos-heap freertos-kernel freertos-port freertos-assert)
 
 endif()

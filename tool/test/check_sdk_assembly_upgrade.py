@@ -19,17 +19,17 @@ def sdk_revisions(origin):
         shutil.copytree(SDK / name, origin / name, ignore=shutil.ignore_patterns("__pycache__", "assets"))
     first = commit(origin, "SDK A")
     with (origin / "cmake/application.cmake").open("a", encoding="utf-8") as cmake:
-        cmake.write('\ntarget_compile_definitions("${FLY_PACK_TARGET}" PRIVATE SDK_B)\n')
+        cmake.write('\ntarget_compile_definitions(fly_board INTERFACE SDK_B)\n')
     return first, commit(origin, "SDK B changes how the application is compiled")
 
 
 def customize(app):
-    cmake = app / "CMakeLists.txt"
-    text = cmake.read_text(encoding="utf-8").replace('"1.0.0+0"', '"1.2.3+4"').replace('"1.0.0"', '"1.0.1"')
-    cmake.write_text(text, encoding="utf-8")
+    for folder, old, new in (("app", "1.0.0+0", "1.2.3+4"), ("boot", "1.0.0", "1.0.1")):
+        cmake = app / folder / "CMakeLists.txt"
+        cmake.write_text(cmake.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
     write_layout(app, boot="80K", slot="512K", storage=[{"name": "params", "size": "64K"}])
     with (app / "app/CMakeLists.txt").open("a", encoding="utf-8") as sources:
-        sources.write('\ntarget_sources("${FLY_PACK_TARGET}" PRIVATE "biz/product.c")\n')
+        sources.write('\ntarget_sources(fly_app PRIVATE "biz/product.c")\n')
     (app / "app/biz/product.c").write_text(
         '#ifdef SDK_B\nconst char product[] = "product-B";\n#else\nconst char product[] = "product-A";\n#endif\n',
         encoding="utf-8")

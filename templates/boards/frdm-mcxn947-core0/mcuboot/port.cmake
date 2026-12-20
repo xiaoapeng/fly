@@ -1,7 +1,5 @@
-include("${CMAKE_CURRENT_LIST_DIR}/layout.cmake")
-
 function(fly_configure_mcuboot_port name engine app)
-    fly_link_mcxn947_flash(${engine})
+    fly_link_mcxn947_flash(${engine} PUBLIC)
     set(dir "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
     set(output "${CMAKE_CURRENT_BINARY_DIR}/mcuboot")
     configure_file("${dir}/layout.h.in" "${output}/layout.h" @ONLY)
@@ -12,6 +10,7 @@ function(fly_configure_mcuboot_port name engine app)
     target_include_directories(${engine} BEFORE PUBLIC "${dir}")
 
     target_sources(${name} PRIVATE "${dir}/boot.c")
+    target_include_directories(${name} PRIVATE "${dir}/include")
     # 布局和向量校验始终生效，只有记录拒绝原因的包装函数依赖 RTT。
     target_link_options(${name} PRIVATE -nostartfiles "-T${output}/boot.ld" "-Wl,--wrap=bootutil_img_validate")
     if(CONFIG_PACKAGE_SEGGER_RTT)

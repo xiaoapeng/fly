@@ -21,7 +21,7 @@
 ## 3. 4-lib 拆分
 
 ```
-INTERFACE  freertos-config   ←  公共 include + 全局 macro；**不**进入 FLY_ALL_PACKAGE_LIB_LIST
+INTERFACE  freertos-config   ←  公共 include + 全局 macro；通过 fly::freertos 传递
 OBJECT     freertos-heap      ←  portable/MemMang/<heap>.c
 OBJECT     freertos-kernel    ←  tasks/queue/list/event_groups/stream_buffer.c（USE_TIMERS=y 加 timers.c）
 OBJECT     freertos-port      ←  portable/GCC/ARM_CM33_NTZ/non_secure/{port.c,portasm.c}

@@ -18,7 +18,7 @@ from build_reporting import built, header
 from cmake_package_targets import request as request_package_targets
 from firmware_payload import PACKAGE_RECEIPT
 from user_guidance import BuildOutput, describe_failure, emit, enabled, enter_application
-from project_actions import build_tree_lock, cmake_value, parse_endpoint, project_fingerprints, read_build_elf
+from project_actions import build_tree_lock, cmake_value, parse_endpoint, project_fingerprints, read_build_outputs
 from project_ide import DEFER_VSCODE
 from template_packs import load_project
 
@@ -274,7 +274,7 @@ def configured_sdk_path(build_dir):
 def action_index_changed(paths, build_type):
     try:
         composition = load_project(paths.project)
-        read_build_elf(composition, paths.cmake, build_type)
+        read_build_outputs(composition, paths.cmake, build_type)
         rules, _ = project_fingerprints(paths.project, composition=composition)
         return get_cmake_cache_value(paths.cmake, 'FLY_PROJECT_RULES_HASH') != rules
     except (OSError, KeyError, TypeError, ValueError):

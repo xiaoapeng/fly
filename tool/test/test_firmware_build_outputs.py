@@ -71,9 +71,8 @@ fly_add_firmware_image(mixed IMAGE_NAME fixture CHIP chip
     FIRMWARE_TARGETS "APP:1.0.0:0x1000:0x1000:nested"
     FIRMWARE_LIST "BOOT:2.0.0:0x2000:0x1000:${{CMAKE_SOURCE_DIR}}/external boot.bin")
 add_subdirectory(packaging EXCLUDE_FROM_ALL)
-set(FLY_PACK_TARGET firmware)
 include("${{CMAKE_BINARY_DIR}}/fly-packs.cmake")
-fly_add_target_bin(firmware)
+fly_add_target_bin(firmware APPLICATION)
 if(CMAKE_GENERATOR MATCHES "Makefiles")
     # Simulate old images whose timestamps are not older than the relinked ELF.
     add_custom_command(TARGET firmware POST_BUILD

@@ -70,7 +70,7 @@ if(CONFIG_PACKAGE_SCHEDULER_FREERTOS)
         "${NANOSIG_SRC_DIR}/src/ds/ns_hashtbl.c")
     target_compile_definitions(nanosig PRIVATE
         NANOSIG_BROKER_STACK_SIZE=${CONFIG_PACKAGE_NANOSIG_FREERTOS_BROKER_STACK_BYTES})
-    target_link_libraries(nanosig PUBLIC freertos-config)
+    target_link_libraries(nanosig PUBLIC fly::freertos)
 endif()
 
 # Upstream keeps %e float formatting bit-identical across compilers/archs by
@@ -101,6 +101,6 @@ include("${NANOSIG_SRC_DIR}/cmake/ModuleRegistry.cmake")
 nanosig_add_modules(nanosig_modules nanosig PROVIDED_LINKER_SECTION)
 add_library(nanosig::modules ALIAS nanosig_modules)
 # 模块库通过 PUBLIC 依赖传递核心库及头文件，应用无需重复链接。
-fly_register_package_library(nanosig::modules)
+fly_register_package_library(nanosig nanosig::modules)
 
 endif()

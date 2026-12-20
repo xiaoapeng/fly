@@ -110,7 +110,7 @@ def quick_start(composition, host_system, shells):
             if "before_build" in item:
                 result.append(f"> {item['before_build']} See {path_link(item['destination'])}.")
     if host_system:
-        target = composition.app.data["app"]["firmware_target"]
+        target = "fly_app"
         executable = f"build\\cmake\\{target}.exe" if host_system == "Windows" else f"./build/cmake/{target}"
         result.extend(blocks(shells, f"$build build && {executable}"))
         return result
@@ -128,7 +128,7 @@ def quick_start(composition, host_system, shells):
     result.append(package_help)
     archive = ("Check `image/<build-type>/` for the final BIN, ZIPs, `symbols/` "
                "and `manifest.json`. Named packages use a subdirectory under the build type. "
-               "Edit `FLY_APP_VERSION` in the root `CMakeLists.txt` and rerun `make-img` to publish a new version.")
+               "Edit `VERSION` in `app/CMakeLists.txt` and rerun `make-img` to publish a new version.")
     combined = len(runs) == 1 and "duration_ms" in runs[0].get("run_hint", {})
     if not combined:
         result.extend((*blocks(shells, f"$build {package}"), archive))
@@ -164,7 +164,7 @@ def application(composition, project, host):
     if not host and (project / "app/biz").is_dir():
         paths.append(f"{path_link('app/biz/')} — Add business modules here.")
     paths.append(f"{path_link('app/CMakeLists.txt')} — Register new source files with "
-                 '`target_sources("${FLY_PACK_TARGET}" PRIVATE ...)`.')
+                 '`target_sources(fly_app PRIVATE ...)`.')
     if composition.board.data.get("cmake"):
         paths.append(f"{path_link(composition.board.data['cmake'])} — Configure the target.")
     for pack in composition.packs:

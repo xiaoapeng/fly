@@ -1,11 +1,30 @@
-
 include_guard(GLOBAL)
 
-function(fly_register_package_library PACKAGE_NAME)
-    list(APPEND FLY_ALL_PACKAGE_LIB_LIST ${PACKAGE_NAME})
-    set(FLY_ALL_PACKAGE_LIB_LIST "${FLY_ALL_PACKAGE_LIB_LIST}" CACHE INTERNAL "All package lib")
+add_library(fly_packages INTERFACE)
+add_library(fly::packages ALIAS fly_packages)
+
+function(_fly_link_interface target)
+    foreach(library IN LISTS ARGN)
+        target_link_libraries(${target} INTERFACE ${library})
+        if(TARGET "${library}")
+            get_target_property(type ${library} TYPE)
+            if(type STREQUAL "OBJECT_LIBRARY")
+                # 间接链接 OBJECT 库只传递使用要求，需要显式转发对象文件。
+                target_link_libraries(${target} INTERFACE "$<TARGET_OBJECTS:${library}>")
+            endif()
+        endif()
+    endforeach()
 endfunction()
 
-function(fly_link_package_libraries TARGET_NAME)
-    target_link_libraries(${TARGET_NAME} ${FLY_ALL_PACKAGE_LIB_LIST})
+# 注册一个公开组件 fly::<name>，未指定内部目标时默认使用同名库。
+function(fly_register_package_library name)
+    set(libraries ${ARGN})
+    if(NOT libraries)
+        set(libraries "${name}")
+    endif()
+    set(component "fly_package_${name}")
+    add_library(${component} INTERFACE)
+    add_library(fly::${name} ALIAS ${component})
+    _fly_link_interface(${component} ${libraries})
+    target_link_libraries(fly_packages INTERFACE ${component})
 endfunction()

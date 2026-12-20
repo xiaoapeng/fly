@@ -67,7 +67,6 @@ def write_cmake(project, output):
     board_data = board.data['board']
     rules, symbols = project_fingerprints(project, composition=composition)
     values = {
-        'FLY_PACK_TARGET': app.data['app']['firmware_target'],
         'FLY_PACK_SYMBOL_FINGERPRINT': symbols,
         'FLY_BOARD_ID': board.id, 'FLY_BOARD_CHIP': board_data['chip'] or '',
         'FLY_BOARD_CORE_ID': board_data['core']['id'],
@@ -97,28 +96,36 @@ def write_cmake(project, output):
         output.write_text(content, encoding='utf-8')
 
 
-def write_index(project, build_dir, build_type, elf):
+def write_index(project, build_dir, build_type, target, elf):
     composition = load_project(project)
-    write_json(build_dir / 'actions.json', {
+    index = {
         'schema_version': 1, 'build_type': build_type,
-        'build_dir': str(build_dir), 'elf_path': str(elf),
+        'build_dir': str(build_dir), 'target': target, 'elf_path': str(elf),
         'actions': list(composition.actions.values()),
         'defaults': composition.defaults,
-    })
+    }
+    build_output_paths(index, build_dir)
+    write_json(build_dir / 'actions.json', index)
 
 
-def read_build_elf(composition, build_dir, build_type):
+def build_output_paths(index, build_dir):
+    # 目标名由 CMake 确定，不能根据 ELF 后缀猜测，目标名本身也可能包含点。
+    elf = Path(index['elf_path'])
+    name = index['target']
+    if (not isinstance(name, str) or not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.+-]*', name)
+            or elf.parent != build_dir or elf.name not in (name, f'{name}.elf', f'{name}.exe')):
+        raise ValueError('Unexpected configured ELF path')
+    return elf, build_dir / f'{name}.debug'
+
+
+def read_build_outputs(composition, build_dir, build_type):
     """Check the configured action contract without requiring a linked binary."""
     index = read_json(build_dir / 'actions.json')
     if (index['schema_version'] != 1 or index['build_dir'] != str(build_dir)
             or index['build_type'] != build_type or index['actions'] != list(composition.actions.values())
             or index['defaults'] != composition.defaults):
         raise ValueError('Stale or modified CMake action index')
-    elf = Path(index['elf_path'])
-    name = composition.app.data['app']['firmware_target']
-    if elf.parent != build_dir or elf.name not in (name, f'{name}.elf', f'{name}.exe'):
-        raise ValueError('Unexpected configured ELF path')
-    return elf
+    return build_output_paths(index, build_dir)
 
 
 def _symbol_files(elf, debug_file):
@@ -613,6 +620,7 @@ def main():
     parser.add_argument('--output', type=Path)
     parser.add_argument('--build-dir', type=Path)
     parser.add_argument('--build-type')
+    parser.add_argument('--target')
     parser.add_argument('--elf', type=Path)
     parser.add_argument('--debug-file', type=Path)
     args = parser.parse_args()
@@ -620,7 +628,7 @@ def main():
         if args.command == 'cmake':
             write_cmake(args.project.resolve(), args.output)
         elif args.command == 'index':
-            write_index(args.project.resolve(), args.build_dir, args.build_type, args.elf)
+            write_index(args.project.resolve(), args.build_dir, args.build_type, args.target, args.elf)
         else:
             write_build_symbols(args.project.resolve(), args.build_type, args.elf, args.debug_file)
     except (OSError, ValueError) as error:

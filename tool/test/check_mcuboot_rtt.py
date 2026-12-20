@@ -72,7 +72,7 @@ def prepare_app(root):
     rtt, = {Path(c["file"]).parent for c in commands if Path(c["file"]).name == "SEGGER_RTT.c"}
     cmake = app / "CMakeLists.txt"
     text = cmake.read_text()
-    default = 'fly_add_firmware_image(default TARGETS "${FLY_PACK_TARGET}")'
+    default = 'fly_add_firmware_image(default TARGETS fly_app)'
     require(text.count(default) == 1, "missing default APP package")
     cmake.write_text(text.replace(default, PACKAGE))
     return app, rtt

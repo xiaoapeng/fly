@@ -32,7 +32,7 @@ if(CONFIG_PACKAGE_TEST_ADD)
 endif()
 ```
 
-[组件辅助函数](../../cmake/package.cmake)把注册的库链接到固件目标。需要向调用者传递编译定义或头文件目录时，在组件自己的目标上使用 `target_compile_definitions(... PUBLIC ...)` 或 `target_include_directories(... PUBLIC ...)`。工程通过 `PROJECT_WARNING_OPTIONS` 统一设置自研源码的警告，第三方源码独立管理。组件额外需要的警告用 `target_compile_options(<目标> PRIVATE ...)` 声明。优化等级遵循用户选定的构建配置。
+[组件辅助函数](../../cmake/package.cmake)提供单个组件目标 `fly::test-add`，并将它加入 `fly::packages`。组件由多个库组成时，写成 `fly_register_package_library(name lib1 lib2)`，供应用链接 `fly::name`。注册函数会转发 OBJECT 库的对象文件和公开编译要求。需要向调用者传递编译定义或头文件目录时，在组件自己的目标上使用 `target_compile_definitions(... PUBLIC ...)` 或 `target_include_directories(... PUBLIC ...)`。工程通过 `PROJECT_WARNING_OPTIONS` 统一设置自研源码的警告，第三方源码独立管理。组件额外需要的警告用 `target_compile_options(<目标> PRIVATE ...)` 声明。优化等级遵循用户选定的构建配置。
 
 在 `inc/add.h` 声明接口。
 
@@ -90,7 +90,20 @@ int add_int(int a, int b)
 cd ../fly-project/test-add-demo
 ```
 
-SDK 在 `fly_finalize_application()` 中调用 `fly_link_package_libraries()`，将已启用的组件链接到固件目标 `fly_app`。在 `app/main.c` 中保留 `#include <board/log.h>`，引入应用配置头和组件头。用同一个开关控制头文件引用和调用。
+默认模板通过 `fly::packages` 链接已启用组件。本例保留此行，以便在同一目录切换配置。
+
+若要逐项选择，在 `app/CMakeLists.txt` 中将原来的链接语句改为如下形式，保留板卡目标。用条件判断保护可选组件，避免关闭后引用不存在的目标。
+
+```cmake
+target_link_libraries(fly_app PRIVATE fly::board)
+if(CONFIG_PACKAGE_TEST_ADD)
+    target_link_libraries(fly_app PRIVATE fly::test-add)
+endif()
+```
+
+组件须先在 Kconfig 中启用。FreeRTOS + NanoSig 应用可以逐项链接 `fly::freertos`、`fly::nanosig`、`fly::rtt` 和 `fly::nsshell`。CMake 会传递所需依赖，如启用 FreeRTOS 后，`fly::nanosig` 会带入 `fly::freertos`。同一工程的各个固件目标共享 Kconfig 配置，单独链接不能关闭已编译进业务源码的功能。
+
+在 `app/main.c` 中保留 `#include <board/log.h>`，引入应用配置头和组件头。用同一个开关控制头文件引用和调用。
 
 ```c
 #include "autoconf.h"
@@ -124,3 +137,5 @@ SDK 在 `fly_finalize_application()` 中调用 `fly_link_package_libraries()`，
 从 `defconfig` 移除 `CONFIG_PACKAGE_TEST_ADD=y`，保留同一个 `build/`，重新执行 `./build.sh loadconfig defconfig` 和 `./build.sh build Debug`。确认配置头中该宏已取消定义，编译和链接仍通过。再次打包并仿真时，应只看到原有的 `boot ok`。
 
 完成后按[分享应用](../guides/sdk-setup-upgrade.md#分享应用)验证其他人能取得含此组件的 SDK 提交。
+
+修改注册或链接逻辑后，可从 SDK 根目录执行 `python3 tool/test/check_component_links.py`。需要 ARM 工具链和 [MCUboot 签名依赖](../../tool/test/README.md)。脚本以同一份 FreeRTOS + NanoSig 工程验证聚合、逐项和传递链接，三种方式均应生成签名 APP，且逐项排除 MCUboot Shell 后不再包含其命令响应。

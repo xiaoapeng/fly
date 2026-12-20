@@ -26,7 +26,7 @@
 
 ## 4. FreeRTOS 链接与中断
 
-应用通过 `fly_link_package_libraries()` 链接 FreeRTOS 对象库，沿 `PUBLIC` 依赖获得配置头文件和编译定义。排查目标注册或断言处理见 [FreeRTOS 包说明](../../package/scheduler/freertos/README.md)。
+应用通过 `fly::packages` 或单独链接 `fly::freertos` 引入 FreeRTOS 对象库，沿 `PUBLIC` 依赖获得配置头文件和编译定义。排查目标注册或断言处理见 [FreeRTOS 包说明](../../package/scheduler/freertos/README.md)。
 
 FRDM-MCXN947 的[裸机 nanosig 模板](../../templates/apps/baremetal-nanosig/app/main.c)使用板卡的 SysTick 时基。FreeRTOS 模板由内核端口接管 SysTick。切换时确认只有所选实现提供 `SysTick_Handler` 强符号。
 

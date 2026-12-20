@@ -7,6 +7,7 @@ if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
 endif()
 
 include("${FLY_TOP_DIR}/cmake/env.cmake")
+include("${FLY_TOP_DIR}/cmake/package.cmake")
 include("${FLY_TOP_DIR}/cmake/firmware-image.cmake")
 include("${FLY_TOP_DIR}/cmake/git-status.cmake")
 
