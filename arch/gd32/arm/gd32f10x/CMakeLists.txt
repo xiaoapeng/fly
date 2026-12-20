@@ -34,7 +34,7 @@ foreach(variant IN ITEMS md hd xd cl)
     string(TOUPPER "${variant}" device_variant)
     add_library(${target} OBJECT EXCLUDE_FROM_ALL)
     target_compile_definitions(${target} PUBLIC USE_STDPERIPH_DRIVER "GD32F10X_${device_variant}")
-    target_include_directories(${target} PUBLIC
+    target_include_directories(${target} SYSTEM PUBLIC
         "${gd32_device_dir}/Include"
         "${gd32_cmsis_dir}"
         "${gd32_driver_dir}/Include"
