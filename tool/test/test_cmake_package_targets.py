@@ -28,6 +28,36 @@ GENERATORS = [(name, tool) for name, tool in (('Unix Makefiles', 'make'), ('Ninj
 
 @unittest.skipUnless(shutil.which('cmake'), 'CMake is required')
 class PackageTargetsTests(unittest.TestCase):
+    def test_target_metadata_accepts_zero_address_and_reports_missing_fields(self):
+        with TemporaryDirectory(prefix='fly target metadata ') as tmp:
+            project = Path(tmp)
+            (project / 'CMakeLists.txt').write_text(f"""
+cmake_minimum_required(VERSION 3.21)
+project(fixture NONE)
+include("{SDK.as_posix()}/cmake/firmware-image.cmake")
+set(CMAKE_OBJCOPY objcopy)
+set(FLY_BOARD_CHIP test)
+set(FLY_FIRMWARE_NAME fixture)
+add_custom_target(signed_app)
+set_target_properties(signed_app PROPERTIES
+    FLY_FIRMWARE_PARTITION APP FLY_FIRMWARE_ADDRESS 0
+    FLY_FIRMWARE_VERSION 1.2.3+4 FLY_FIRMWARE_CAPACITY 4096
+    FLY_FIRMWARE_BIN_FILE signed.bin FLY_FIRMWARE_IMAGES_TARGET signed_app
+    FLY_FIRMWARE_ELF_FILE app.elf FLY_FIRMWARE_DEBUG_FILE app.debug
+    FLY_FIRMWARE_IMAGE_FORMAT mcuboot FLY_FIRMWARE_IMAGE_METADATA app.json)
+if(OMIT)
+    set_property(TARGET signed_app PROPERTY FLY_FIRMWARE_${{OMIT}})
+endif()
+fly_add_firmware_image(default TARGETS signed_app)
+""", encoding='utf-8')
+            command = ['cmake', '-S', str(project), '-B', str(project / 'out')]
+            self.configure(command)
+            for field in ('PARTITION', 'ADDRESS', 'VERSION', 'CAPACITY', 'IMAGE_METADATA'):
+                with self.subTest(field=field):
+                    result = subprocess.run([*command, f'-DOMIT={field}'], capture_output=True, text=True, timeout=30)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(f'FLY_FIRMWARE_{field}', result.stderr)
+
     def test_latest_configuration_includes_app_targets_and_nested_edits(self):
         if not GENERATORS:
             self.skipTest('Make or Ninja is required')

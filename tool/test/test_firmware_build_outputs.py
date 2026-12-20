@@ -83,9 +83,12 @@ fly_add_target_bin(optional)
 fly_add_target_bin(late)
 set_property(TARGET late PROPERTY FIXTURE_EXCLUDED ON)
 set_property(TARGET late PROPERTY EXCLUDE_FROM_ALL "$<BOOL:$<TARGET_PROPERTY:FIXTURE_EXCLUDED>>")
-fly_add_firmware_image(optional IMAGE_NAME fixture CHIP chip
-    FIRMWARE_LIST "APP:1.0.0:0x1000:0x1000:optional.bin"
-    SYMBOLS APP optional)
+set(FLY_FIRMWARE_NAME fixture)
+set(FLY_BOARD_CHIP chip)
+set_target_properties(optional PROPERTIES
+    FLY_FIRMWARE_PARTITION APP FLY_FIRMWARE_ADDRESS 0x1000
+    FLY_FIRMWARE_VERSION 3.2.1 FLY_FIRMWARE_CAPACITY 0x1000)
+fly_add_firmware_image(optional TARGETS optional)
 """, encoding="utf-8")
                 self.run_cmake(
                     "-S", project, "-B", build, "-G", generator, "-DCMAKE_BUILD_TYPE=Debug",
@@ -123,6 +126,13 @@ fly_add_firmware_image(optional IMAGE_NAME fixture CHIP chip
                 self.assertEqual({path: path.stat().st_mtime_ns for path in nested_mtimes}, nested_mtimes)
 
                 self.run_cmake("--build", build, "--target", "optional_make_img", "-j", "2")
+                manifest = json.loads((project / "image/Debug/optional/manifest.json").read_text(encoding="utf-8"))
+                self.assertEqual((manifest["firmware_name"], manifest["chip"]), ("fixture", "chip"))
+                part, = manifest["partitions"]
+                self.assertEqual((part["name"], part["version"], part["address"], part["capacity"]),
+                                 ("APP", "v3.2.1", "0x1000", 4096))
+                self.assertEqual((project / "image/Debug/optional/symbols/APP.debug").read_bytes(),
+                                 (build / "optional.debug").read_bytes())
                 optional_elf = build / "optional"
                 optional_bin = build / "optional.bin"
                 optional_contents = optional_bin.read_bytes()

@@ -44,13 +44,41 @@ function(_fly_connect_firmware_outputs)
     endforeach()
 endfunction()
 
+# TARGETS 从已声明的固件目标读取分区信息，显式分区及外部文件仍可单独指定。
 # FIRMWARE_TARGETS uses NAME:VERSION:ADDRESS:CAPACITY:TARGET for project outputs.
 # A declared signed output supplies its version, slot capacity and matching ELF:
 # NAME:SLOT_ADDRESS:SIGNED_TARGET.
 # FIRMWARE_LIST accepts paths to BIN files, with optional explicit symbol inputs.
 function(fly_add_firmware_image target)
     cmake_parse_arguments(PARSE_ARGV 1 image "" "IMAGE_NAME;CHIP"
-        "FIRMWARE_TARGETS;FIRMWARE_LIST;SYMBOLS;EXTERNAL_SYMBOLS;DEPENDS")
+        "TARGETS;FIRMWARE_TARGETS;FIRMWARE_LIST;SYMBOLS;EXTERNAL_SYMBOLS;DEPENDS")
+
+    if(NOT DEFINED image_IMAGE_NAME)
+        set(image_IMAGE_NAME "${FLY_FIRMWARE_NAME}")
+    endif()
+    if(NOT DEFINED image_CHIP)
+        set(image_CHIP "${FLY_BOARD_CHIP}")
+    endif()
+    # 复用下方显式声明的符号与元数据处理，地址 0 也是合法分区起点。
+    foreach(output IN LISTS image_TARGETS)
+        if(NOT TARGET "${output}")
+            message(FATAL_ERROR "${target}: firmware target ${output} does not exist")
+        endif()
+        foreach(field IN ITEMS PARTITION ADDRESS VERSION CAPACITY)
+            get_property(value TARGET "${output}" PROPERTY FLY_FIRMWARE_${field})
+            if("${value}" STREQUAL "")
+                message(FATAL_ERROR "${target}: ${output} lacks FLY_FIRMWARE_${field}")
+            endif()
+            set(part_${field} "${value}")
+        endforeach()
+        get_target_property(type "${output}" TYPE)
+        if(type STREQUAL "EXECUTABLE")
+            list(APPEND image_FIRMWARE_TARGETS
+                "${part_PARTITION}:${part_VERSION}:${part_ADDRESS}:${part_CAPACITY}:${output}")
+        else()
+            list(APPEND image_FIRMWARE_TARGETS "${part_PARTITION}:${part_ADDRESS}:${output}")
+        endif()
+    endforeach()
 
     if(image_UNPARSED_ARGUMENTS OR image_KEYWORDS_MISSING_VALUES OR NOT image_IMAGE_NAME
         OR NOT image_CHIP
