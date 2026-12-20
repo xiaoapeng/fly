@@ -101,6 +101,14 @@ python3 tool/test/check_mcuboot_project.py --imgtool "$tools/imgtool/bin/imgtool
 
 检查通过公开命令生成 FRDM-MCXN947 Core 0 的三种应用并执行 ARM 编译。纯裸机使用 `--mcuboot --no-tools`，确认 BOOT 和 APP 不含 RTT，APP 保留试启动确认函数。两种 nanosig 工程默认使用 J-Link。核对 `default` 工厂包自动导出的 J-Link ZIP、BOOT 和签名 APP，并与 `app-only` 包中同一次发布的签名 APP 对比。检查镜像版本、签名和归档内容，再移走私钥并删除旧离线 ZIP，从指定历史归档重新导出。测试使用临时开发密钥，CI 保留命令输出，不上传测试密钥或测试工程。
 
+验证 SDK 装配逻辑升级时，在已安装构建依赖的 Python 环境中复用上面的 imgtool，执行以下命令。
+
+```sh
+python3 tool/test/check_sdk_assembly_upgrade.py --imgtool "$tools/imgtool/bin/imgtool"
+```
+
+脚本用本地 Git 仓库模拟两版 SDK。从干净克隆恢复开发密钥，用 SDK A 构建自定义裸机应用。随后只更新 `fly.lock` 并运行 `./build.sh setup`，在原构建目录重新打包。签名 APP 中的业务字符串应随 SDK B 的编译定义变化，应用源码、版本、分区、密钥和历史 ZIP 应保持不变。
+
 单独验证标准签名工程在 Renode 中启动时，安装 Renode 1.17.0，复用上面的 imgtool 环境执行以下命令。检查会用完整 BOOT 和 APP 归档验证启动日志和回放中的验签、跳转与连续心跳。
 
 ```sh
