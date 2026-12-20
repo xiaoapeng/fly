@@ -22,6 +22,7 @@
 | --- | --- |
 | 板卡或 APP 提供什么，使用方需要什么 | `provides` 和 `requires` 按能力匹配。用 `compatibility.boards` 和 `compatibility.apps` 限定板卡和 APP。组合包用 `dependencies` 引入必需的工具。已知的包冲突用 `conflicts` 声明。 |
 | 按平台和能力选文件 | `files[].if_target_kind` 匹配板卡的 `mcu` 或 `host`。`if_provided` 要求具备指定能力，`unless_provided` 要求未提供该能力。所列条件须同时满足。生成、README 和再次加载工程使用同一筛选结果。见[裸机入口](apps/baremetal/pack.json)，筛选后每个目标路径只能有一个来源。 |
+| 登记应用源码 | 在 `files[]` 上用 `app_source` 标记 `app/` 下的附加源码。`required` 表示包功能所需的实现，`example` 表示用户可删除的示例。生成时按选中顺序写进 `app/CMakeLists.txt`。`main.c` 已由骨架登记。见 [NanoSig 应用清单](apps/shared/nanosig/pack.json)。 |
 | 一起引入或互斥的包 | `dependencies` 和 `conflicts` 引用包 ID。共享实现通常作为 `support` 依赖引入。 |
 | 源码必需的 Kconfig 项 | 在使用方的顶层 `config_requires` 列出必须为 `y` 的符号。APP 指定调度器，[共享运行时](apps/shared/nanosig/pack.json)要求 nanosig。 |
 | 用户可调整的初值 | APP 用 `app.config_defaults`，`support` 包用顶层 `config_defaults`。`support` 包用 `config_default_overrides` 覆盖板卡、支持包或 APP 已设置的初值，未设置的符号会跳过。APP 通过 `app.board_bindings` 声明 `@TOKEN@` 对应的板卡字段和类型。 |

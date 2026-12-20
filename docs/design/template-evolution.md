@@ -13,7 +13,7 @@
 | 1 | 1 小容量自动优化，2 编译参数相互影响 | 用户选择的优化等级生效，应用与组件各自管理警告 | 已实施，验收记录见 [PR #52](https://github.com/xiaoapeng/fly/pull/52) |
 | 2 | 3 时间接口声明与链接不一致 | 当前配置公开的时间接口可直接调用，FreeRTOS 独占 SysTick | 已实施，验收记录见 [PR #52](https://github.com/xiaoapeng/fly/pull/52) |
 | 3 | 4 宿主双入口，7 普通模板残留启动确认逻辑 | 所有平台都从 `app/main.c` 修改业务，仅选中启动功能时生成确认代码 | 已实施 |
-| 4 | 6 应用源码注册分散，9 运行参数入口不清晰 | 添加业务只改一份源码清单，能找到栈、堆和事件环的生效值 | 待实施 |
+| 4 | 6 应用源码注册分散，9 运行参数入口不清晰 | 添加业务只改一份源码清单，能找到栈、堆和事件环的生效值 | 已实施 |
 | 5 | 8 普通固件版本与签名版本混淆 | 修改一次应用发布版本，就能从产物确认结果 | 待实施 |
 | 6 | 5 SDK 装配流程复制进应用 | 根 CMake 只描述工程，更新 SDK 能取得通用装配修复 | 待实施 |
 | 7 | 补充问题，SDK 和生成工程工具目录命名不一致 | 两侧统一使用 `tools/`，工具包 ID 和公开命令不变 | 待评估 |
@@ -103,7 +103,7 @@ my-app/
 
 [编译参数专项与容量验收](../../tool/test/README.md#选择检查)覆盖小容量和常规板卡。实测 STM32F103C6 的裸机 NanoSig 可正常链接，FreeRTOS + NanoSig 在 Debug 和 Release 下超出 Flash，显式选择 MinSizeRel 后链接成功。不同工具链和功能组合的大小可能不同。
 
-- **复现**　在 STM32F103C6 和 FRDM-MCXN947 上生成相同的裸机 NanoSig 应用。核对 [NanoSig 模板](../../templates/apps/shared/nanosig/app/nanosig.cmake)的 32 KiB 分支、[根 CMake](../../templates/scaffold/CMakeLists.txt)和[组件选项传播](../../cmake/package.cmake)，记录应用、NanoSig、FreeRTOS 各自的编译命令。
+- **复现**　在 STM32F103C6 和 FRDM-MCXN947 上生成相同的裸机 NanoSig 应用。核对 [NanoSig 模板](../../templates/apps/shared/nanosig/pack.json)的 32 KiB 分支、[根 CMake](../../templates/scaffold/CMakeLists.txt)和[组件选项传播](../../cmake/package.cmake)，记录应用、NanoSig、FreeRTOS 各自的编译命令。
 - **改动**　删除容量触发的 `-Os`。工具链负责 CPU、ABI 和构建类型默认值，用户显式优化选项优先。应用警告只作用于应用源码，组件维护自己的警告要求。核对所有调用方后删除失去用途的排除列表，保留必要的调试符号和 ABI 一致性。
 - **验收**　分别构建 Debug、Release、MinSizeRel，再显式指定优化等级。逐目标核对 `compile_commands.json` 中实际生效的参数及顺序。另用 FreeRTOS 工程核对组件警告。32 KiB 超限应报告实际链接错误，禁止自动降级或吞掉失败。CI 如需验证小容量工程能运行，可显式另跑适合的构建类型，同时保留用户配置检查。
 
@@ -122,6 +122,8 @@ my-app/
 - **验收**　Linux、macOS、Windows 分别修改 `app/main.c` 并运行，输出必须跟随修改。检查 MCU 三种模板都只有一个应用入口。生成无 BOOT、带 BOOT 和 Shell 示例，验证普通启动、确认成功、自检失败后回滚。BOOT 自己的复位入口不计入 APP 入口。
 
 ### 阶段 4　统一源码注册，明确资源配置归属
+
+生成器在新建时把选中的应用源码写入一份清单。此后由应用维护，避免每次配置扫描目录时把未启用的文件重新编进来。组件负责传递模块库依赖。已验证的资源参数保留原入口和单位，只有出现需要跨模板统一覆盖的参数时再考虑增加 Kconfig 选项。
 
 - **复现**　新增一个业务模块，记录当前需要查阅的 `app/CMakeLists.txt`、`configure.cmake`、`nanosig.cmake`。逐项核对应用任务栈、FreeRTOS 堆、broker 栈和事件环的默认值、覆盖位置、单位与最终值。
 - **改动**　用户源码由 `app/CMakeLists.txt` 统一注册，框架内部构建归组件，硬件时基归板卡。已有 Kconfig 参数继续由工程配置管理，任务和事件环的局部策略可留在应用源码。生成 README 指明当前组合的参数入口。仅在确有用户配置需求时增加选项。

@@ -1,7 +1,7 @@
 # nanosig 集成
 
 固定上游提交 `b42e495a16aba0d5ac33c4db85861925ef8e627e`，包含 nanosig PR #66 的模块注册和默认 loop 接口。FLY 根据调度模型选择 FreeRTOS 或裸机后端。
-两个 nanosig 模板链接 `nanosig::modules`，注册表由板级链接脚本收集到可加载的只读区域。
+启用组件后，SDK 注册 `nanosig::modules` 并传递核心库依赖。应用只在 `app/CMakeLists.txt` 登记自己的源码。板级链接脚本把注册表收集到可加载的只读区域。
 
 此前 PR #65 的 MPSC 抢占修复也包含在这个提交中，无需临时补丁。
 

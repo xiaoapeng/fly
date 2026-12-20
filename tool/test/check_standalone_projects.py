@@ -1288,8 +1288,10 @@ def check_nanosig_rollback(sdk, project, build_type, options, original_artifact_
     app_source = project / "app"
     fixture = sdk / "tool/test/fixtures/nanosig_rollback.c"
     shutil.copyfile(fixture, app_source / fixture.name)
-    with (app_source / "CMakeLists.txt").open("a", encoding="utf-8") as cmake:
-        cmake.write(f'\ntarget_sources("${{FLY_PACK_TARGET}}" PRIVATE {fixture.name})\n')
+    cmake = app_source / "CMakeLists.txt"
+    original = cmake.read_text(encoding="utf-8")
+    cmake.write_text(original + f'\ntarget_sources("${{FLY_PACK_TARGET}}" PRIVATE {fixture.name})\n',
+                     encoding="utf-8")
 
     run(entrypoint(project, "build", "build", build_type, "-j", "2"), project)
     run(entrypoint(project, "build", "make-img"), project)
@@ -1312,6 +1314,16 @@ def check_nanosig_rollback(sdk, project, build_type, options, original_artifact_
     if events != expected or "heartbeat" in output:
         raise RuntimeError(f"{project.name} did not roll back initialized modules in order:\n{output}")
     print(f"{project.name}: Renode module initialization failure and rollback PASS", flush=True)
+
+    # 保留磁盘上的源码，只撤销清单注册，验证增量构建移除模块和它的注册记录。
+    cmake.write_text(original, encoding="utf-8")
+    run(entrypoint(project, "build", "build", build_type, "-j", "2"), project)
+    build = project / "build/cmake"
+    commands = json.loads((build / "compile_commands.json").read_text(encoding="utf-8"))
+    if (any(Path(item["file"]).name == fixture.name for item in commands)
+            or b"lifecycle:" in (build / "fly_app.bin").read_bytes()):
+        raise RuntimeError(f"{project.name} retained {fixture.name} after removing its registration")
+    print(f"{project.name}: incremental module removal PASS", flush=True)
 
 
 def check_renode_project(sdk, workspace, board, template, build_type, renode, *, startup_only_licensed=False):

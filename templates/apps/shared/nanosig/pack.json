@@ -8,18 +8,21 @@
     "example_log": "heartbeat",
     "example_description": "Expect `heartbeat` about once a second. If it is missing, check the log reader and set nanosig's output level to System (SYS), Info or Debug in `menuconfig`. To test a change, set `heartbeat_period_us` to `500000u` in {source}, repeat `make-img` and run the new package. Expect one heartbeat every half second."
   },
-  "cmake": "app/nanosig.cmake",
   "config_requires": [
     "CONFIG_PACKAGE_NANOSIG"
   ],
   "files": [
     {
-      "source": "app/nanosig.cmake",
-      "destination": "app/nanosig.cmake"
+      "source": "app/biz/boot_confirm.c",
+      "destination": "app/biz/boot_confirm.c",
+      "if_provided": "firmware/boot",
+      "readme": "Review when the event loop confirms a trial after its self-test.",
+      "app_source": "required"
     },
     {
       "source": "app/biz/heartbeat.c",
-      "destination": "app/biz/heartbeat.c"
+      "destination": "app/biz/heartbeat.c",
+      "app_source": "example"
     },
     {
       "source": "app/include/biz/.gitkeep",
@@ -27,13 +30,8 @@
     },
     {
       "source": "app/mid/nanosig_log.c",
-      "destination": "app/mid/nanosig_log.c"
-    },
-    {
-      "source": "app/biz/boot_confirm.c",
-      "destination": "app/biz/boot_confirm.c",
-      "if_provided": "firmware/boot",
-      "readme": "Review when the event loop confirms a trial after its self-test."
+      "destination": "app/mid/nanosig_log.c",
+      "app_source": "required"
     }
   ]
 }

@@ -61,6 +61,17 @@ class TemplateCompositionTests(unittest.TestCase):
             self.assertEqual(bool(composition.app.data["files"]), bool(extra))
             self.assertEqual(len(app.data["files"]), 1)
 
+    def test_app_source_only_accepts_additional_application_paths(self):
+        self.make_pack("support/fixture", ["app/biz/sensor.c"])
+        pack = self.registry["support/fixture"]
+        for dest, role in (("board/driver.c", "required"), ("app/main.c", "example"),
+                           ("app/biz/a;b.c", "required"), ("app/biz/sensor.c", "unknown")):
+            with self.subTest(dest=dest, role=role):
+                pack.data["files"][0].update(destination=dest, app_source=role)
+                pack.path.write_text(json.dumps(pack.data), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "app_source"):
+                    read_pack(pack.path)
+
     def test_entry_variants_are_exclusive_and_reselected_for_each_project(self):
         registry = discover(SDK / "templates")
         mcu = "board/frdm-mcxn947-core0"

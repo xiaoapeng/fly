@@ -18,7 +18,6 @@
   "config_defaults": [
     "CONFIG_PACKAGE_SEGGER_RTT_DOWN_BUFFER_SIZE=256"
   ],
-  "cmake": "mcuboot/console.cmake",
   "files": [
     {
       "source": "fw_send.py",
@@ -30,12 +29,9 @@
       "readme": "Send a signed image with `fw_send.py` over the RTT console."
     },
     {
-      "source": "console.cmake",
-      "destination": "mcuboot/console.cmake"
-    },
-    {
       "source": "console.c",
-      "destination": "app/mid/console.c"
+      "destination": "app/mid/console.c",
+      "app_source": "required"
     }
   ],
   "requires": [

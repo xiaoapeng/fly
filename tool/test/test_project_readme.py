@@ -142,6 +142,15 @@ class ProjectReadmeTests(unittest.TestCase):
         self.assertNotIn("bare-metal main loop", readme)
         self.assertNotIn("board/time.h", readme)
 
+    def test_resource_guidance_matches_the_selected_scheduler(self):
+        for app in ("baremetal", "baremetal-nanosig", "freertos-nanosig"):
+            with self.subTest(app=app):
+                readme = self.generate(app=app)
+                self.assertEqual("config.queue_byte_capacity" in readme, app != "baremetal")
+                for setting in ("FLY_APP_STACK_WORDS", "StackType_t", "xTaskCreate",
+                                "Total heap size (bytes)", "FreeRTOS broker task stack (bytes)"):
+                    self.assertEqual(setting in readme, app == "freertos-nanosig", setting)
+
     def test_all_host_targets_use_native_launchers_and_entry_source(self):
         for board in ("host-linux-x64", "host-macos-arm64", "host-windows-x64"):
             with self.subTest(board=board):

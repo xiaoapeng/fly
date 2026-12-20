@@ -440,6 +440,15 @@ def generate(sdk_dir, destination, name, composition, selection, defaults, copie
         cmake_file = destination / "CMakeLists.txt"
         cmake_file.write_text(cmake_file.read_text(encoding="utf-8").replace("@PROJECT_NAME@", name), encoding="utf-8")
 
+        # 只在创建时写出选中模块。此后增删源码完全由用户维护。
+        app_cmake = destination / "app/CMakeLists.txt"
+        sources = "".join(f'\n    "{item["destination"].partition("/")[2]}"'
+                          for pack in composition.packs for item in pack.data["files"] if item.get("app_source"))
+        content = app_cmake.read_text(encoding="utf-8").replace("@APP_SOURCES@", sources)
+        if composition.app.data.get("cmake"):
+            content += 'include("${FLY_WORKSPACE_DIR}/${FLY_PACK_APP_CMAKE}")\n'
+        app_cmake.write_text(content, encoding="utf-8")
+
         readme = destination / "README.md"
         board = composition.board
         host_system = None
