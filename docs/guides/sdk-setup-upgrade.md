@@ -38,7 +38,16 @@ Windows 运行 `build.bat setup` 和 `build.bat build Debug`。`setup` 将锁定
 
 ### 同步 CMake 工程骨架
 
-从共享 `.venv` 恢复逻辑引入前的版本升级时，用目标 SDK 在临时目录生成同板卡、同 APP 模板和同工具组合的新工程。将新工程的 `tool/cmake/app-sdk.cmake` 同步到原应用，合并应用在该文件里的自定义改动。该文件随应用保存，更新 `fly.lock` 时需完成这一步。
+用目标 SDK 在临时目录生成同板卡、同 APP 模板、同功能和同工具组合的新工程。若原根 `CMakeLists.txt` 仍直接生成 `fly-packs.cmake`，升级到由 SDK 装配的版本时需要一次性迁移。单改 `fly.lock` 会留下旧装配逻辑。
+
+1. 以新工程的根 `CMakeLists.txt` 为基准，合并原项目名、编译参数、LTO、应用警告、固件名称和版本。保留自己的业务源码、配置和密钥。
+2. 对照新工程的 `app/CMakeLists.txt` 保留业务源码和头文件目录。自定义目标放在引入 `fly-sdk.cmake` 后，按[固件分区示例](application-workflow.md#配置固件分区)迁移自定义发布声明。根目录最后保留一次 `fly_finalize_application()`。
+3. 移除原根目录手写的清单转换、板卡和支持包装配、组件链接、符号处理及工具注册。确认自定义内容已迁出后删除旧 `tool/cmake/app-tools.cmake`，保留解析 SDK 的 `tool/cmake/app-sdk.cmake`。
+4. 更新锁定提交并切换 SDK 后，按[工程装配顺序](../../templates/README.md#工程装配)核对构建和工具动作。MCU 工程重新打包，检查清单中的分区和版本。以后 SDK 内部装配流程的修复随锁定版本更新，应用已复制的板卡和功能包仍需按变更内容单独合并。
+
+自定义板卡的 `fly_configure_board()` 现在由 SDK 调用。函数内用 `CMAKE_CURRENT_FUNCTION_LIST_DIR` 定位函数定义文件所在目录，用 `FLY_WORKSPACE_DIR` 定位应用根目录。`CMAKE_CURRENT_LIST_DIR` 会随调用位置变化。
+
+从共享 `.venv` 恢复逻辑引入前的版本升级时，还需将新工程的 `tool/cmake/app-sdk.cmake` 同步到原应用，合并应用在该文件里的自定义改动。该文件随应用保存，更新 `fly.lock` 时需完成这一步。
 
 升级后在应用根目录运行 `cmake -S . -B build/cmake`，让已有构建目录使用新版 SDK 解析逻辑。即使 SDK 的 `.venv` 已移走，该步骤也会清除属于该 SDK 的失效解释器缓存，重新选择可用 Python。之后可继续运行 `cmake --build build/cmake`。
 
