@@ -151,6 +151,26 @@ def _bin_name(part):
     return part["name"] + suffix
 
 
+def _attachment_names(manifest):
+    if "files" not in manifest:
+        return []
+    records = manifest["files"]
+    if not isinstance(records, list) or not records:
+        raise ArtifactError("Expected a nonempty files array")
+    reserved = {"manifest.json", "symbols"}
+    reserved.update(_bin_name(part).casefold() for part in manifest["partitions"])
+    names = []
+    for record in records:
+        _keys(record, "path sha256 size", "attachment")
+        name = _string(record["path"], "attachment name")
+        if (any(c in name for c in '/\\:*?"<>|\0') or name.endswith((" ", "."))
+                or name.casefold() in reserved):
+            raise ArtifactError(f"Invalid or conflicting attachment name: {name!r}")
+        reserved.add(name.casefold())
+        names.append(name)
+    return names
+
+
 def _signed_release():
     path = Path(__file__).resolve().parents[2] / "package/mcuboot/release.py"
     if not path.is_file():
@@ -280,7 +300,7 @@ def load_artifact(manifest_path, *, chip=None, artifact_id=None, target=None, bu
     version = manifest.get("schema_version") if isinstance(manifest, dict) else None
     if type(version) is not int or version != SCHEMA_VERSION:
         raise ArtifactError("Unsupported firmware manifest version. Rebuild and repackage with make-img.")
-    _keys(manifest, _MANIFEST_FIELDS, "firmware manifest")
+    _keys(manifest, _MANIFEST_FIELDS + (" files" if "files" in manifest else ""), "firmware manifest")
     _string(manifest["artifact_id"], "artifact ID", _SHA256)
     for field in ("chip", "target", "build_type"):
         _string(manifest[field], field, _NAME)
@@ -307,6 +327,9 @@ def load_artifact(manifest_path, *, chip=None, artifact_id=None, target=None, bu
     claimed = set()
     for part in partitions:
         _verify_partition(path, part, claimed)
+    _attachment_names(manifest)
+    for record in manifest.get("files", ()):
+        _read_file(path, record, "attachment", claimed)
     if _artifact_id(manifest) != manifest["artifact_id"]:
         raise ArtifactError("Artifact ID differs from the manifest content", "ARTIFACT_MISMATCH")
     return manifest
@@ -440,8 +463,8 @@ class _ZipMember(NamedTuple):
     digest: str
 
 
-def read_verified_manifest_bytes(manifest_path, manifest):
-    """Read the exact source bytes and compare them to an already verified manifest."""
+def read_verified_manifest_bytes(manifest_path, manifest, *, include_files=True):
+    """Check the source bytes before exporting the full or partition-only manifest."""
     try:
         content = manifest_path.read_bytes()
         recorded = json.loads(content.decode("utf-8"), object_pairs_hook=_strict_object)
@@ -450,21 +473,27 @@ def read_verified_manifest_bytes(manifest_path, manifest):
         raise ArtifactError(f"Cannot read manifest for ZIP publication: {error}") from error
     if not unchanged:
         raise ArtifactError("Manifest changed before ZIP publication", "ARTIFACT_MISMATCH")
+    if not include_files and "files" in recorded:
+        # 离线烧录包只携带分区及符号，清单须与实际成员一致。
+        del recorded["files"]
+        recorded["artifact_id"] = _artifact_id(recorded)
+        return _canonical_json(recorded) + b"\n"
     return content
 
 
 def _zip_members(manifest_path, manifest):
     content = read_verified_manifest_bytes(manifest_path, manifest)
     files = {"manifest.json": _ZipMember(manifest_path, len(content), _digest(content))}
+    records = list(manifest.get("files", ()))
     for part in manifest["partitions"]:
-        records = [part["bin"]]
+        records.append(part["bin"])
         if part["symbols"]:
             records.append(part["symbols"]["elf"])
             if part["symbols"]["debug_file"]:
                 records.append(part["symbols"]["debug_file"])
-        for record in records:
-            path = manifest_file(manifest_path, record)
-            files[record["path"]] = _ZipMember(path, record["size"], record["sha256"])
+    for record in records:
+        path = manifest_file(manifest_path, record)
+        files[record["path"]] = _ZipMember(path, record["size"], record["sha256"])
     return files
 
 
@@ -553,7 +582,8 @@ def _cache_lookup(output, state_path, key, requested, snapshot, objcopy, tool_ve
 
 
 def create_payload(project_root, *, target, build_type, chip, firmware_name,
-                   firmware_parts, symbols=None, external_symbols=None, image_metadata=None, objcopy=None, receipt=None):
+                   firmware_parts, symbols=None, external_symbols=None, image_metadata=None, objcopy=None, receipt=None,
+                   files=()):
     """Package final binaries and paired symbols, then publish one artifact atomically."""
     project_root = Path(project_root).resolve(strict=True)
     for value, field in ((target, "target"), (build_type, "build type"), (chip, "chip")):
@@ -595,7 +625,17 @@ def create_payload(project_root, *, target, build_type, chip, firmware_name,
         manifest["partitions"].append(record)
     manifest["partitions"].sort(key=lambda part: part["name"])
     _validate_ranges(manifest["partitions"], _project_storage(project_root, manifest["partitions"]))
-    snapshot = _snapshot(parts, all_symbols)
+    binaries = _snapshot(parts, all_symbols)
+    attachments = {}
+    for source in map(Path, files):
+        if not source.is_file():
+            raise ArtifactError(f"Missing attachment file: {source}")
+        if source.name in attachments:
+            raise ArtifactError(f"Duplicate attachment name: {source.name}")
+        attachments[source.name] = source.read_bytes()
+    if attachments:
+        manifest["files"] = [_record(Path(name), attachments[name]) for name in sorted(attachments)]
+        _attachment_names(manifest)
     tool_version = _objcopy_version(objcopy) if all_symbols else None
 
     def snapshot_identity(entry):
@@ -605,9 +645,10 @@ def create_payload(project_root, *, target, build_type, chip, firmware_name,
 
     sources = ("firmware_payload.py", "firmware_elf.py")
     implementation = [_digest(Path(__file__).with_name(source).read_bytes()) for source in sources]
-    key = _digest(_canonical_json([manifest, {part: snapshot_identity(entry) for part, entry in snapshot.items()},
+    key = _digest(_canonical_json([manifest, {part: snapshot_identity(entry) for part, entry in binaries.items()},
                                    tool_version, OBJCOPY_ARGS, implementation]))
 
+    snapshot = (binaries, attachments)
     output = image_directory(project_root, target, build_type)
     state = package_state(project_root, target, build_type)
     with file_lock(state.with_name(".publish.lock")):
@@ -625,15 +666,18 @@ def create_payload(project_root, *, target, build_type, chip, firmware_name,
 
 def _stage_payload(package, manifest, snapshot, objcopy, tool_version):
     package.mkdir()
+    binaries, attachments = snapshot
+    for name, content in attachments.items():
+        (package / name).write_bytes(content)
     for part in manifest["partitions"]:
         name = part["name"]
-        raw = snapshot[name][0]
+        raw = binaries[name][0]
         if len(raw) > part["capacity"]:
             raise _capacity_failed(name, len(raw), part["capacity"])
         binary = package / _bin_name(part)
         binary.write_bytes(raw)
         part["bin"] = _record(Path(binary.name), raw)
-        _write_symbols(package, name, snapshot[name], part, objcopy, tool_version)
+        _write_symbols(package, name, binaries[name], part, objcopy, tool_version)
     identity = manifest["artifact_id"] = _artifact_id(manifest)
     manifest_path = package / "manifest.json"
     manifest_path.write_bytes(_canonical_json(manifest) + b"\n")
@@ -651,6 +695,7 @@ def _package(output, manifest, snapshot, objcopy, tool_version, key, state_path)
         # 只替换发布文件，保留同级的历史 ZIP 和其他包。先撤下旧清单，最后发布新清单。
         entries = [entry for entry in package.iterdir() if entry.name != current.name]
         names = {entry.name for entry in entries}
+        old_files = set()
         if current.is_file():
             try:
                 old = _read_json(current)
@@ -658,8 +703,20 @@ def _package(output, manifest, snapshot, objcopy, tool_version, key, state_path)
                     names.update(_bin_name(part) for part in old["partitions"] if _NAME.fullmatch(part["name"]))
                     if any(part.get("symbols") for part in old["partitions"]):
                         names.add("symbols")
+                    old_files.update(_attachment_names(old))
+                    # 取消发布时只清理仍与旧清单一致的附件，保留用户替换的文件。
+                    for record in old.get("files", ()):
+                        if record["path"] not in names:
+                            try:
+                                _read_file(current, record, "previous attachment", set())
+                            except ArtifactError:
+                                continue
+                            names.add(record["path"])
             except (ArtifactError, KeyError, TypeError):
                 pass
+        for name in _attachment_names(manifest):
+            if name not in old_files and (output / name).exists():
+                raise ArtifactError(f"Attachment would overwrite an existing file: {name}")
         # 归档和缓存均成功后才切换当前文件，避免烧录端拿到发布失败的版本。
         files = _zip_members(package / current.name, manifest)
         archive, created = _publish_zip(output, manifest, files, key, state_path)
@@ -697,6 +754,8 @@ def _publish_zip(output, manifest, files, key, state_path):
         return digest is not None
 
     destination = select_zip_path(output, manifest, "firmware", matches=matches)
+    if destination.name.casefold() in {name.casefold() for name in files}:
+        raise ArtifactError(f"Attachment conflicts with firmware ZIP: {destination.name}")
     identity = manifest["artifact_id"]
     digest = matching.get(destination)
     if digest is not None:
@@ -728,6 +787,7 @@ def main():
     parser.add_argument("--symbols", nargs=3, action="append", default=[], metavar=("NAME", "ELF", "DEBUG"))
     parser.add_argument("--external-symbols", nargs=3, action="append", default=[], metavar=("NAME", "ELF", "DEBUG"))
     parser.add_argument("--image-metadata", nargs=3, action="append", default=[], metavar=("NAME", "FORMAT", "METADATA"))
+    parser.add_argument("--file", dest="files", action="append", default=[])
     parser.add_argument("--objcopy")
     options = vars(parser.parse_args())
     try:

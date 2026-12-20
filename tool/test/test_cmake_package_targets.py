@@ -58,6 +58,35 @@ fly_add_firmware_image(default TARGETS signed_app)
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn(f'FLY_FIRMWARE_{field}', result.stderr)
 
+    def test_files_include_source_and_generated_attachments(self):
+        if not GENERATORS:
+            self.skipTest('Make or Ninja is required')
+        for generator, _ in GENERATORS:
+            with self.subTest(generator=generator), TemporaryDirectory(prefix='fly files ') as tmp:
+                project = Path(tmp).resolve()
+                build = project / 'build'
+                (project / 'app.bin').write_bytes(b'firmware')
+                (project / 'release notes.txt').write_bytes(b'notes')
+                (project / 'CMakeLists.txt').write_text(f"""
+cmake_minimum_required(VERSION 3.21)
+project(fixture NONE)
+set(Python3_EXECUTABLE "{Path(sys.executable).as_posix()}")
+include("{SDK.as_posix()}/cmake/firmware-image.cmake")
+set(ota "${{CMAKE_BINARY_DIR}}/$<CONFIG>/firmware.ota")
+add_custom_command(OUTPUT "${{ota}}"
+    COMMAND "${{CMAKE_COMMAND}}" -E copy "${{CMAKE_SOURCE_DIR}}/app.bin" "${{ota}}"
+    DEPENDS app.bin VERBATIM)
+fly_add_firmware_image(default IMAGE_NAME fixture CHIP test
+    FIRMWARE_LIST "APP:1.0.0:0:4096:${{CMAKE_SOURCE_DIR}}/app.bin"
+    FILES "release notes.txt" "${{ota}}")
+""", encoding='utf-8')
+                self.configure(['cmake', '-S', str(project), '-B', str(build), '-G', generator,
+                                '-DCMAKE_BUILD_TYPE=Debug'])
+                self.configure(['cmake', '--build', str(build), '--target', 'default_make_img'])
+                output = project / 'image/Debug'
+                self.assertEqual((output / 'release notes.txt').read_bytes(), b'notes')
+                self.assertEqual((output / 'firmware.ota').read_bytes(), b'firmware')
+
     def test_latest_configuration_includes_app_targets_and_nested_edits(self):
         if not GENERATORS:
             self.skipTest('Make or Ninja is required')

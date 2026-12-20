@@ -272,6 +272,52 @@ fly_add_firmware_image(default
 
 按实际设备或仿真模型的存储布局和对齐要求选择分区地址。若调整 APP 起始地址，同时更新应用链接脚本和板卡的 `FLY_FLASH_ADDRESS`、`FLY_FLASH_SIZE`。工具包通过 `pack.json` 注册各自的导出动作。
 
+### 附带自定义 OTA 文件
+
+要把服务器要求的 OTA 文件放进通用固件包，在工程根 `CMakeLists.txt` 的 `fly_add_mcuboot_image(app_signed ...)` 后替换原来的两条打包声明。示例使用应用自己的 `tool/ota.py`，给签名镜像的副本增加 8 字节包头。
+
+```cmake
+# 服务器 OTA 格式。两个发布包共用一份签名后的副本。
+function(app_add_ota_package signed_target output)
+    get_target_property(signed_bin "${signed_target}" FLY_FIRMWARE_BIN_FILE)
+    add_custom_target(ota_package
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tool/ota.py"
+                "${signed_bin}" "${output}"
+        BYPRODUCTS "${output}"
+        VERBATIM)
+    add_dependencies(ota_package "${signed_target}")
+endfunction()
+
+set(OTA_FILE "${CMAKE_CURRENT_BINARY_DIR}/firmware.ota")
+app_add_ota_package(app_signed "${OTA_FILE}")
+
+# 工厂包和 OTA 升级包
+fly_add_firmware_image(default TARGETS fly_boot app_signed
+    FILES "${OTA_FILE}" DEPENDS ota_package)
+fly_add_firmware_image(app-only TARGETS app_signed
+    FILES "${OTA_FILE}" DEPENDS ota_package)
+```
+
+`tool/ota.py` 内容如下。
+
+```python
+"""给上传服务器的副本添加 8 字节包头，保留 MCUboot 签名镜像原文。"""
+from pathlib import Path
+import sys
+
+HEADER = bytes.fromhex("AA AA AA AA BB BB BB BB")
+
+if __name__ == "__main__":
+    signed, output = map(Path, sys.argv[1:])
+    output.write_bytes(HEADER + signed.read_bytes())
+```
+
+运行 `./build.sh make-img --build-type MinSizeRel` 后，检查 `image/MinSizeRel/firmware.ota` 和通用 ZIP 根目录中的同名文件。跳过前 8 字节后，内容应与 `APP.signed.bin` 完全相同。运行 `./build.sh make-img app-only --build-type MinSizeRel --no-export` 可单独生成升级包。
+
+`FILES` 接受多个非空文件，相对路径以当前 CMake 源码目录为准。生成文件建议传构建目录的绝对路径，用 `DEPENDS` 指定生成目标。附件只保留文件名，请避开同名文件、分区 BIN、`manifest.json`、`symbols` 和同级包目录。取消声明后会清理上次发布的未修改副本，历史 ZIP 保留。
+
+通用清单的 `files` 记录文件名、大小和 SHA-256。附件参与包完整性校验，不占用分区，烧录和仿真只使用 `partitions`。J-Link 离线包省略附件，包内清单按实际内容计算 ID，ZIP 名和导出回执仍指向来源包。服务器协议由应用维护，只有需要新的可烧录区域时才增加分区。
+
 ## 烧录或仿真
 
 应用需选用相应的 J-Link 或 Renode 工具包并生成固件包。用 `capabilities` 查看当前工程的包、动作和工具就绪状态，自动化可加 `--json`。也可用 `flash-run --list`、`log --list` 或 `debug --list` 单独查询。在只有一个提供者的情况下可省略 `--via`。有多个提供者时，运行命令时用 `--via` 选一个，或创建应用时指定默认值。生成菜单中的初始值为 **Automatic**，命令行创建时可用 `--default ACTION=PROVIDER` 指定。
