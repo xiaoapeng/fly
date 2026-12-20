@@ -8,7 +8,7 @@ entries in the manifest under `image/Release/`.
 Keep a secure offline backup of your original private key. The generated development key in
 `.fly-dev-keys/` is unencrypted and for testing only. Never ship or publish it. If you supplied
 your own private key, set `FLY_MCUBOOT_SIGNING_KEY` to its absolute path again for signing.
-The Bootloader trusts `mcuboot/public.pem`. A new key cannot restore the old trust relationship.
+The Bootloader trusts `boot/public.pem`. A new key cannot restore the old trust relationship.
 
 Edit `partitions.json` in the application root. Run `./build.sh partitions` or
 `build.bat partitions` before flashing. The defaults give BOOT 64 KiB, each slot

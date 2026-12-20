@@ -9,9 +9,9 @@ from check_standalone_projects import FRDM_BOARD, generate, get_cmake_cache_valu
 
 
 SDK = Path(__file__).resolve().parents[2]
-APP_WARNINGS = {"-Wall", "-Wextra", "-Wconversion", "-Wsign-conversion", "-Wno-psabi"}
-APPLICATION = {"main.c", "heartbeat.c"}
-SOURCES = APPLICATION | {"board.c", "nanosig.c", "tasks.c", "freertos_assert.c"}
+PROJECT_WARNINGS = {"-Wall", "-Wextra", "-Wconversion", "-Wsign-conversion", "-Wno-psabi"}
+PROJECT = {"main.c", "heartbeat.c", "board.c"}
+SOURCES = PROJECT | {"nanosig.c", "tasks.c", "freertos_assert.c"}
 DEFAULTS = {"Debug": "-O0 -g", "Release": "-O3 -g -DNDEBUG", "MinSizeRel": "-Os -g -DNDEBUG"}
 
 
@@ -19,7 +19,25 @@ def build_flags(args):
     return [flag for flag in args if flag.startswith("-O") or flag in ("-g", "-DNDEBUG")]
 
 
-def check(project, config, override=None, *, extra=(), warnings=APP_WARNINGS, ipo=None):
+def check_mcuboot_warnings(project):
+    owned = {"boot.c", "product.c", "trusted_key.c", "flash.c", "boot_log.c", "app_port.c", "boot_control.c"}
+    upstream = {"loader.c", "ecc.c", "asn1parse.c"}
+    files = owned | upstream
+    checked = set()
+    commands = project / "build/cmake/compile_commands.json"
+    for entry in json.loads(commands.read_text(encoding="utf-8")):
+        source = Path(entry["file"]).name
+        if source not in files:
+            continue
+        actual = PROJECT_WARNINGS.intersection(shlex.split(entry["command"]))
+        if actual != (PROJECT_WARNINGS if source in owned else set()):
+            raise RuntimeError(f"{source}: unexpected MCUboot compile warnings {sorted(actual)}")
+        checked.add(source)
+    if files != checked:
+        raise RuntimeError(f"Missing MCUboot compile commands for {files - checked}")
+
+
+def check(project, config, override=None, *, extra=(), warnings=PROJECT_WARNINGS, ipo=None):
     build = project / "build/cmake"
     key = f"CMAKE_C_FLAGS_{config.upper()}"
     command = ["cmake", "-S", ".", "-B", build, f"-DCMAKE_BUILD_TYPE={config}", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"]
@@ -39,10 +57,10 @@ def check(project, config, override=None, *, extra=(), warnings=APP_WARNINGS, ip
         lto = any(flag.startswith("-flto") for flag in args) and "-fno-lto" not in args
         if lto != ((config == "MinSizeRel") if ipo is None else ipo):
             raise RuntimeError(f"{project.name} {config} {source}: unexpected LTO state {lto}")
-        actual = (APP_WARNINGS | {"-Wshadow"}).intersection(args)
-        if options != expected or actual != (warnings if source in APPLICATION else set()):
+        actual = (PROJECT_WARNINGS | {"-Wshadow"}).intersection(args)
+        if options != expected or actual != (warnings if source in PROJECT else set()):
             raise RuntimeError(f"{project.name} {config} {source}: expected build flags {expected} and "
-                               f"application warnings only on application sources, got {options} and {sorted(actual)}")
+                               f"project warnings only on project sources, got {options} and {sorted(actual)}")
         checked.add(source)
     if checked != SOURCES:
         raise RuntimeError(f"{project.name} {config}: missing compile commands for {SOURCES - checked}")
@@ -62,8 +80,8 @@ if __name__ == "__main__":
             check(app, "Debug", "-O1", extra=[f"-D{ipo}=ON"], ipo=True)
             cmake = app / "CMakeLists.txt"
             text = cmake.read_text(encoding="utf-8")
-            start = text.index("set(APP_WARNING_OPTIONS")
+            start = text.index("set(PROJECT_WARNING_OPTIONS")
             end = text.index(")", start)
             for options in ("-Wshadow", ""):
-                cmake.write_text(text[:start] + "set(APP_WARNING_OPTIONS " + options + text[end:], encoding="utf-8")
+                cmake.write_text(text[:start] + "set(PROJECT_WARNING_OPTIONS " + options + text[end:], encoding="utf-8")
                 check(app, "Debug", extra=["-UCMAKE_C_FLAGS_DEBUG", f"-U{ipo}"], warnings=set(options.split()))

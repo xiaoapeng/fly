@@ -337,7 +337,7 @@ def pack_files(scaffold, composition):
         *(project_pack_path(pack.id) for pack in composition.packs),
     }
     if mcuboot_selected(composition):
-        reserved.update(("mcuboot/public.pem", ".fly-dev-keys"))
+        reserved.update(("boot/public.pem", ".fly-dev-keys"))
     destination_names.update(reserved)
     for item in files:
         local_path(scaffold, item.relative_to(scaffold).as_posix(), scaffold)
@@ -439,15 +439,22 @@ def generate(sdk_dir, destination, name, composition, selection, defaults, copie
         (destination / "defconfig").write_text(config, encoding="utf-8")
         cmake_file = destination / "CMakeLists.txt"
         settings = []
+        boot = ""
+        release = ""
         if composition.board.data["board"]["target_kind"] != "host":
             settings.append('set(FLY_FIRMWARE_NAME "${PROJECT_NAME}")')
             if mcuboot_selected(composition):
+                boot = "add_subdirectory(boot)\n"
+                release = (sdk_dir / "templates/features/mcuboot/release.cmake").read_text(encoding="utf-8")
                 settings.extend(['set(FLY_APP_VERSION "1.0.0+0")', 'set(FLY_BOOT_VERSION "1.0.0")'])
             else:
                 settings.append('set(FLY_APP_VERSION "0.1.0")')
+                release = 'fly_add_firmware_image(default TARGETS "${FLY_PACK_TARGET}")\n'
         content = cmake_file.read_text(encoding="utf-8").replace("@PROJECT_NAME@", name)
         firmware = "\n".join(settings) + "\n\n" if settings else ""
-        cmake_file.write_text(content.replace("@FIRMWARE_SETTINGS@\n", firmware), encoding="utf-8")
+        content = content.replace("@FIRMWARE_SETTINGS@\n", firmware).replace("@BOOT_DIRECTORY@\n", boot)
+        cmake_file.write_text(content.replace("@FIRMWARE_RELEASE@\n", "\n" + release if release else ""),
+                              encoding="utf-8")
 
         # 只在创建时写出选中模块。此后增删源码完全由用户维护。
         app_cmake = destination / "app/CMakeLists.txt"
@@ -550,7 +557,7 @@ def run(sdk_dir, registry, args):
     print(f"Created {destination}")
     if mcuboot_selected(composition):
         print("Back up the unencrypted private key securely offline now. Do not publish it. "
-              "A new key cannot restore trust. See mcuboot/README.md.")
+              "A new key cannot restore trust. See boot/README.md.")
     print(f"{composition.board.label} | {composition.app.label}")
     if lock["commit"] is None or git_output(sdk_dir, "status", "--porcelain"):
         print("Before sharing this project, publish a compatible FLY commit and update fly.lock.", file=sys.stderr)

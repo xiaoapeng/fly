@@ -12,8 +12,8 @@ set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_DEBUG      OFF)
 set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE    OFF)
 set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL ON)
 
-# 仅用于 app/ 下的应用源码
-set(APP_WARNING_OPTIONS -Wall -Wextra -Wconversion -Wsign-conversion -Wno-psabi)
+# 工程编译警告（APP、BOOT 和板卡自研源码）
+set(PROJECT_WARNING_OPTIONS -Wall -Wextra -Wconversion -Wsign-conversion -Wno-psabi)
 
 include("${FLY_SDK_DIR}/cmake/fly-configure.cmake")
 project("@PROJECT_NAME@" LANGUAGES C CXX ASM)
@@ -21,5 +21,7 @@ project("@PROJECT_NAME@" LANGUAGES C CXX ASM)
 @FIRMWARE_SETTINGS@
 include("${FLY_SDK_DIR}/cmake/fly-sdk.cmake")
 
+@BOOT_DIRECTORY@
 add_subdirectory(app)
 fly_finalize_application()
+@FIRMWARE_RELEASE@

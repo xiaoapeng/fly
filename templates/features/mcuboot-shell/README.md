@@ -2,7 +2,7 @@
 
 Start with a confirmed image running on the board. Prepare the next version of
 `APP.signed.bin` using the same signing key and flash layout. See the MCUboot
-guide in this project's `mcuboot/README.md` for packaging and trial confirmation.
+guide in this project's `boot/README.md` for packaging and trial confirmation.
 
 1. Put a build of `rtt-shell` with `run` support on your `PATH`. From the project
    directory, run `./build.sh log --via jlink` or `build.bat log --via jlink`. Use `fw status` to check

@@ -22,8 +22,8 @@ def verify(project, env, renode):
 mach create "direct"
 machine LoadPlatformDescription @board.repl
 sysbus LoadBinary @blank.bin 0
-sysbus LoadBinary @build/cmake/fly_boot.bin 0
-sysbus LoadBinary @build/cmake/app.signed.bin 0x10000
+sysbus LoadBinary @build/cmake/boot/fly_boot.bin 0
+sysbus LoadBinary @build/cmake/app_signed.signed.bin 0x10000
 cpu VectorTableOffset 0
 emulation RunFor "1"
 {reads}

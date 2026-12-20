@@ -1,9 +1,17 @@
 # 板卡只为现有目标补齐硬件源码、配置头文件和链接布局。
 function(fly_add_mcuboot_engine name)
-    cmake_parse_arguments(PARSE_ARGV 1 args "" "APP;PUBLIC_KEY" "")
+    cmake_parse_arguments(PARSE_ARGV 1 args "" "APP;PUBLIC_KEY;VERSION" "")
     if(args_UNPARSED_ARGUMENTS OR NOT TARGET "${args_APP}" OR NOT args_PUBLIC_KEY)
         message(FATAL_ERROR "Expected APP and PUBLIC_KEY")
     endif()
+    if(NOT args_VERSION MATCHES "^[0-9]+[.][0-9]+[.][0-9]+$")
+        message(FATAL_ERROR "FLY_BOOT_VERSION must be major.minor.patch.")
+    endif()
+    get_target_property(board_port "${args_APP}" FLY_BOARD_MCUBOOT_PORT)
+    if(NOT board_port)
+        message(FATAL_ERROR "The selected board does not provide FLY_BOARD_MCUBOOT_PORT")
+    endif()
+    include("${board_port}")
     include("${FLY_TOP_DIR}/cmake/fetch_git_project.cmake")
     fly_fetch_git_project(mcuboot
         GIT_REPOSITORY "https://github.com/mcu-tools/mcuboot.git"
@@ -48,6 +56,16 @@ function(fly_add_mcuboot_engine name)
     add_executable(${name})
     target_link_libraries(${name} PRIVATE ${engine} c gcc)
     fly_configure_mcuboot_port(${name} ${engine} ${args_APP})
+    set_target_properties(${name} PROPERTIES
+        FLY_FIRMWARE_PARTITION BOOT FLY_FIRMWARE_VERSION "${args_VERSION}"
+        FLY_FIRMWARE_ADDRESS "${FLY_MCUBOOT_BOOT_ADDRESS}" FLY_FIRMWARE_CAPACITY "${FLY_MCUBOOT_BOOT_SIZE}"
+        FLY_MCUBOOT_PRIMARY_ADDRESS "${FLY_MCUBOOT_PRIMARY_ADDRESS}"
+        FLY_MCUBOOT_TRUSTED_PUBLIC_KEY "${args_PUBLIC_KEY}")
+    foreach(field IN ITEMS HEADER_SIZE SLOT_SIZE ALIGN TRAILER_SIZE)
+        set_property(TARGET ${name} PROPERTY FLY_MCUBOOT_${field} "${FLY_MCUBOOT_${field}}")
+    endforeach()
+    set_property(TARGET ${args_APP} PROPERTY FLY_FIRMWARE_REQUIRES_TRANSFORM TRUE)
+    set_property(TARGET ${args_APP} APPEND PROPERTY FLY_PROJECT_WARNING_TARGETS ${name} ${engine})
     fly_add_target_bin(${name})
     fly_add_target_map(${name})
 

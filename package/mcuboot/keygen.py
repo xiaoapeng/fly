@@ -41,7 +41,7 @@ def prepare_project(sdk_dir, destination):
         raise ValueError(f"{error}. Run {command} && python -m pip install {IMGTOOL_REQUIREMENT} "
                          "then retry in the same terminal.") from error
     private = os.environ.get("FLY_MCUBOOT_SIGNING_KEY")
-    public = destination / "mcuboot/public.pem"
+    public = destination / "boot/public.pem"
     if private is not None:
         if not Path(private).is_absolute() or not Path(private).is_file():
             raise ValueError("Restore FLY_MCUBOOT_SIGNING_KEY from backup and specify its absolute path.")
