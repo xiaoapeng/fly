@@ -10,7 +10,7 @@ function(fly_fetch_source_archive output source sha256)
     if(archive_CACHED_ONLY)
         list(APPEND download_options --cached-only)
     endif()
-    set(archive_helper "${FLY_TOP_DIR}/tool/python/fetch_source_archive.py")
+    set(archive_helper "${FLY_TOP_DIR}/tools/python/fetch_source_archive.py")
     execute_process(
         COMMAND "${Python3_EXECUTABLE}" -B "${archive_helper}"
             "--source=${source}" "--sha256=${sha256}" "--cache-dir=${FLY_TOP_DIR}/dl/archives"
@@ -23,7 +23,7 @@ function(fly_fetch_source_archive output source sha256)
     )
 
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-        "${archive_helper}" "${FLY_TOP_DIR}/tool/python/file_lock.py")
+        "${archive_helper}" "${FLY_TOP_DIR}/tools/python/file_lock.py")
     if(NOT source MATCHES "^[A-Za-z][A-Za-z0-9+.-]*://")
         file(REAL_PATH "${source}" local_source BASE_DIRECTORY "${FLY_WORKSPACE_DIR}" EXPAND_TILDE)
         if(EXISTS "${local_source}" AND NOT IS_DIRECTORY "${local_source}")

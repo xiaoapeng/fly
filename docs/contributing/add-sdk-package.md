@@ -1,13 +1,13 @@
 # 新增 SDK 组件
 
-可在 SDK 的 `package/` 下添加由 Kconfig 开关控制的组件。下面以一个求和函数为例，在生成的 FRDM-MCXN947 裸机应用中验证组件的编译和链接。模板包的清单、源文件和能力声明见[新增板卡或模板](../../templates/README.md#新增板卡或模板)。
+可在 SDK 的 `packages/` 下添加由 Kconfig 开关控制的组件。下面以一个求和函数为例，在生成的 FRDM-MCXN947 裸机应用中验证组件的编译和链接。模板包的清单、源文件和能力声明见[新增板卡或模板](../../templates/README.md#新增板卡或模板)。
 
 ## 定义组件
 
 在 SDK 中创建以下文件。
 
 ```text
-package/test-add/
+packages/test-add/
 ├── Kconfig
 ├── CMakeLists.txt
 ├── add.c
@@ -15,14 +15,14 @@ package/test-add/
     └── add.h
 ```
 
-SDK 会加载一级组件目录下的 Kconfig 和 CMake 定义。在 `package/test-add/Kconfig` 声明开关。
+SDK 会加载一级组件目录下的 Kconfig 和 CMake 定义。在 `packages/test-add/Kconfig` 声明开关。
 
 ```kconfig
 config PACKAGE_TEST_ADD
     bool "Test add"
 ```
 
-在 `package/test-add/CMakeLists.txt` 根据开关编译、注册对象库，并把公开头文件目录提供给调用者。
+在 `packages/test-add/CMakeLists.txt` 根据开关编译、注册对象库，并把公开头文件目录提供给调用者。
 
 ```cmake
 if(CONFIG_PACKAGE_TEST_ADD)
@@ -138,4 +138,4 @@ endif()
 
 完成后按[分享应用](../guides/sdk-setup-upgrade.md#分享应用)验证其他人能取得含此组件的 SDK 提交。
 
-修改注册或链接逻辑后，可从 SDK 根目录执行 `python3 tool/test/check_component_links.py`。需要 ARM 工具链和 [MCUboot 签名依赖](../../tool/test/README.md)。脚本以同一份 FreeRTOS + NanoSig 工程验证聚合、逐项和传递链接，三种方式均应生成签名 APP，且逐项排除 MCUboot Shell 后不再包含其命令响应。
+修改注册或链接逻辑后，可从 SDK 根目录执行 `python3 tools/tests/check_component_links.py`。需要 ARM 工具链和 [MCUboot 签名依赖](../../tools/tests/README.md)。脚本以同一份 FreeRTOS + NanoSig 工程验证聚合、逐项和传递链接，三种方式均应生成签名 APP，且逐项排除 MCUboot Shell 后不再包含其命令响应。

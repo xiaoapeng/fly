@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import sys
 
-sys.path.insert(0, str(Path(os.environ["FLY_SDK_DIR"]) / "tool" / "python"))
+sys.path.insert(0, str(Path(os.environ["FLY_SDK_DIR"]) / "tools" / "python"))
 
 from action_protocol import read_json
 from firmware_payload import find_artifact, load_artifact, manifest_file

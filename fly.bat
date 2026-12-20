@@ -15,7 +15,7 @@ if not defined python_bin (
     >&2 echo Python 3.8 or later is required to generate a FLY project.
     exit /b 1
 )
-"%python_bin%" -B "%sdk_dir%\tool\python\project_new.py" %*
+"%python_bin%" -B "%sdk_dir%\tools\python\project_new.py" %*
 exit /b %errorlevel%
 
 :try_python
@@ -24,6 +24,6 @@ if not errorlevel 1 set "python_bin=%~1"
 exit /b 0
 
 :doctor
-powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%sdk_dir%\templates\scaffold\tool\python\doctor-launch.ps1" sdk "%sdk_dir%" %*
+powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%sdk_dir%\templates\scaffold\tools\python\doctor-launch.ps1" sdk "%sdk_dir%" %*
 if "%errorlevel%"=="-1073741510" exit /b 130
 exit /b %errorlevel%

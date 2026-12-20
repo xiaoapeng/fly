@@ -1,6 +1,6 @@
 include_guard(GLOBAL)
 
-include("${CMAKE_CURRENT_LIST_DIR}/tool_chain/${CONFIG_ARCH_TOOLCHAIN}.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/toolchains/${CONFIG_ARCH_TOOLCHAIN}.cmake")
 set(CMAKE_SYSTEM_PROCESSOR "${CONFIG_ARCH_CORE}")
 
 function(_fly_configure_architecture)

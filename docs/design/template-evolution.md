@@ -1,6 +1,6 @@
 # FLY SDK 与生成工程演进计划
 
-下一步执行阶段 7，统一 SDK 与生成工程的工具目录。每次只推进一个阶段。先用当前版本复现问题，再实现改动，在 SDK 仓库外重新生成应用验收。验收通过后记录提交和证据，再决定是否进入下一阶段。本文基线为 `master` 的 `3805f12`，以下目录是建议目标，实施进度见表。
+当前推进阶段 7，统一 SDK 与生成工程的目录命名。每次只推进一个阶段。先用当前版本复现问题，再实现改动，在 SDK 仓库外重新生成应用验收。验收通过后记录提交和证据，再决定是否进入下一阶段。本文基线为 `master` 的 `3805f12`，以下目录是建议目标，实施进度见表。
 
 目标是让用户打开工程就知道在哪里写业务、接硬件、改参数和发布固件。遵循[基础组件与组合层的职责](architecture.md#基础组件与组合层的职责)，板卡、应用和示例可以组合具体组件。保留现有 Board MCUboot 适配、Shell 示例直接依赖和通用固件清单，不引入独立适配包或通用依赖求解器。
 
@@ -16,7 +16,7 @@
 | 4 | 6 应用源码注册分散，9 运行参数入口不清晰 | 添加业务只改一份源码清单，能找到栈、堆和事件环的生效值 | 已实施 |
 | 5 | 8 普通固件版本与签名版本混淆 | 修改一次应用发布版本，就能从产物确认结果 | 已实施 |
 | 6 | 5 SDK 装配流程复制进应用 | APP 和 BOOT 各自定义目标、分区和版本，根工程声明签名与打包 | 已实施，见 [PR #55](https://github.com/xiaoapeng/fly/pull/55) 和 [完整回归](https://github.com/xiaoapeng/fly/actions/runs/50615876932) |
-| 7 | 工具目录命名分散 | SDK 与生成工程同步改用 `tools/`，命令和工具包 ID 保持不变 | 下一阶段 |
+| 7 | 集合目录和工具链命名不统一 | SDK 与生成工程同步迁移，命令和工具包 ID 保持不变 | 验收中 |
 | 8 | 工程定制方法不易发现 | 从生成工程的 README 找到目标改名、组件链接和发布定制的操作入口 | 计划中 |
 | 9 | 复核工程与 SDK 的职责边界 | 明确升级时哪些文件由用户维护，哪些行为随 SDK 更新 | 计划中 |
 
@@ -32,9 +32,9 @@ fly/
 ├── Kconfig                         SDK 配置入口
 ├── arch/                           芯片与宿主架构
 │   └── <架构或厂商>/                启动文件、器件宏、物理 Flash 几何、底层驱动和补丁
-├── package/                        可复用组件，各自维护构建规则、配置和接口
+├── packages/                       可复用组件，各自维护构建规则、配置和接口
 │   ├── nanosig/
-│   ├── scheduler/freertos/
+│   ├── schedulers/freertos/
 │   ├── mcuboot/
 │   ├── mcuboot-shell/
 │   ├── nsshell/
@@ -43,7 +43,7 @@ fly/
 │   ├── fly-configure.cmake         在 project() 前应用工程参数、准备配置和工具链
 │   ├── fly-sdk.cmake               加载架构、组件和应用装配逻辑
 │   ├── application.cmake           读取清单、装配目标、注册产物和工具动作
-│   └── tool_chain/                 编译器与目标 ABI
+│   └── toolchains/                 编译器与目标 ABI
 ├── templates/                      生成工程时的输入
 │   ├── scaffold/                   根文件、启动脚本和最小 SDK 引导
 │   ├── apps/                       各应用入口、业务示例和共享模块
@@ -51,17 +51,17 @@ fly/
 │   ├── features/                   可选功能和组合示例
 │   ├── logging/                    固件侧日志后端
 │   └── tools/                      J-Link、Renode 等工具包及模型
-├── tools/                          阶段 7 从 tool/ 迁入
+├── tools/                          SDK 工具与验证脚本
 │   ├── python/                     生成、构建调度、分区、归档、诊断和 IDE 支持
-│   └── test/                       单元、生成、构建、仿真和实板验收脚本
-├── resource/                       镜像源配置及仓库资源
+│   └── tests/                      单元、生成、构建、仿真和实板验收脚本
+├── resources/                      镜像源配置及仓库资源
 ├── docs/                           使用指南、接口、设计取舍和验收说明
 ├── .github/workflows/              CI 和完整回归
 ├── AGENTS.md                       仓库协作与验证规范
 └── README.md                       首次上手入口
 ```
 
-`dl/`、`.venv/` 和构建缓存由本地环境管理。保留 `package/`、`resource/` 和 `arch/`，目前没有证据表明改名能解决本轮问题。工具包的源码位于 `templates/tools/`，阶段 7 将 SDK 通用调度器移至 `tools/python/`。
+`dl/`、`.venv/` 和构建缓存由本地环境管理。集合目录用复数，单一工程实体保留 `app/`、`board/`、`boot/`。沿用 `arch/`、`cmake/`、`include/` 和现有发布入口 `image/`。工具包源码位于 `templates/tools/`，通用调度器位于 `tools/python/`。
 
 ### 生成工程
 
@@ -87,7 +87,7 @@ my-app/
 │   ├── CMakeLists.txt              BOOT 目标、分区、版本和 APP 关联
 │   └── public.pem / README.md      验签公钥和启动、升级说明
 ├── fw_send.py                      仅升级 Shell 示例提供
-├── tools/                          阶段 7 从 tool/ 迁入
+├── tools/                          工程引导与随附工具
 │   ├── cmake/                      最小 SDK 定位与构建引导
 │   ├── python/                     安装、恢复和诊断所需的启动代码
 │   └── packs/                      所选包清单及工程随附的工具实现
@@ -109,7 +109,7 @@ my-app/
 
 ### 阶段 1　让编译参数遵循用户选择
 
-[编译参数专项与容量验收](../../tool/test/README.md#选择检查)覆盖小容量和常规板卡。实测 STM32F103C6 的裸机 NanoSig 可正常链接，FreeRTOS + NanoSig 在 Debug 和 Release 下超出 Flash，显式选择 MinSizeRel 后链接成功。不同工具链和功能组合的大小可能不同。
+[编译参数专项与容量验收](../../tools/tests/README.md#选择检查)覆盖小容量和常规板卡。实测 STM32F103C6 的裸机 NanoSig 可正常链接，FreeRTOS + NanoSig 在 Debug 和 Release 下超出 Flash，显式选择 MinSizeRel 后链接成功。不同工具链和功能组合的大小可能不同。
 
 - **复现**　在 STM32F103C6 和 FRDM-MCXN947 上生成相同的裸机 NanoSig 应用。核对 [NanoSig 模板](../../templates/apps/shared/nanosig/pack.json)的 32 KiB 分支、[根 CMake](../../templates/scaffold/CMakeLists.txt)和[组件选项传播](../../cmake/package.cmake)，记录应用、NanoSig、FreeRTOS 各自的编译命令。
 - **改动**　删除容量触发的 `-Os`。工具链负责 CPU 和 ABI，根 CMake 声明构建类型默认值，用户显式优化选项优先。阶段 1 先隔离应用与组件的警告，阶段 6 将自研源码统一到工程警告设置。核对所有调用方后删除失去用途的排除列表，保留必要的调试符号和 ABI 一致性。
@@ -151,19 +151,24 @@ my-app/
 - **行为验收**　核对日志冲突诊断、组件整体与单独链接、工具动作、符号文件、默认包和命名包。对照 [MCUboot 目标](../guides/mcuboot-workflow.md#查看启动与发布目标)确认 BOOT 独立构建，两个发布包复用同一签名目标。通过 `FILES` 附带自定义 OTA 文件，验证签名原文不变且 J-Link 导出不包含附件。宿主验证程序运行，MCUboot 验证工厂包和 APP 单包、烧录、启动、升级及回滚。
 - **升级验收**　从无本地路径覆盖的干净克隆恢复 SDK。分别验证命令行、直接 CMake、Make、Ninja、VS Code 和备用构建目录。切换 SDK 后通用修复生效，用户源码不被覆盖。对旧工程给出一次性迁移步骤，核对离线构建、错误恢复和历史包读取。
 
-### 阶段 7　统一工具目录名称
+### 阶段 7 统一 SDK 与生成工程的目录命名
 
-目标是让 SDK 和生成工程各自只有一个 `tools/` 入口。目录迁移一次完成，保留现有工具职责、公开命令、包 ID 和固件格式。
+SDK 集合目录统一命名，生成工程使用 `tools/`。目录迁移一次完成，保留现有工具职责、公开命令、包 ID 和固件格式。
 
 | 对象 | 路径变化 | 职责 |
 | --- | --- | --- |
-| SDK | `tool/` → `tools/` | Python 调度、测试及验收脚本 |
+| SDK | `tool/` → `tools/` | Python 调度与工具入口 |
+| 验证脚本 | `tool/test/` → `tools/tests/` | 单元测试、工程矩阵与验收 |
+| SDK 组件 | `package/` → `packages/` | 组件注册与构建 |
+| 调度器 | `package/scheduler/` → `packages/schedulers/` | 保持原有 Kconfig 选择与链接逻辑 |
+| 资源 | `resource/` → `resources/` | 镜像配置与文档图片 |
+| 工具链 | `cmake/tool_chain/` → `cmake/toolchains/` | 编译器与 ABI 设置 |
 | 工程骨架 | `templates/scaffold/tool/` → `templates/scaffold/tools/` | SDK 安装、定位、诊断与恢复 |
 | 生成工程 | `tool/` → `tools/` | 引导文件、所选包清单及随工程复制的工具 |
 | 工具包源文件 | 保留 `templates/tools/` | J-Link、Renode 等工具包实现，包 ID 仍为 `tool/jlink`、`tool/renode` |
 
 1. **建立基线**　在仓库外生成宿主、普通 MCU 和 MCUboot 工程，记录启动命令、工具选择、生成文件及发布清单。区分文件路径、Python 包名和工具包 ID，避免全局替换。
-2. **同步迁移**　更新 SDK 与工程启动器、Python 导入、CMake、清单复制路径、IDE、CI、测试、协作规范和文档。旧工程提供一次性迁移说明，列出用户自有脚本及引用，例如把 `tool/ota.py` 移到 `tools/ota.py` 并更新根 CMake。保留业务代码和签名密钥，不提供旧路径别名。
+2. **同步迁移**　更新 SDK 与工程启动器、Python 导入、CMake、清单复制路径、IDE、CI、测试、协作规范和文档。已有工程按[目录迁移说明](../guides/sdk-setup-upgrade.md#迁移工程工具目录)更新。保留业务代码和签名密钥，不提供旧路径别名。
 3. **验收**　分别验证新工程和迁移后的工程。用包含空格的路径验证 Windows 与 POSIX 启动器，从干净克隆恢复锁定的 SDK，检查直接 CMake、Make、Ninja 和 IDE。按工程能力验证宿主运行、固件构建、签名、打包、Renode、J-Link 烧录、RTT、GDB、OTA 与回滚。确认自定义附件仍能生成。扫描旧路径，除迁移说明等历史记录外，运行和构建均不再依赖旧目录。
 
 ### 阶段 8　让用户从生成工程找到定制方法
@@ -179,7 +184,7 @@ my-app/
 ## 每阶段如何收尾
 
 1. 按[仓库验证规范](../../AGENTS.md#验证改动)先跑配置矩阵，再按影响面跑宿主、ARM、RV32、专项测试和增量切换。未验证的组合须注明原因，禁止以默认优化覆盖用户选项来换取通过。
-2. 涉及发布、启动、时基或工具链路时，按影响范围核对[固件包](../../tool/test/README.md#固件包验收)、Renode 和[实板](../../tool/test/manual_board_checks.md)。分开记录编译链接、归档内容、仿真和实板结果。首次失败与复跑结果都要保留。
+2. 涉及发布、启动、时基或工具链路时，按影响范围核对[固件包](../../tools/tests/README.md#固件包验收)、Renode 和[实板](../../tools/tests/manual_board_checks.md)。分开记录编译链接、归档内容、仿真和实板结果。首次失败与复跑结果都要保留。
 3. 更新受影响的接口、示例和迁移说明。在进度表中写明阶段状态、PR 和验收记录。若复现结果不支持原判断，记录保留现状的依据，结束该项。
 
 ## 暂不纳入本轮

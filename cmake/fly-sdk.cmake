@@ -15,7 +15,7 @@ _fly_configure_architecture()
 include_directories("${FLY_CONFIG_DIR}")
 
 add_subdirectory("${FLY_TOP_DIR}/arch" "${CMAKE_CURRENT_BINARY_DIR}/arch")
-add_subdirectory("${FLY_TOP_DIR}/package" "${CMAKE_CURRENT_BINARY_DIR}/package")
+add_subdirectory("${FLY_TOP_DIR}/packages" "${CMAKE_CURRENT_BINARY_DIR}/packages")
 
 add_custom_target(package_update_all DEPENDS ${FLY_ALL_PACKAGE_UPDATE_TARGETS_LIST})
 

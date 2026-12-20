@@ -4,10 +4,10 @@
   "kind": "support",
   "label": "SEGGER RTT firmware log transport",
   "files": [
-    {"source": "sink.c", "destination": "tool/packs/support/rtt/sink.c"},
-    {"source": "sink.cmake", "destination": "tool/packs/support/rtt/sink.cmake"}
+    {"source": "sink.c", "destination": "tools/packs/support/rtt/sink.c"},
+    {"source": "sink.cmake", "destination": "tools/packs/support/rtt/sink.cmake"}
   ],
-  "cmake": "tool/packs/support/rtt/sink.cmake",
+  "cmake": "tools/packs/support/rtt/sink.cmake",
   "provides": ["firmware/log-sink"],
   "config_defaults": ["CONFIG_PACKAGE_SEGGER_RTT=y"],
   "log_sink": {"target": "fly_rtt_sink", "enabled_by": "CONFIG_PACKAGE_SEGGER_RTT", "symbol": "_SEGGER_RTT"}

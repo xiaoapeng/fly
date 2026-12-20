@@ -12,7 +12,7 @@
 
 <!-- 纯文档改动记录链接、示例及适用的专项检查即可。其他改动按影响范围列出实际命令和结果。删除不适用的项，注明未验证的原因。 -->
 
-- [ ] SDK 根目录运行 `python3 tool/test/check_standalone_projects.py --matrix config`，目标组合已覆盖
+- [ ] SDK 根目录运行 `python3 tools/tests/check_standalone_projects.py --matrix config`，目标组合已覆盖
 - [ ] SDK 仓库外新建应用，运行 `./build.sh loadconfig defconfig` 无 Kconfig 警告
 - [ ] 应用目录运行 `./build.sh build`，编译链接通过
 - [ ] 已运行适用的构建矩阵和专项测试
@@ -26,7 +26,7 @@
 
 - [ ] Kconfig 和 defconfig 已同步，含 `saveconfig` 重新生成的文件
 - [ ] 新增模板或板卡已纳入生成与构建回归
-- [ ] 新增工程的宿主依赖和工具链已在 `tool/test/README.md` 说明
+- [ ] 新增工程的宿主依赖和工具链已在 `tools/tests/README.md` 说明
 
 ## 备注
 

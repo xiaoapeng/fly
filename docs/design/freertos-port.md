@@ -4,15 +4,15 @@
 
 ## 1. 目标
 
-把 FreeRTOS-Kernel 以 `package/scheduler/freertos/` 形式接入 FLY，v1 仅支持 mcxn947；通过集中式 scheduler choice 与 eventhub-os 互斥；新增自包含 demo 跑 2 个任务并通过硬件 RTT + LED 验证；既有项目零回归、可回滚。
+把 FreeRTOS-Kernel 以 `packages/schedulers/freertos/` 形式接入 FLY，v1 仅支持 mcxn947；通过集中式 scheduler choice 与 eventhub-os 互斥；新增自包含 demo 跑 2 个任务并通过硬件 RTT + LED 验证；既有项目零回归、可回滚。
 
 ## 2. 模块边界
 
 | 模块 | 角色 | 关键约束 |
 |---|---|---|
-| `package/scheduler/Kconfig` | 全局 scheduler 注册中心，`choice PACKAGE_SCHEDULER` = none / eventhub-os / FreeRTOS，默认 `PACKAGE_SCHEDULER_NONE` | choice 是唯一互斥 authority；OS 子包按 `if PACKAGE_SCHEDULER_*` rsource 引入 |
-| `package/scheduler/eventhub-os/` | eventhub-os 子包，CMake gate `if(CONFIG_PACKAGE_SCHEDULER_EVENTHUB_OS)` | 不被其他 OS 包直接引用；只对 `PACKAGE_SCHEDULER_EVENTHUB_OS` 选择响应 |
-| `package/scheduler/freertos/` | FreeRTOS kernel 包，CMake gate `if(CONFIG_PACKAGE_SCHEDULER_FREERTOS)` | 不引用具体架构名、不引用 eventhub-os；通过 4 个 target 串接 |
+| `packages/schedulers/Kconfig` | 全局 scheduler 注册中心，`choice PACKAGE_SCHEDULER` = none / eventhub-os / FreeRTOS，默认 `PACKAGE_SCHEDULER_NONE` | choice 是唯一互斥 authority；OS 子包按 `if PACKAGE_SCHEDULER_*` rsource 引入 |
+| `packages/schedulers/eventhub-os/` | eventhub-os 子包，CMake gate `if(CONFIG_PACKAGE_SCHEDULER_EVENTHUB_OS)` | 不被其他 OS 包直接引用；只对 `PACKAGE_SCHEDULER_EVENTHUB_OS` 选择响应 |
+| `packages/schedulers/freertos/` | FreeRTOS kernel 包，CMake gate `if(CONFIG_PACKAGE_SCHEDULER_FREERTOS)` | 不引用具体架构名、不引用 eventhub-os；通过 4 个 target 串接 |
 | `arch/mcxn947/Kconfig` | 仅声明通用硬件事实（CPU family/core/FPU/ABI/TrustZone/NVIC） | 不出现 FreeRTOS 专用符号 |
 | `arch/Kconfig` | 加载板卡所引用架构目录的能力声明 | 应用先解析 `board.arch`，再载入所选架构的 Kconfig 和调度器配置，让调度器依赖能读取 `ARCH_*` |
 | `project/mcxn947/freertos-demo/` | 自包含 demo，`board/` 自建、2 任务（tick RTT + LED） | 不复用 mcxn947-demo/board/；不维护项目本地 `FreeRTOSConfig.h` |
@@ -29,7 +29,7 @@ OBJECT     freertos-port      ←  portable/GCC/ARM_CM33_NTZ/non_secure/{port.c,
 
 注册顺序为 `heap → kernel → port → assert`。`freertos-config` 通过 PUBLIC 链传播头文件和编译定义，无需单独注册。
 
-四个 target 现在注册于 `package/scheduler/freertos/CMakeLists.txt`；其它 OS 子包（eventhub-os 等）各自包内独立 CMake，不与此共享。
+四个 target 现在注册于 `packages/schedulers/freertos/CMakeLists.txt`；其它 OS 子包（eventhub-os 等）各自包内独立 CMake，不与此共享。
 
 ## 4. 通用事实 → port 映射
 
@@ -37,7 +37,7 @@ OBJECT     freertos-port      ←  portable/GCC/ARM_CM33_NTZ/non_secure/{port.c,
 
 ## 5. 配置注入
 
-不维护独立 renderer 脚本。`tool/python/build.py` 在 `menuconfig`/`saveconfig`/`loadconfig` 时通过 `kconfiglib.write_autoconf()` 写 `auto-generate/autoconf.h`；plain `build` 时 `package/scheduler/freertos/CMakeLists.txt` 调 3 行 inline kconfiglib 再 refresh 一次。
+不维护独立 renderer 脚本。`tools/python/build.py` 在 `menuconfig`/`saveconfig`/`loadconfig` 时通过 `kconfiglib.write_autoconf()` 写 `auto-generate/autoconf.h`；plain `build` 时 `packages/schedulers/freertos/CMakeLists.txt` 调 3 行 inline kconfiglib 再 refresh 一次。
 
 `inc/FreeRTOSConfig.h` 直接 `#include <autoconf.h>`，用以下三层兜底：
 
@@ -63,11 +63,11 @@ choice PACKAGE_SCHEDULER
     PACKAGE_SCHEDULER_FREERTOS      → depends on ARCH_CPU_FAMILY_CORTEX_M
 ```
 
-`PACKAGE_SCHEDULER_EVENTHUB_OS` / `PACKAGE_SCHEDULER_FREERTOS` 是 choice member；`package/scheduler/Kconfig` 不再写 `select` 行（kconfiglib 中 choice member 的 select 本来就是 no-op）。`PACKAGE_EVENTHUB_OS` / `PACKAGE_FREERTOS` 内部 bool 已删除；其他包通过 `depends on PACKAGE_SCHEDULER_*` 接入。
+`PACKAGE_SCHEDULER_EVENTHUB_OS` / `PACKAGE_SCHEDULER_FREERTOS` 是 choice member；`packages/schedulers/Kconfig` 不再写 `select` 行（kconfiglib 中 choice member 的 select 本来就是 no-op）。`PACKAGE_EVENTHUB_OS` / `PACKAGE_FREERTOS` 内部 bool 已删除；其他包通过 `depends on PACKAGE_SCHEDULER_*` 接入。
 
 12 个 legacy 项目的迁移采用**两步法**：Kconfig 中保留 `select PACKAGE_SCHEDULER_EVENTHUB_OS` 表达意图（no-op），defconfig 中硬写 `CONFIG_PACKAGE_SCHEDULER_EVENTHUB_OS=y` 真正驱动 choice。
 
-`package/scheduler/Kconfig` 在 choice 之后追加条件 `rsource`，整体包在 `menu "Scheduler / OS model"` 内：
+`packages/schedulers/Kconfig` 在 choice 之后追加条件 `rsource`，整体包在 `menu "Scheduler / OS model"` 内：
 
 ```
 if PACKAGE_SCHEDULER_EVENTHUB_OS
@@ -78,7 +78,7 @@ if PACKAGE_SCHEDULER_FREERTOS
 endif
 ```
 
-`rsource` 把路径解析为相对当前文件（`scheduler/Kconfig`），确保子包 Kconfig 在 scheduler 目录内被引入；kconfiglib 的普通 `source` 相对顶层 Kconfig 解析，这里必须用 `rsource`。子包 Kconfig 自身用 `if PACKAGE_SCHEDULER_*` 包裹内容（双重 gate，子包内菜单项仅在对应 scheduler 选中时可见）。
+`rsource` 把路径解析为相对当前文件（`schedulers/Kconfig`），确保子包 Kconfig 在 scheduler 目录内被引入；kconfiglib 的普通 `source` 相对顶层 Kconfig 解析，这里必须用 `rsource`。子包 Kconfig 自身用 `if PACKAGE_SCHEDULER_*` 包裹内容（双重 gate，子包内菜单项仅在对应 scheduler 选中时可见）。
 
 ## 7. Legacy 迁移名册
 
@@ -90,7 +90,7 @@ endif
 - 检查 ELF，确认没有未解析的 `xTask*`、`vTask*` 或 `Secure*` 符号；`SysTick_Handler`、`PendSV_Handler`、`SVC_Handler` 各有且仅有一个强符号定义，且来自 FreeRTOS port。
 - 确认调度器互斥；手工同时启用两个 scheduler leg 的 `.config` 经 kconfiglib 处理后，归一为声明顺序靠后的 leg（FreeRTOS）。
 - 将 `PACKAGE_FREERTOS_TICK_RATE_HZ` 改为 500 后重建，确认配置头文件同步，架构配置正确桥接，demo 不包含项目本地 `FreeRTOSConfig.h`。
-- 确认 Release map 文件中的 FreeRTOS `.text` 不超过 16 KiB，`tool/test/check_freertos_config.py` 全部通过（14 个 defconfig + 1 个 synthetic 用例），且 `mcxn947-demo` 不含 FreeRTOS 符号。
+- 确认 Release map 文件中的 FreeRTOS `.text` 不超过 16 KiB，`tools/tests/check_freertos_config.py` 全部通过（14 个 defconfig + 1 个 synthetic 用例），且 `mcxn947-demo` 不含 FreeRTOS 符号。
 - 硬件 RTT 每 500 ms 输出一次 `tick @<n>`，LED 以 1 Hz 闪烁。
 - 清理生成文件并移除 FreeRTOS 新增配置后，确认 `mcxn947-demo` 仍可成功构建。
 

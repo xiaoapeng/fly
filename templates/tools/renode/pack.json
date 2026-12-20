@@ -40,143 +40,143 @@
   "files": [
     {
       "source": "actions.py",
-      "destination": "tool/packs/tool/renode/actions.py"
+      "destination": "tools/packs/tool/renode/actions.py"
     },
     {
       "source": "rtt_monitor.py",
-      "destination": "tool/packs/tool/renode/rtt_monitor.py"
+      "destination": "tools/packs/tool/renode/rtt_monitor.py"
     },
     {
       "source": "run_log.py",
-      "destination": "tool/packs/tool/renode/run_log.py"
+      "destination": "tools/packs/tool/renode/run_log.py"
     },
     {
       "source": "vscode-attach.json",
-      "destination": "tool/packs/tool/renode/vscode-attach.json"
+      "destination": "tools/packs/tool/renode/vscode-attach.json"
     },
     {
       "source": "models/frdm-mcxn947-core0.repl",
-      "destination": "tool/packs/tool/renode/models/frdm-mcxn947-core0.repl"
+      "destination": "tools/packs/tool/renode/models/frdm-mcxn947-core0.repl"
     },
     {
       "source": "models/gd32-startup-rcu.repl",
-      "destination": "tool/packs/tool/renode/models/gd32-startup-rcu.repl"
+      "destination": "tools/packs/tool/renode/models/gd32-startup-rcu.repl"
     },
     {
       "source": "models/gd32e230c8.repl",
-      "destination": "tool/packs/tool/renode/models/gd32e230c8.repl"
+      "destination": "tools/packs/tool/renode/models/gd32e230c8.repl"
     },
     {
       "source": "models/gd32e535vet6.repl",
-      "destination": "tool/packs/tool/renode/models/gd32e535vet6.repl"
+      "destination": "tools/packs/tool/renode/models/gd32e535vet6.repl"
     },
     {
       "source": "models/gd32f103rc.repl",
-      "destination": "tool/packs/tool/renode/models/gd32f103rc.repl"
+      "destination": "tools/packs/tool/renode/models/gd32f103rc.repl"
     },
     {
       "source": "models/hc32f460petb.repl",
-      "destination": "tool/packs/tool/renode/models/hc32f460petb.repl"
+      "destination": "tools/packs/tool/renode/models/hc32f460petb.repl"
     },
     {
       "source": "models/stm32f030x8.repl",
-      "destination": "tool/packs/tool/renode/models/stm32f030x8.repl"
+      "destination": "tools/packs/tool/renode/models/stm32f030x8.repl"
     },
     {
       "source": "models/stm32f103x6.repl",
-      "destination": "tool/packs/tool/renode/models/stm32f103x6.repl"
+      "destination": "tools/packs/tool/renode/models/stm32f103x6.repl"
     },
     {
       "source": "models/stm32f401cb.repl",
-      "destination": "tool/packs/tool/renode/models/stm32f401cb.repl"
+      "destination": "tools/packs/tool/renode/models/stm32f401cb.repl"
     },
     {
       "source": "models/stm32h750vb.repl",
-      "destination": "tool/packs/tool/renode/models/stm32h750vb.repl"
+      "destination": "tools/packs/tool/renode/models/stm32h750vb.repl"
     },
     {
       "source": "models/stm32f072b-disco.repl",
-      "destination": "tool/packs/tool/renode/models/stm32f072b-disco.repl"
+      "destination": "tools/packs/tool/renode/models/stm32f072b-disco.repl"
     },
     {
       "source": "models/stm32f407g-disc1.repl",
-      "destination": "tool/packs/tool/renode/models/stm32f407g-disc1.repl"
+      "destination": "tools/packs/tool/renode/models/stm32f407g-disc1.repl"
     },
     {
       "source": "models/nucleo-h753zi.repl",
-      "destination": "tool/packs/tool/renode/models/nucleo-h753zi.repl"
+      "destination": "tools/packs/tool/renode/models/nucleo-h753zi.repl"
     },
     {
       "source": "models/stm32h747i-disco-cm7.repl",
-      "destination": "tool/packs/tool/renode/models/stm32h747i-disco-cm7.repl"
+      "destination": "tools/packs/tool/renode/models/stm32h747i-disco-cm7.repl"
     },
     {
       "source": "models/nrf52840dk.repl",
-      "destination": "tool/packs/tool/renode/models/nrf52840dk.repl"
+      "destination": "tools/packs/tool/renode/models/nrf52840dk.repl"
     },
     {
       "source": "models/nrf52840-arduino-nano-33-ble.repl",
-      "destination": "tool/packs/tool/renode/models/nrf52840-arduino-nano-33-ble.repl"
+      "destination": "tools/packs/tool/renode/models/nrf52840-arduino-nano-33-ble.repl"
     },
     {
       "source": "models/nucleo-f767zi.repl",
-      "destination": "tool/packs/tool/renode/models/nucleo-f767zi.repl"
+      "destination": "tools/packs/tool/renode/models/nucleo-f767zi.repl"
     },
     {
       "source": "models/stm32f746g-disco.repl",
-      "destination": "tool/packs/tool/renode/models/stm32f746g-disco.repl"
+      "destination": "tools/packs/tool/renode/models/stm32f746g-disco.repl"
     },
     {
       "source": "models/zolertia-firefly.repl",
-      "destination": "tool/packs/tool/renode/models/zolertia-firefly.repl"
+      "destination": "tools/packs/tool/renode/models/zolertia-firefly.repl"
     },
     {
       "source": "models/max32652-evkit.repl",
-      "destination": "tool/packs/tool/renode/models/max32652-evkit.repl"
+      "destination": "tools/packs/tool/renode/models/max32652-evkit.repl"
     },
     {
       "source": "models/qomu.repl",
-      "destination": "tool/packs/tool/renode/models/qomu.repl"
+      "destination": "tools/packs/tool/renode/models/qomu.repl"
     },
     {
       "source": "models/quickfeather.repl",
-      "destination": "tool/packs/tool/renode/models/quickfeather.repl"
+      "destination": "tools/packs/tool/renode/models/quickfeather.repl"
     },
     {
       "source": "models/efr32mg26-startup.repl",
-      "destination": "tool/packs/tool/renode/models/efr32mg26-startup.repl"
+      "destination": "tools/packs/tool/renode/models/efr32mg26-startup.repl"
     },
     {
       "source": "models/renesas-ek-ra2e1.repl",
-      "destination": "tool/packs/tool/renode/models/renesas-ek-ra2e1.repl"
+      "destination": "tools/packs/tool/renode/models/renesas-ek-ra2e1.repl"
     },
     {
       "source": "models/silabs-brd4116a.repl",
-      "destination": "tool/packs/tool/renode/models/silabs-brd4116a.repl"
+      "destination": "tools/packs/tool/renode/models/silabs-brd4116a.repl"
     },
     {
       "source": "models/silabs-brd4117a.repl",
-      "destination": "tool/packs/tool/renode/models/silabs-brd4117a.repl"
+      "destination": "tools/packs/tool/renode/models/silabs-brd4117a.repl"
     },
     {
       "source": "models/silabs-brd4118a.repl",
-      "destination": "tool/packs/tool/renode/models/silabs-brd4118a.repl"
+      "destination": "tools/packs/tool/renode/models/silabs-brd4118a.repl"
     },
     {
       "source": "models/silabs-brd4120a.repl",
-      "destination": "tool/packs/tool/renode/models/silabs-brd4120a.repl"
+      "destination": "tools/packs/tool/renode/models/silabs-brd4120a.repl"
     },
     {
       "source": "models/silabs-brd4121a.repl",
-      "destination": "tool/packs/tool/renode/models/silabs-brd4121a.repl"
+      "destination": "tools/packs/tool/renode/models/silabs-brd4121a.repl"
     },
     {
       "source": "models/arduino-uno-r4-minima.repl",
-      "destination": "tool/packs/tool/renode/models/arduino-uno-r4-minima.repl"
+      "destination": "tools/packs/tool/renode/models/arduino-uno-r4-minima.repl"
     },
     {
       "source": "models/npcx9m6fb-evb.repl",
-      "destination": "tool/packs/tool/renode/models/npcx9m6fb-evb.repl"
+      "destination": "tools/packs/tool/renode/models/npcx9m6fb-evb.repl"
     }
   ],
   "requires": [
@@ -190,7 +190,7 @@
         "app/baremetal-nanosig",
         "app/freertos-nanosig"
       ],
-      "path": "tool/packs/tool/renode/models/frdm-mcxn947-core0.repl",
+      "path": "tools/packs/tool/renode/models/frdm-mcxn947-core0.repl",
       "level": "startup-smoke",
       "limitations": [
         "Core 0 启动、RTT 与适用的心跳验证",
@@ -206,7 +206,7 @@
         "app/baremetal-nanosig",
         "app/freertos-nanosig"
       ],
-      "path": "tool/packs/tool/renode/models/gd32e230c8.repl",
+      "path": "tools/packs/tool/renode/models/gd32e230c8.repl",
       "level": "startup-smoke",
       "limitations": [
         "CPU、NVIC、Flash、SRAM 及启动所需的 RCU/FMC 寄存器",
@@ -220,7 +220,7 @@
         "app/baremetal-nanosig",
         "app/freertos-nanosig"
       ],
-      "path": "tool/packs/tool/renode/models/gd32e535vet6.repl",
+      "path": "tools/packs/tool/renode/models/gd32e535vet6.repl",
       "level": "startup-smoke",
       "limitations": [
         "Cortex-M33、8 MHz SysTick、Flash 启动别名和 SRAM",
@@ -235,7 +235,7 @@
         "app/baremetal-nanosig",
         "app/freertos-nanosig"
       ],
-      "path": "tool/packs/tool/renode/models/gd32f103rc.repl",
+      "path": "tools/packs/tool/renode/models/gd32f103rc.repl",
       "level": "startup-smoke",
       "limitations": [
         "CPU、NVIC、Flash、SRAM 及启动所需的 RCU/FMC 寄存器",
@@ -249,7 +249,7 @@
         "app/baremetal-nanosig",
         "app/freertos-nanosig"
       ],
-      "path": "tool/packs/tool/renode/models/hc32f460petb.repl",
+      "path": "tools/packs/tool/renode/models/hc32f460petb.repl",
       "level": "startup-smoke",
       "limitations": [
         "验证 Cortex-M4 启动、RTT 和适用的心跳",
@@ -264,7 +264,7 @@
         "app/baremetal-nanosig",
         "app/freertos-nanosig"
       ],
-      "path": "tool/packs/tool/renode/models/stm32f030x8.repl",
+      "path": "tools/packs/tool/renode/models/stm32f030x8.repl",
       "level": "startup-smoke",
       "limitations": [
         "STM32F0 系列模型，按板卡设置 Flash 和 SRAM",
@@ -278,7 +278,7 @@
         "app/baremetal-nanosig",
         "app/freertos-nanosig"
       ],
-      "path": "tool/packs/tool/renode/models/stm32f103x6.repl",
+      "path": "tools/packs/tool/renode/models/stm32f103x6.repl",
       "level": "startup-smoke",
       "limitations": [
         "STM32F103 系列模型，按板卡设置 Flash 和 SRAM",
@@ -292,7 +292,7 @@
         "app/baremetal-nanosig",
         "app/freertos-nanosig"
       ],
-      "path": "tool/packs/tool/renode/models/stm32f401cb.repl",
+      "path": "tools/packs/tool/renode/models/stm32f401cb.repl",
       "level": "startup-smoke",
       "limitations": [
         "STM32F4 系列模型，按板卡设置 Flash 和 SRAM",
@@ -306,7 +306,7 @@
         "app/baremetal-nanosig",
         "app/freertos-nanosig"
       ],
-      "path": "tool/packs/tool/renode/models/stm32h750vb.repl",
+      "path": "tools/packs/tool/renode/models/stm32h750vb.repl",
       "level": "startup-smoke",
       "limitations": [
         "STM32H7 系列 Cortex-M7 模型，按板卡设置 Flash 和 AXI SRAM",
@@ -320,7 +320,7 @@
         "app/baremetal-nanosig",
         "app/freertos-nanosig"
       ],
-      "path": "tool/packs/tool/renode/models/stm32f072b-disco.repl",
+      "path": "tools/packs/tool/renode/models/stm32f072b-disco.repl",
       "level": "startup-smoke",
       "limitations": [
         "Renode 1.17.0 的 STM32F072B Discovery 模型",
@@ -334,7 +334,7 @@
         "app/baremetal-nanosig",
         "app/freertos-nanosig"
       ],
-      "path": "tool/packs/tool/renode/models/stm32f407g-disc1.repl",
+      "path": "tools/packs/tool/renode/models/stm32f407g-disc1.repl",
       "level": "startup-smoke",
       "limitations": [
         "Renode 1.17.0 的 STM32F4 Discovery 模型，Flash 和主 SRAM 按板卡约束",
@@ -348,7 +348,7 @@
         "app/baremetal-nanosig",
         "app/freertos-nanosig"
       ],
-      "path": "tool/packs/tool/renode/models/nucleo-h753zi.repl",
+      "path": "tools/packs/tool/renode/models/nucleo-h753zi.repl",
       "level": "startup-smoke",
       "limitations": [
         "Renode 1.17.0 的 NUCLEO-H753ZI 模型，使用 Cortex-M7 与 AXI SRAM",
@@ -362,7 +362,7 @@
         "app/baremetal-nanosig",
         "app/freertos-nanosig"
       ],
-      "path": "tool/packs/tool/renode/models/stm32h747i-disco-cm7.repl",
+      "path": "tools/packs/tool/renode/models/stm32h747i-disco-cm7.repl",
       "level": "startup-smoke",
       "limitations": [
         "Renode 1.17.0 的 STM32H747I-DISCO 模型，覆盖 Cortex-M7",
@@ -376,7 +376,7 @@
         "app/baremetal-nanosig",
         "app/freertos-nanosig"
       ],
-      "path": "tool/packs/tool/renode/models/nrf52840dk.repl",
+      "path": "tools/packs/tool/renode/models/nrf52840dk.repl",
       "level": "startup-smoke",
       "limitations": [
         "Renode 1.17.0 nRF52840 DK 模型",
@@ -390,7 +390,7 @@
         "app/baremetal-nanosig",
         "app/freertos-nanosig"
       ],
-      "path": "tool/packs/tool/renode/models/nrf52840-arduino-nano-33-ble.repl",
+      "path": "tools/packs/tool/renode/models/nrf52840-arduino-nano-33-ble.repl",
       "level": "startup-smoke",
       "limitations": [
         "从 0x00010000 直接启动 APP",
@@ -404,7 +404,7 @@
         "app/baremetal-nanosig",
         "app/freertos-nanosig"
       ],
-      "path": "tool/packs/tool/renode/models/nucleo-f767zi.repl",
+      "path": "tools/packs/tool/renode/models/nucleo-f767zi.repl",
       "level": "startup-smoke",
       "limitations": [
         "Renode 1.17.0 NUCLEO-F767ZI 板卡使用 STM32F777 系列模型",
@@ -418,7 +418,7 @@
         "app/baremetal-nanosig",
         "app/freertos-nanosig"
       ],
-      "path": "tool/packs/tool/renode/models/stm32f746g-disco.repl",
+      "path": "tools/packs/tool/renode/models/stm32f746g-disco.repl",
       "level": "startup-smoke",
       "limitations": [
         "Renode 1.17.0 STM32F7 Discovery 模型，约束到板上 MCU 内部 Flash 和 SRAM",
@@ -432,7 +432,7 @@
         "app/baremetal-nanosig",
         "app/freertos-nanosig"
       ],
-      "path": "tool/packs/tool/renode/models/zolertia-firefly.repl",
+      "path": "tools/packs/tool/renode/models/zolertia-firefly.repl",
       "level": "startup-smoke",
       "limitations": [
         "Renode 直接加载 APP，启动 和 RTT 验证",
@@ -446,7 +446,7 @@
         "app/baremetal-nanosig",
         "app/freertos-nanosig"
       ],
-      "path": "tool/packs/tool/renode/models/max32652-evkit.repl",
+      "path": "tools/packs/tool/renode/models/max32652-evkit.repl",
       "level": "startup-smoke",
       "limitations": [
         "Renode 1.17.0 的 MAX32652 EV Kit 模型，启动 与 RTT",
@@ -460,7 +460,7 @@
         "app/baremetal-nanosig",
         "app/freertos-nanosig"
       ],
-      "path": "tool/packs/tool/renode/models/qomu.repl",
+      "path": "tools/packs/tool/renode/models/qomu.repl",
       "level": "startup-smoke",
       "limitations": [
         "直接加载厂商 BSP 规定的 SRAM APP，验证启动 与 RTT",
@@ -474,7 +474,7 @@
         "app/baremetal-nanosig",
         "app/freertos-nanosig"
       ],
-      "path": "tool/packs/tool/renode/models/quickfeather.repl",
+      "path": "tools/packs/tool/renode/models/quickfeather.repl",
       "level": "startup-smoke",
       "limitations": [
         "直接加载厂商 BSP 规定的 SRAM APP，验证启动 与 RTT",
@@ -488,7 +488,7 @@
         "app/baremetal-nanosig",
         "app/freertos-nanosig"
       ],
-      "path": "tool/packs/tool/renode/models/renesas-ek-ra2e1.repl",
+      "path": "tools/packs/tool/renode/models/renesas-ek-ra2e1.repl",
       "level": "startup-smoke",
       "limitations": [
         "Cortex-M23 复位、启动 与 RTT，保留内部复位时钟",
@@ -502,7 +502,7 @@
         "app/baremetal-nanosig",
         "app/freertos-nanosig"
       ],
-      "path": "tool/packs/tool/renode/models/silabs-brd4116a.repl",
+      "path": "tools/packs/tool/renode/models/silabs-brd4116a.repl",
       "level": "startup-smoke",
       "limitations": [
         "Cortex-M33 启动 与 RTT",
@@ -516,7 +516,7 @@
         "app/baremetal-nanosig",
         "app/freertos-nanosig"
       ],
-      "path": "tool/packs/tool/renode/models/silabs-brd4117a.repl",
+      "path": "tools/packs/tool/renode/models/silabs-brd4117a.repl",
       "level": "startup-smoke",
       "limitations": [
         "Cortex-M33 启动 与 RTT",
@@ -530,7 +530,7 @@
         "app/baremetal-nanosig",
         "app/freertos-nanosig"
       ],
-      "path": "tool/packs/tool/renode/models/silabs-brd4118a.repl",
+      "path": "tools/packs/tool/renode/models/silabs-brd4118a.repl",
       "level": "startup-smoke",
       "limitations": [
         "Cortex-M33 启动 与 RTT",
@@ -544,7 +544,7 @@
         "app/baremetal-nanosig",
         "app/freertos-nanosig"
       ],
-      "path": "tool/packs/tool/renode/models/silabs-brd4120a.repl",
+      "path": "tools/packs/tool/renode/models/silabs-brd4120a.repl",
       "level": "startup-smoke",
       "limitations": [
         "Cortex-M33 启动 与 RTT",
@@ -558,7 +558,7 @@
         "app/baremetal-nanosig",
         "app/freertos-nanosig"
       ],
-      "path": "tool/packs/tool/renode/models/silabs-brd4121a.repl",
+      "path": "tools/packs/tool/renode/models/silabs-brd4121a.repl",
       "level": "startup-smoke",
       "limitations": [
         "Cortex-M33 启动 与 RTT",
@@ -572,7 +572,7 @@
         "app/baremetal-nanosig",
         "app/freertos-nanosig"
       ],
-      "path": "tool/packs/tool/renode/models/arduino-uno-r4-minima.repl",
+      "path": "tools/packs/tool/renode/models/arduino-uno-r4-minima.repl",
       "level": "startup-smoke",
       "limitations": [
         "保留前 16 KiB 引导区，从 0x00004000 直接启动 APP",
@@ -586,7 +586,7 @@
         "app/baremetal-nanosig",
         "app/freertos-nanosig"
       ],
-      "path": "tool/packs/tool/renode/models/npcx9m6fb-evb.repl",
+      "path": "tools/packs/tool/renode/models/npcx9m6fb-evb.repl",
       "level": "startup-smoke",
       "limitations": [
         "直接加载 Code SRAM 中的 APP，使用 Cortex-M4 复位入口",
@@ -599,35 +599,35 @@
       "name": "flash-run",
       "provider": "renode",
       "run_hint": {"label": "Simulate in Renode", "duration_ms": 6000},
-      "handler": "tool/packs/tool/renode/actions.py",
+      "handler": "tools/packs/tool/renode/actions.py",
       "inputs": [
         "artifact"
       ],
       "help": "加载最终 BIN，边运行边显示和保存 RTT，可用 Ctrl+C 停止",
       "offline_check": true,
-      "tool_check": "tool/packs/tool/renode/actions.py"
+      "tool_check": "tools/packs/tool/renode/actions.py"
     },
     {
       "name": "log",
       "provider": "renode",
-      "handler": "tool/packs/tool/renode/actions.py",
+      "handler": "tools/packs/tool/renode/actions.py",
       "inputs": [
         "artifact"
       ],
       "help": "实时跟随选定固件的仿真 RTT，结束后可回看",
       "offline_check": true,
-      "tool_check": "tool/packs/tool/renode/actions.py"
+      "tool_check": "tools/packs/tool/renode/actions.py"
     },
     {
       "name": "debug",
       "provider": "renode",
-      "handler": "tool/packs/tool/renode/actions.py",
+      "handler": "tools/packs/tool/renode/actions.py",
       "inputs": [
         "artifact"
       ],
       "help": "启动暂停的仿真并用归档 ELF 调试",
       "offline_check": true,
-      "tool_check": "tool/packs/tool/renode/actions.py",
+      "tool_check": "tools/packs/tool/renode/actions.py",
       "debug_profiles": [
         {
           "id": "archive",
@@ -637,7 +637,7 @@
           "after_connect": [
             "monitor start"
           ],
-          "vscode_fragment": "tool/packs/tool/renode/vscode-attach.json"
+          "vscode_fragment": "tools/packs/tool/renode/vscode-attach.json"
         }
       ]
     }

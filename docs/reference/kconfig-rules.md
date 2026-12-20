@@ -1,6 +1,6 @@
 # Kconfig 规则（硬性）
 
-适用于 SDK 的 `arch/**/Kconfig`、`package/**/Kconfig` 和独立应用的 `Kconfig`。改模板清单先看 [R5](#r5-区分初始配置和必需配置)，排查调度器选择看 [RTOS 参考](rtos-choice.md)。
+适用于 SDK 的 `arch/**/Kconfig`、`packages/**/Kconfig` 和独立应用的 `Kconfig`。改模板清单先看 [R5](#r5-区分初始配置和必需配置)，排查调度器选择看 [RTOS 参考](rtos-choice.md)。
 
 ## R1 由 choice 决定选中项
 
@@ -16,7 +16,7 @@ config APP_USE_FREERTOS
     select PACKAGE_SCHEDULER_REQUIRE_FREERTOS
 ```
 
-[调度器 Kconfig](../../package/scheduler/Kconfig) 用 `default PACKAGE_SCHEDULER_FREERTOS if PACKAGE_SCHEDULER_REQUIRE_FREERTOS` 响应请求。未被模板限定时，用户显式选择的可用成员优先。
+[调度器 Kconfig](../../packages/schedulers/Kconfig) 用 `default PACKAGE_SCHEDULER_FREERTOS if PACKAGE_SCHEDULER_REQUIRE_FREERTOS` 响应请求。未被模板限定时，用户显式选择的可用成员优先。
 
 ## R3 依赖从应用指向组件
 
@@ -35,14 +35,14 @@ config APP_USE_FREERTOS
 
 新增必需项时，在组件 Kconfig 中读取 `FLY_REQUIRED_CONFIG_<符号名>`，符号名去掉 `CONFIG_` 前缀。保留平台依赖，按类型约束菜单。
 
-- **普通布尔项**在必需时隐藏开关并设置 `default y`，保留可调子项。参见 [nanosig](../../package/nanosig/Kconfig)。
-- **choice 成员**保留整个 choice 的菜单入口，用各成员的 `depends on` 隐藏冲突项。隐藏整个 choice 会让所有成员都不可选。参见[调度器](../../package/scheduler/Kconfig)。
+- **普通布尔项**在必需时隐藏开关并设置 `default y`，保留可调子项。参见 [nanosig](../../packages/nanosig/Kconfig)。
+- **choice 成员**保留整个 choice 的菜单入口，用各成员的 `depends on` 隐藏冲突项。隐藏整个 choice 会让所有成员都不可选。参见[调度器](../../packages/schedulers/Kconfig)。
 
-[配置入口](../../tool/python/build.py)同时检查用户的显式请求和最终解析值。显式关闭必需项、选择冲突成员或必需项未解析为 `y` 时，配置应失败并指出要求该项的包。
+[配置入口](../../tools/python/build.py)同时检查用户的显式请求和最终解析值。显式关闭必需项、选择冲突成员或必需项未解析为 `y` 时，配置应失败并指出要求该项的包。
 
 ## R6 新增应用配置
 
-改 SDK 包时，先从 SDK 根目录运行 `python3 tool/test/check_standalone_projects.py --matrix config`，确认兼容组合全部通过。[回归检查](../../tool/test/README.md)
+改 SDK 包时，先从 SDK 根目录运行 `python3 tools/tests/check_standalone_projects.py --matrix config`，确认兼容组合全部通过。[回归检查](../../tools/tests/README.md)
 
 在 SDK 仓库外新建应用，进入应用根目录运行以下命令。Windows 用 `build.bat`，直接在 `build/config/.config` 中查找相应成员。
 

@@ -27,7 +27,7 @@
 | 源码必需的 Kconfig 项 | 在使用方的顶层 `config_requires` 列出必须为 `y` 的符号。APP 指定调度器，[共享运行时](apps/shared/nanosig/pack.json)要求 nanosig。 |
 | 用户可调整的初值 | APP 用 `app.config_defaults`，`support` 包用顶层 `config_defaults`。`support` 包用 `config_default_overrides` 覆盖板卡、支持包或 APP 已设置的初值，未设置的符号会跳过。APP 通过 `app.board_bindings` 声明 `@TOKEN@` 对应的板卡字段和类型。 |
 
-生成后，`fly.project.json` 记录显式选包和动作默认值，`tool/packs/<包 ID>/pack.json` 保存清单。生成器把必需项合入 `defconfig`，配置时再校验所选包及其依赖的要求。升级已有应用时，同步受影响的清单和源码，再核对 `defconfig`。切换调度器前先检查[模板约束](../docs/reference/rtos-choice.md)。
+生成后，`fly.project.json` 记录显式选包和动作默认值，`tools/packs/<包 ID>/pack.json` 保存清单。生成器把必需项合入 `defconfig`，配置时再校验所选包及其依赖的要求。升级已有应用时，同步受影响的清单和源码，再核对 `defconfig`。切换调度器前先检查[模板约束](../docs/reference/rtos-choice.md)。
 
 在 `support` 包中声明 `selectable: true`，用户即可在创建菜单中勾选，或用 `--pack support/<名称>` 选入。其他支持包只能通过依赖引入。
 
@@ -35,7 +35,7 @@
 
 ### 生成应用 README
 
-[生成器](../tool/python/project_readme.py)只在创建时写入应用的 `README.md`。首次构建命令旁给出可观察的结果，接着列出源码入口和所选工具。克隆后安装 SDK、修改配置和升级的步骤放在后面。查看当前可用动作时，在应用目录运行 `./build.sh capabilities`。
+[生成器](../tools/python/project_readme.py)只在创建时写入应用的 `README.md`。首次构建命令旁给出可观察的结果，接着列出源码入口和所选工具。克隆后安装 SDK、修改配置和升级的步骤放在后面。查看当前可用动作时，在应用目录运行 `./build.sh capabilities`。
 
 改章节顺序看[骨架](scaffold/README.md)。改某种组合的说明，编辑所属包的 `pack.json`。
 
@@ -44,7 +44,7 @@
 - **入口和运行结果**　APP 在顶层 `readme` 用 `entry` 和 `description` 说明入口。宿主板卡仅用 `description` 说明本机运行行为。[共享包](apps/shared/nanosig/pack.json)的 `readme` 用 `example_source`、`example_log` 和 `example_description` 声明练习。生成时把说明中的 `{source}` 替换为工程内源码链接。仅当 APP 声明对应日志且工程同时提供日志传输和读取动作时才展示练习。
 - **工具操作**　工具包的 `readme` 用 `name`、`prerequisites` 和 `examples` 说明工具和用法。每条示例填写本包已注册的 `action`、`provider` 和说明 `description`，参数 `args` 可选。缺少示例时可从动作帮助查看用法。
 
-在 SDK 根目录运行 `python3 -m unittest discover -s tool/test -p 'test_project_readme.py'`。确认链接和锚点可达，宿主工程链接到 `app/main.c`，裸机和 FreeRTOS 各自只介绍所用的时基。改 MCUboot 时加跑 [MCUboot 生成测试](../tool/test/test_mcuboot_project.py)，核对首次操作前的提醒和 Shell 教程的选包条件。
+在 SDK 根目录运行 `python3 -m unittest discover -s tools/tests -p 'test_project_readme.py'`。确认链接和锚点可达，宿主工程链接到 `app/main.c`，裸机和 FreeRTOS 各自只介绍所用的时基。改 MCUboot 时加跑 [MCUboot 生成测试](../tools/tests/test_mcuboot_project.py)，核对首次操作前的提醒和 Shell 教程的选包条件。
 
 ## 架构与板卡
 
@@ -58,7 +58,7 @@
 
 按[骨架 CMake 入口](scaffold/CMakeLists.txt)排查配置、链接或打包问题。
 
-1. **定位与配置**　应用的 `tool/cmake/app-sdk.cmake` 解析锁定的 SDK。根目录声明编译参数、LTO 和自研源码警告。[fly-configure.cmake](../cmake/fly-configure.cmake) 在 `project()` 前准备工具链和 Kconfig。检查应用 `build/config/` 下的 `.config`、`.config.cmake` 和 `autoconf.h`。
+1. **定位与配置**　应用的 `tools/cmake/app-sdk.cmake` 解析锁定的 SDK。根目录声明编译参数、LTO 和自研源码警告。[fly-configure.cmake](../cmake/fly-configure.cmake) 在 `project()` 前准备工具链和 Kconfig。检查应用 `build/config/` 下的 `.config`、`.config.cmake` 和 `autoconf.h`。
 2. **加载 SDK**　`project()` 之后加载 [fly-sdk.cmake](../cmake/fly-sdk.cmake)。SDK 读取清单，加载板卡、组件和支持包，检查日志后端并提供 `fly::board` 和 `fly::packages`。
 3. **创建 APP**　根目录用 `add_subdirectory(app .app)` 引入 [应用目标](scaffold/app/CMakeLists.txt)。MCU 工程用 `fly_target_partition()` 在此绑定分区和版本。链接板卡和[所需组件](../docs/contributing/add-sdk-package.md)后调用 `fly_configure_application(fly_app)` 配置产物和工具动作。宿主工程到此结束。
 4. **创建 BOOT**　仅 MCUboot 工程调用 `add_subdirectory(boot)`。在 [启动目录](features/mcuboot/CMakeLists.txt)定义独立目标、版本和分区，指定所服务的 APP 和公钥。参见[模板接口](../docs/reference/template-api.md#cmake-扩展点)。
@@ -78,13 +78,13 @@ J-Link 工具包的 `assets/` 存放 SDK 随附的 Git LFS 二进制。生成应
 
 工具包可用 `discovery.label` 和有序的 `discovery.candidates` 声明 SDK 的离线工具发现。候选项的 `root` 为 `path`、`home`、`system` 或 `pack`，分别对应 PATH、用户目录、系统根目录和 SDK 工具包目录。填写文件 `path`，可用 `system` 或 `machines` 限定平台。诊断只检查本地文件与执行权限，包内的 Git LFS 指针不算已安装的程序。
 
-动作可声明 `offline_check`。只有经过审定并登记在 SDK `tool/python/doctor-audited-packs.json` 的工具包才会执行限时的本机检查。其他扩展仍可声明用于 SDK 总览的文件候选项。运行提示来自 `flash-run` 动作的 `run_hint`。日志包可声明 `log_sink.symbol`，供烧写后检查相应归档是否包含日志实现。
+动作可声明 `offline_check`。只有经过审定并登记在 SDK `tools/python/doctor-audited-packs.json` 的工具包才会执行限时的本机检查。其他扩展仍可声明用于 SDK 总览的文件候选项。运行提示来自 `flash-run` 动作的 `run_hint`。日志包可声明 `log_sink.symbol`，供烧写后检查相应归档是否包含日志实现。
 
 ### Renode 验证
 
 生成菜单按板卡和 APP 显示可用的 Renode 模型。每个模型声明验证范围及限制。[工具包模型清单](tools/renode/pack.json)记录已可选的组合，[板级平台接入清单](../docs/renode-board-inventory.md)记录上游 Renode 1.17.0 候选。
 
-`startup-smoke` 覆盖 BIN 加载、固件启动和 RTT。两个 nanosig 模板还验证至少 3 次间隔约 1 秒的心跳。运行整个仿真回归可使用 `python3 tool/test/check_standalone_projects.py --matrix renode --build-type Release`。
+`startup-smoke` 覆盖 BIN 加载、固件启动和 RTT。两个 nanosig 模板还验证至少 3 次间隔约 1 秒的心跳。运行整个仿真回归可使用 `python3 tools/tests/check_standalone_projects.py --matrix renode --build-type Release`。
 
 Renode 默认持续运行并实时输出 RTT，按 `Ctrl+C` 停止。`--duration-ms` 可指定结束时的虚拟时间。运行中的 `./build.sh log --via renode` 会跟随同一份 RTT，结束后可用同一命令回看 `image/logs/renode/` 中的记录。
 
@@ -122,7 +122,7 @@ Renode 默认持续运行并实时输出 RTT，按 `Ctrl+C` 停止。`--duration
 
 1. 在 SDK 根目录用 `./fly.sh packs --board <板卡ID> --template <模板ID>` 检查板卡、APP 和可选工具。
 2. 用 `./fly.sh new` 在 SDK 目录外生成应用，核对 `fly.project.json` 的选包、`defconfig` 的配置和生成的文件。进入应用运行 `./build.sh capabilities`，确认列出的动作与选包一致。
-3. 返回 SDK 根目录跑[配置和构建矩阵](../tool/test/README.md#选择检查)。确认新增组合被实际检查，跳过原因与能力声明一致。涉及打包或运行时，继续核对分区字节和启动日志。
+3. 返回 SDK 根目录跑[配置和构建矩阵](../tools/tests/README.md#选择检查)。确认新增组合被实际检查，跳过原因与能力声明一致。涉及打包或运行时，继续核对分区字节和启动日志。
 
 ## Git 源码与补丁
 

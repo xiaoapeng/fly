@@ -14,7 +14,7 @@ from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile, ZipInfo
 from zlib import error as CompressionError
 
 SDK_ROOT = Path(os.environ["FLY_SDK_DIR"]).resolve()
-sys.path.insert(0, str(SDK_ROOT / "tool" / "python"))
+sys.path.insert(0, str(SDK_ROOT / "tools" / "python"))
 
 from file_lock import file_lock
 from firmware_elf import ElfImage

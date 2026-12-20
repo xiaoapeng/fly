@@ -1,4 +1,4 @@
 mainmenu "FLY SDK Configuration"
 
 # Application configuration loads architecture facts from its selected board.
-source "package/Kconfig"
+source "packages/Kconfig"

@@ -49,7 +49,7 @@ FRDM-MCXN947 Core 0 的 [`storage`](../guides/application-workflow.md#配置应�
 
 **分别查询启动和接收状态。** 申请试启动成功后，接收器已空闲，设备仍在等待复位。`fw status` 优先显示待重启、试运行或启动错误。
 
-| [启动状态](../../package/mcuboot/src/boot_control.c) | [接收状态](../../package/mcuboot/src/update.c) | [Shell 显示](../../package/mcuboot-shell/fw.c) |
+| [启动状态](../../packages/mcuboot/src/boot_control.c) | [接收状态](../../packages/mcuboot/src/update.c) | [Shell 显示](../../packages/mcuboot-shell/fw.c) |
 | --- | --- | --- |
 | `BOARD_BOOT_NORMAL` | `BOARD_UPDATE_IDLE` | `confirmed` |
 | `BOARD_BOOT_NORMAL` | `BOARD_UPDATE_DOWNLOADING` | `downloading` |
@@ -65,9 +65,9 @@ FRDM-MCXN947 Core 0 的 [`storage`](../guides/application-workflow.md#配置应�
 
 | 时机 | 提供方与使用方 | 失败条件 |
 | --- | --- | --- |
-| 选择组合 | [包解析器](../../tool/python/template_packs.py)从显式选择的一块板卡和一个 APP 出发，用 `dependencies` 引入具体包，用 `requires` 匹配已选包的 `provides` | 缺少能力、依赖成环、包冲突、组合不兼容或文件目标重名时拒绝组合 |
-| 生成工程 | [生成器](../../tool/python/project_new.py)复制骨架、包文件及清单，把配置初值和必需项写入 `defconfig` | 源文件缺失、覆盖骨架、板卡字段不符合 `app.board_bindings` 或初值与必需项冲突时失败 |
-| 配置工程 | [构建器](../../tool/python/build.py)按 `fly.project.json` 从应用的 `tool/packs/` 重读清单，校验依赖和 Kconfig 的最终值 | 安装文件缺失、显式关闭必需项或 `config_requires` 中的符号未解析为 `y` 时失败 |
+| 选择组合 | [包解析器](../../tools/python/template_packs.py)从显式选择的一块板卡和一个 APP 出发，用 `dependencies` 引入具体包，用 `requires` 匹配已选包的 `provides` | 缺少能力、依赖成环、包冲突、组合不兼容或文件目标重名时拒绝组合 |
+| 生成工程 | [生成器](../../tools/python/project_new.py)复制骨架、包文件及清单，把配置初值和必需项写入 `defconfig` | 源文件缺失、覆盖骨架、板卡字段不符合 `app.board_bindings` 或初值与必需项冲突时失败 |
+| 配置工程 | [构建器](../../tools/python/build.py)按 `fly.project.json` 从应用的 `tools/packs/` 重读清单，校验依赖和 Kconfig 的最终值 | 安装文件缺失、显式关闭必需项或 `config_requires` 中的符号未解析为 `y` 时失败 |
 
 [FreeRTOS + nanosig](../../templates/apps/freertos-nanosig/pack.json) 要求板卡提供 `board/freertos-clock` 和 `board/log-hook`。前者配合 `clock_hz` 生成 SysTick 频率初值，后者只表明有日志写入接口，能否看到输出还取决于日志后端和读取工具。
 
@@ -96,18 +96,18 @@ fly_configure_application(sensor_app)
 
 [MCUboot 功能包](../../templates/features/mcuboot/pack.json)要求板卡声明 `board/mcuboot`，在 `fly_board` 上设置 `FLY_BOARD_MCUBOOT_PORT`。APP 绑定 `APP` 分区并设置签名版本，例如 `1.0.0+0`。[启动目标](../../templates/features/mcuboot/CMakeLists.txt)绑定 `BOOT` 分区和独立版本，再用 `fly_configure_mcuboot(fly_boot APP_TARGET fly_app PUBLIC_KEY ...)` 接入适配脚本。[启动入口](../../templates/features/mcuboot/main.c)可在 `board_boot_run()` 前添加自定义逻辑。
 
-**装配内部变量**　[清单转换脚本](../../tool/python/project_actions.py)生成 `fly-packs.cmake`。SDK 按装配阶段加载 `FLY_PACK_*_CMAKE` 中的脚本，使用 `FLY_PACK_LOG_SINKS` 和 `FLY_PACK_ACTION_TARGETS` 连接日志与工具。扩展时修改所属包的清单和脚本，让 SDK 重新生成这些变量。
+**装配内部变量**　[清单转换脚本](../../tools/python/project_actions.py)生成 `fly-packs.cmake`。SDK 按装配阶段加载 `FLY_PACK_*_CMAKE` 中的脚本，使用 `FLY_PACK_LOG_SINKS` 和 `FLY_PACK_ACTION_TARGETS` 连接日志与工具。扩展时修改所属包的清单和脚本，让 SDK 重新生成这些变量。
 
 **跨阶段依赖**　若直接依赖的两端都声明 `cmake` 入口，依赖包只能在同一阶段或更早加载。内置 MCU 板卡直接或间接依赖 [`support/board-api`](../../templates/boards/shared/board-api/pack.json)，该包只提供文件。板卡声明 `board/log-hook`，由板级 CMake 把 `board/log.c` 和 `board/reset.c` 编入 APP。旧工程见[板卡迁移](../guides/sdk-setup-upgrade.md#迁移早期板卡工程)。
 
 ## 工具动作
 
-[工具包](../../templates/README.md#工具与动作)以 `(name, provider)` 注册动作，重复注册会被拒绝。应用请求动作时，[分派器](../../tool/python/project_actions.py)依次使用显式 `--via`、工程默认值或唯一候选。有多个候选且未指定提供者时报 `AMBIGUOUS_PROVIDER`，找不到请求的提供者时报 `PROVIDER_NOT_FOUND`。
+[工具包](../../templates/README.md#工具与动作)以 `(name, provider)` 注册动作，重复注册会被拒绝。应用请求动作时，[分派器](../../tools/python/project_actions.py)依次使用显式 `--via`、工程默认值或唯一候选。有多个候选且未指定提供者时报 `AMBIGUOUS_PROVIDER`，找不到请求的提供者时报 `PROVIDER_NOT_FOUND`。
 
-`flash-run` 和 `export` 接收固件归档，`debug` 可接收归档或构建结果，`log` 可读取归档或无需输入，具体以动作声明的 `inputs` 为准。处理脚本通过 `--request` 和 `--result` 交换 JSON，结果与请求或退出码不一致时报 `PROTOCOL_ERROR`。[进程协议](../../tool/python/action_protocol.py) · [固件动作参数](cli.md#固件动作参数)
+`flash-run` 和 `export` 接收固件归档，`debug` 可接收归档或构建结果，`log` 可读取归档或无需输入，具体以动作声明的 `inputs` 为准。处理脚本通过 `--request` 和 `--result` 交换 JSON，结果与请求或退出码不一致时报 `PROTOCOL_ERROR`。[进程协议](../../tools/python/action_protocol.py) · [固件动作参数](cli.md#固件动作参数)
 
 ## 分层验证
 
-1. **生成与配置**　用[配置矩阵](../../tool/test/README.md#模板与配置验收)核对兼容组合和必需项。[清单测试](../../tool/test/test_template_packs.py)核对共享板级接口与时基文件各自的唯一来源。
-2. **编译与链接**　按[目标平台](../../tool/test/README.md#选择检查)运行 ARM 或宿主矩阵。确认 CMake 函数可调用、目标有对应实现，关闭可选日志后仍可链接。
-3. **发布与运行**　涉及打包时[核对分区和归档](../../tool/test/README.md#固件包验收)。在支持的模型上检查[启动日志](../../templates/README.md#renode-验证)，nanosig 模板还要核对连续心跳。实际时钟、外设和探针行为按[实板验收](../../tool/test/manual_board_checks.md)单独记录。
+1. **生成与配置**　用[配置矩阵](../../tools/tests/README.md#模板与配置验收)核对兼容组合和必需项。[清单测试](../../tools/tests/test_template_packs.py)核对共享板级接口与时基文件各自的唯一来源。
+2. **编译与链接**　按[目标平台](../../tools/tests/README.md#选择检查)运行 ARM 或宿主矩阵。确认 CMake 函数可调用、目标有对应实现，关闭可选日志后仍可链接。
+3. **发布与运行**　涉及打包时[核对分区和归档](../../tools/tests/README.md#固件包验收)。在支持的模型上检查[启动日志](../../templates/README.md#renode-验证)，nanosig 模板还要核对连续心跳。实际时钟、外设和探针行为按[实板验收](../../tools/tests/manual_board_checks.md)单独记录。

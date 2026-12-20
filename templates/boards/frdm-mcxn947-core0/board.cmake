@@ -1,7 +1,7 @@
 set(FLY_BOARD_DIR "${CMAKE_CURRENT_LIST_DIR}")
 include("${CMAKE_CURRENT_LIST_DIR}/timebase.cmake")
 set(FLY_FLASH_ADDRESS "0x00000000")
-set(_partitions "${FLY_TOP_DIR}/tool/python/partitions.py")
+set(_partitions "${FLY_TOP_DIR}/tools/python/partitions.py")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${FLY_WORKSPACE_DIR}/partitions.json" "${_partitions}"
     "${FLY_TOP_DIR}/arch/mcxn947/flash.json")

@@ -172,7 +172,7 @@ function(fly_add_firmware_image target)
     set(FLY_FIRMWARE_IMAGE_TARGETS "${FLY_FIRMWARE_IMAGE_TARGETS}" CACHE INTERNAL "Firmware image targets")
     set(package "${target}_make_img")
     add_custom_target("${package}"
-        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../tool/python/firmware_payload.py" ${args}
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../tools/python/firmware_payload.py" ${args}
         DEPENDS ${dependencies}
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
         COMMENT "Packaging ${target} firmware"

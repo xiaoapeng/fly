@@ -29,7 +29,7 @@
 
 如需单独创建一对开发密钥，在 SDK 目录运行 `./fly.sh keygen --output ./dev-keys`，Windows 命令提示符运行 `fly.bat keygen --output .\dev-keys`。父目录须已存在，目标目录须尚未创建。可以选择 SDK、FLY 应用、Git 工作树内或其他位置。若 imgtool 2.5.0 未在 PATH 中，用 `FLY_MCUBOOT_IMGTOOL` 指定其路径。
 
-**请立即离线备份未加密的 `private.pem`。提交或发布前检查文件，避免误提交或公开私钥。** 单独生成的密钥可通过 `FLY_MCUBOOT_SIGNING_KEY` 选择。已有密钥请沿用原文件。生成新密钥无法恢复旧设备的信任。 [安装和使用步骤](../../package/mcuboot/README.md#准备开发密钥)
+**请立即离线备份未加密的 `private.pem`。提交或发布前检查文件，避免误提交或公开私钥。** 单独生成的密钥可通过 `FLY_MCUBOOT_SIGNING_KEY` 选择。已有密钥请沿用原文件。生成新密钥无法恢复旧设备的信任。 [安装和使用步骤](../../packages/mcuboot/README.md#准备开发密钥)
 
 ## 应用命令
 

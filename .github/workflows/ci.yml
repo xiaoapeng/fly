@@ -25,7 +25,7 @@ jobs:
       - name: Install kconfiglib
         run: python3 -m pip install kconfiglib requests
       - name: Validate generated configurations
-        run: python3 tool/test/check_standalone_projects.py --matrix config
+        run: python3 tools/tests/check_standalone_projects.py --matrix config
 
   arm-build:
     name: arm-build
@@ -49,26 +49,26 @@ jobs:
           python3 -m venv .venv
           .venv/bin/python -m pip install kconfiglib requests
       - name: Validate action and firmware protocols
-        run: .venv/bin/python -m unittest discover -s tool/test -p "test_*.py"
+        run: .venv/bin/python -m unittest discover -s tools/tests -p "test_*.py"
       - name: Build and package the three FRDM templates
         if: github.event_name == 'pull_request'
-        run: .venv/bin/python tool/test/check_standalone_projects.py
+        run: .venv/bin/python tools/tests/check_standalone_projects.py
       - name: Verify MCUboot signed images and keyless export
         if: github.event_name != 'pull_request'
         run: |
           python3 -m venv "$RUNNER_TEMP/imgtool"
           "$RUNNER_TEMP/imgtool/bin/python" -m pip install imgtool==2.5.0
           FLY_MCUBOOT_IMGTOOL="$RUNNER_TEMP/imgtool/bin/imgtool" \
-            .venv/bin/python -m unittest -v tool.test.test_mcuboot_signing.SignedFirmwareTests \
-              tool.test.test_mcuboot_keygen.KeygenTests tool.test.test_mcuboot_project
+            .venv/bin/python -m unittest -v tools.tests.test_mcuboot_signing.SignedFirmwareTests \
+              tools.tests.test_mcuboot_keygen.KeygenTests tools.tests.test_mcuboot_project
       - name: Build and verify generated MCUboot projects
         if: github.event_name != 'pull_request'
-        run: .venv/bin/python tool/test/check_mcuboot_project.py --imgtool "$RUNNER_TEMP/imgtool/bin/imgtool"
+        run: .venv/bin/python tools/tests/check_mcuboot_project.py --imgtool "$RUNNER_TEMP/imgtool/bin/imgtool"
       - name: Check application and package compile options
-        run: .venv/bin/python tool/test/check_compile_options.py
+        run: .venv/bin/python tools/tests/check_compile_options.py
       - name: Build generated ARM projects and package FRDM templates
         if: github.event_name != 'pull_request'
-        run: .venv/bin/python tool/test/check_standalone_projects.py --matrix arm --startup-only-licensed
+        run: .venv/bin/python tools/tests/check_standalone_projects.py --matrix arm --startup-only-licensed
 
   rv32-build:
     name: rv32-build
@@ -105,7 +105,7 @@ jobs:
           python3 -m venv .venv
           .venv/bin/python -m pip install kconfiglib requests
       - name: Build and package CH582 firmware
-        run: .venv/bin/python tool/test/check_ch582.py
+        run: .venv/bin/python tools/tests/check_ch582.py
 
   host-linux:
     name: host-linux
@@ -128,7 +128,7 @@ jobs:
         run: |
           # List candidates without starting CMake before the first doctor probe.
           type -a cmake || true
-          .venv/bin/python tool/test/check_standalone_projects.py --matrix host
+          .venv/bin/python tools/tests/check_standalone_projects.py --matrix host
       - name: Measure repeat CMake startup
         if: ${{ !cancelled() }}
         run: |
@@ -154,9 +154,9 @@ jobs:
           python3 -m venv .venv
           .venv/bin/python -m pip install kconfiglib requests
       - name: Verify firmware ZIP publication
-        run: .venv/bin/python -m unittest tool.test.test_firmware_zip tool.test.test_jlink_export tool.test.test_jlink_offline_posix
+        run: .venv/bin/python -m unittest tools.tests.test_firmware_zip tools.tests.test_jlink_export tools.tests.test_jlink_offline_posix
       - name: Build generated macOS project
-        run: .venv/bin/python tool/test/check_standalone_projects.py --matrix host
+        run: .venv/bin/python tools/tests/check_standalone_projects.py --matrix host
 
   host-windows:
     name: host-windows
@@ -180,7 +180,7 @@ jobs:
           & .\.venv\Scripts\python.exe -m pip install kconfiglib requests
       - name: Verify firmware ZIP publication
         if: github.event_name != 'pull_request'
-        run: .\.venv\Scripts\python.exe -m unittest tool.test.test_firmware_zip tool.test.test_jlink_export tool.test.test_jlink_offline_windows
+        run: .\.venv\Scripts\python.exe -m unittest tools.tests.test_firmware_zip tools.tests.test_jlink_export tools.tests.test_jlink_offline_windows
       - name: Verify fly.bat key generation and Windows access controls
         if: github.event_name != 'pull_request'
         shell: pwsh
@@ -188,15 +188,15 @@ jobs:
           python -m venv "$env:RUNNER_TEMP\imgtool"
           & "$env:RUNNER_TEMP\imgtool\Scripts\python.exe" -m pip install imgtool==2.5.0
           $env:FLY_MCUBOOT_IMGTOOL = "$env:RUNNER_TEMP\imgtool\Scripts\imgtool.exe"
-          & .\.venv\Scripts\python.exe -m unittest -v tool.test.test_mcuboot_keygen
+          & .\.venv\Scripts\python.exe -m unittest -v tools.tests.test_mcuboot_keygen
       - name: Build generated Windows project
-        run: .\.venv\Scripts\python.exe tool/test/check_standalone_projects.py --matrix host
+        run: .\.venv\Scripts\python.exe tools/tests/check_standalone_projects.py --matrix host
       - name: Verify Windows generator and application launchers
         if: github.event_name != 'pull_request'
-        run: .\.venv\Scripts\python.exe tool/test/check_standalone_projects.py --sdk-setup-only
+        run: .\.venv\Scripts\python.exe tools/tests/check_standalone_projects.py --sdk-setup-only
       - name: Verify Windows package directory junctions
         if: github.event_name != 'pull_request'
-        run: .\.venv\Scripts\python.exe tool/test/check_standalone_projects.py --image-links-only
+        run: .\.venv\Scripts\python.exe tools/tests/check_standalone_projects.py --image-links-only
 
   quick-start:
     name: quick-start
@@ -244,13 +244,13 @@ jobs:
           tar -xzf "$archive" --strip-components=1 -C "$installation"
           printf '%s\n' "$installation" >> "$GITHUB_PATH"
       - name: Run the README quick start
-        run: python3 fly/tool/test/check_quick_start.py --sdk fly --expected-sha "$EXPECTED_SHA" --evidence "$EVIDENCE"
+        run: python3 fly/tools/tests/check_quick_start.py --sdk fly --expected-sha "$EXPECTED_SHA" --evidence "$EVIDENCE"
       - name: Verify signed BOOT and APP startup with Renode
         if: github.event_name != 'pull_request'
         run: |
           python3 -m venv "$RUNNER_TEMP/imgtool"
           "$RUNNER_TEMP/imgtool/bin/python" -m pip install imgtool==2.5.0
-          python3 fly/tool/test/check_mcuboot_project.py \
+          python3 fly/tools/tests/check_mcuboot_project.py \
             --imgtool "$RUNNER_TEMP/imgtool/bin/imgtool" --renode-only renode
       - name: Report quick-start outcome
         if: always()

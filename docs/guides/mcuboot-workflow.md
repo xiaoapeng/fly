@@ -36,7 +36,7 @@ cd ../fly-project/signed-sim
 
 - 默认情况下，生成器为此工程创建 ECDSA-P256 开发密钥。私钥位于已加入忽略规则的 `.fly-dev-keys/private.pem`，用于本机测试。**立即安全离线备份未加密的私钥。** 提交或发布前检查交付内容，以免泄露私钥。
 - 若在生成之前已把 `FLY_MCUBOOT_SIGNING_KEY` 设为现有未加密 ECDSA-P256 私钥的绝对路径，生成器会导出并固定对应公钥。之后签名时也应提供原私钥。BOOT 从应用的 `boot/public.pem` 获取信任公钥，安装包和历史归档可以保存公钥。生成新私钥无法恢复原有设备的签名信任。
-- 项目使用官方 `imgtool==2.5.0`。缺少工具且启用了自动设置时，生成器会把它装进 SDK 的 `.venv`。离线环境可提前安装相同版本，再用 `FLY_MCUBOOT_IMGTOOL` 提供可执行文件的绝对路径。 [工具安装与配置](../../package/mcuboot/README.md#安装工具) · [imgtool 官方说明](https://docs.mcuboot.com/imgtool.html)
+- 项目使用官方 `imgtool==2.5.0`。缺少工具且启用了自动设置时，生成器会把它装进 SDK 的 `.venv`。离线环境可提前安装相同版本，再用 `FLY_MCUBOOT_IMGTOOL` 提供可执行文件的绝对路径。 [工具安装与配置](../../packages/mcuboot/README.md#安装工具) · [imgtool 官方说明](https://docs.mcuboot.com/imgtool.html)
 
 ## 查看启动与发布目标
 
