@@ -72,6 +72,8 @@ J-Link 工具包使用的 Windows Commander、配套 DLL 和各平台的 RTT 读
 
 在生成工程根目录的 `CMakeLists.txt` 中修改 `PROJECT_FLAGS_DEBUG`、`PROJECT_FLAGS_RELEASE` 或 `PROJECT_FLAGS_MINSIZEREL`，再构建对应类型即可。MCU 和宿主工程共用这三组默认参数，分别为 `-O0 -g`、`-O3 -g -DNDEBUG`、`-Os -g -DNDEBUG`。它们同时作用于 C、C++ 和汇编。已通过 [CMake 单独指定的语言参数](#直接运行-cmake)优先，清除该覆盖值后恢复工程默认值。
 
+根目录的 `APP_WARNING_OPTIONS` 只作用于 APP 目标的 `app/` 下源码。修改后可在 `build/cmake/compile_commands.json` 核对应用与组件各自的编译命令。
+
 链接时优化（LTO）默认在 Debug 和 Release 关闭，在 MinSizeRel 对 APP、BOOT 和组件开启。要关闭它，把根 `CMakeLists.txt` 中的 `CMAKE_INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL` 设为 `OFF`。也可以配置时传入 `-DCMAKE_INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL=OFF`，缓存值优先。MCUboot 的 `image_validate.c` 单独禁用 LTO，以保留板卡通过链接器接入的镜像校验。
 
 Flash 容量不会改变优化等级。如果链接报告 `FLASH overflowed`，根据超出的字节数决定是否裁剪功能、调整布局或显式运行 `./build.sh build MinSizeRel`。例如，STM32F103C6 的 32 KiB Flash 可能放不下 Debug 或 Release 的 FreeRTOS + NanoSig 示例。
@@ -80,7 +82,14 @@ Flash 容量不会改变优化等级。如果链接报告 `FLASH overflowed`，�
 
 在 `app/biz/` 新建 `sensor.c`，在 `app/CMakeLists.txt` 已有的 `target_sources` 列表里添加一行 `"biz/sensor.c"`。运行 `./build.sh build`（Windows 用 `build.bat build`），在 `build/cmake/compile_commands.json` 中确认出现该文件。移除这行并重建后，即使源码仍在磁盘上，也不会再编译。删除心跳示例时一起移除清单里的 `"biz/heartbeat.c"`。新建工程时选中的确认、日志和控制台实现承担相应功能，修改时保留需要的行为。
 
-应用根目录的 `CMakeLists.txt` 声明固件、调试和打包目标，`app/CMakeLists.txt` 登记应用源码、头文件目录和可选应用配置。SDK 在 `project()` 启用编译语言前选择工具链。嵌入式工程从 `app/main.c` 启动，业务和中间件分别放在 `app/biz/` 与 `app/mid/`，应用公开头文件放在 `app/include/`。
+如果要把传感器实现编成独立静态库，可在 `app/CMakeLists.txt` 使用下面的写法，并从原有源码清单移除同一文件。APP 目标沿用板卡的无关键字链接写法，库自己的编译选项可用 `PRIVATE` 限定。
+
+```cmake
+add_library(sensor STATIC biz/sensor.c)
+target_link_libraries("${FLY_PACK_TARGET}" sensor)
+```
+
+应用根目录的 `CMakeLists.txt` 声明工程参数和适用的固件版本，SDK 创建目标并注册工具动作。`app/CMakeLists.txt` 登记应用源码、头文件目录和可选应用配置。SDK 在 `project()` 启用编译语言前选择工具链。嵌入式工程从 `app/main.c` 启动，业务和中间件分别放在 `app/biz/` 与 `app/mid/`，应用公开头文件放在 `app/include/`。
 
 板级构建配置来自 `board/board.cmake`。按需从 `board/include/board/` 引入[板级接口](../reference/template-api.md#应用可调用的接口)，例如用 `#include <board/board.h>` 调用 `board_init()`，用 `#include <board/log.h>` 调用 `board_log_write_str()`。
 
@@ -186,7 +195,9 @@ static board_flash_result_t read_params(void *data, uint32_t size)
 
 ### 配置固件分区
 
-在应用根目录的 `CMakeLists.txt` 中，每次调用 `fly_add_firmware_image()` 声明一份可独立发布的固件包。包名请避开 `symbols`、`manifest.json`、以点结尾的名称及 `.bin`、`.zip` 后缀，防止与默认包文件冲突。一个包可以包含多个分区，芯片型号由 `CHIP` 提供。
+普通 MCU 工程默认发布一份只含 APP 的 `default` 包。要改变分区组合，在根 `CMakeLists.txt` 的 `add_subdirectory(app)` 之后、`fly_finalize_application()` 之前定义 `app_configure_firmware()`。SDK 在完成装配时调用它，由它声明全部发布包。MCUboot 工程已在 `mcuboot/project.cmake` 中定义该函数，修改时保留[签名与布局约束](mcuboot-workflow.md)，避免重复定义。
+
+每次调用 `fly_add_firmware_image()` 声明一份可独立发布的固件包。包名请避开 `symbols`、`manifest.json`、以点结尾的名称及 `.bin`、`.zip` 后缀，防止与默认包文件冲突。一个包可以包含多个分区，芯片型号由 `CHIP` 提供。
 
 | 名称 | 示例 | 用途 |
 | --- | --- | --- |
@@ -196,13 +207,13 @@ static board_flash_result_t read_params(void *data, uint32_t size)
 | 分区起始地址和容量 | `${BOOT_FLASH_ADDRESS}`、`${BOOT_FLASH_SIZE}` | 分区记录的第三、四个字段。容量按字节计，BIN 大小可以等于分区容量。 |
 | CMake 可执行目标 | `bootloader` 或 `fly_app` | `FIRMWARE_TARGETS` 记录的第五个字段。模板通过 `${FLY_PACK_TARGET}` 引用 `fly_app`。打包时从该目标获取 BIN、ELF 和 `.debug`，并自动安排构建依赖。 |
 
-`FIRMWARE_TARGETS` 用于本工程编译的固件，格式为 `NAME:VERSION:ADDRESS:CAPACITY:CMAKE_TARGET`。嵌入式模板已在根目录用 `fly_add_target_bin("${FLY_PACK_TARGET}")` 注册 APP。新增可执行目标时，在定义目标的同一个 `CMakeLists.txt` 中注册一次。例如，在 `boot/CMakeLists.txt` 定义并配置 `bootloader` 后添加下面一行，再在应用根目录的打包声明前加入 `add_subdirectory(boot)`。
+`FIRMWARE_TARGETS` 用于本工程编译的固件，格式为 `NAME:VERSION:ADDRESS:CAPACITY:CMAKE_TARGET`。SDK 在调用 `app_configure_firmware()` 前已用 `fly_add_target_bin("${FLY_PACK_TARGET}")` 注册 APP。新增可执行目标时，在定义目标的同一个 `CMakeLists.txt` 中注册一次。例如，在 `boot/CMakeLists.txt` 定义并配置 `bootloader` 后添加下面一行，再在应用根目录的打包声明前加入 `add_subdirectory(boot)`。
 
 ```cmake
 fly_add_target_bin(bootloader)
 ```
 
-下面三个方案替换模板的 `fly_add_firmware_image(default ...)` 声明。先按实际分区布局在根目录设置 `BOOT_FLASH_ADDRESS` 和 `BOOT_FLASH_SIZE`，并让 Bootloader 的链接地址与 `BOOT_FLASH_ADDRESS` 一致。使用工程内目标的前两个方案还需要上面的 `bootloader` 注册。
+普通 MCU 工程从下面三个示例中选一个。先按实际分区布局在根目录设置 `BOOT_FLASH_ADDRESS` 和 `BOOT_FLASH_SIZE`，并让 Bootloader 的链接地址与 `BOOT_FLASH_ADDRESS` 一致。使用工程内目标的前两个方案还需要上面的 `bootloader` 注册。
 
 | 发布方式 | 命令 | 产物位置 |
 | --- | --- | --- |
@@ -213,13 +224,15 @@ fly_add_target_bin(bootloader)
 #### 同包发布 APP 和 BOOT
 
 ```cmake
-fly_add_firmware_image(default
-    IMAGE_NAME "${FLY_FIRMWARE_NAME}"
-    CHIP "${FLY_BOARD_CHIP}"
-    FIRMWARE_TARGETS
-        "APP:${FLY_APP_VERSION}:${FLY_FLASH_ADDRESS}:${FLY_FLASH_SIZE}:${FLY_PACK_TARGET}"
-        "BOOT:1.2.3:${BOOT_FLASH_ADDRESS}:${BOOT_FLASH_SIZE}:bootloader"
-)
+function(app_configure_firmware)
+    fly_add_firmware_image(default
+        IMAGE_NAME "${FLY_FIRMWARE_NAME}"
+        CHIP "${FLY_BOARD_CHIP}"
+        FIRMWARE_TARGETS
+            "APP:${FLY_APP_VERSION}:${FLY_FLASH_ADDRESS}:${FLY_FLASH_SIZE}:${FLY_PACK_TARGET}"
+            "BOOT:1.2.3:${BOOT_FLASH_ADDRESS}:${BOOT_FLASH_SIZE}:bootloader"
+    )
+endfunction()
 ```
 
 #### 独立发布 APP 和 BOOT
@@ -227,18 +240,20 @@ fly_add_firmware_image(default
 每个包各声明一个分区。两个命令分别构建对应分区，并更新各自的当前指针。此方案只注册两个命名包，执行 `make-img` 时请选其一。
 
 ```cmake
-fly_add_firmware_image(app-release
-    IMAGE_NAME "${FLY_FIRMWARE_NAME}"
-    CHIP "${FLY_BOARD_CHIP}"
-    FIRMWARE_TARGETS
-        "APP:${FLY_APP_VERSION}:${FLY_FLASH_ADDRESS}:${FLY_FLASH_SIZE}:${FLY_PACK_TARGET}"
-)
-fly_add_firmware_image(boot-release
-    IMAGE_NAME "${FLY_FIRMWARE_NAME}"
-    CHIP "${FLY_BOARD_CHIP}"
-    FIRMWARE_TARGETS
-        "BOOT:1.2.3:${BOOT_FLASH_ADDRESS}:${BOOT_FLASH_SIZE}:bootloader"
-)
+function(app_configure_firmware)
+    fly_add_firmware_image(app-release
+        IMAGE_NAME "${FLY_FIRMWARE_NAME}"
+        CHIP "${FLY_BOARD_CHIP}"
+        FIRMWARE_TARGETS
+            "APP:${FLY_APP_VERSION}:${FLY_FLASH_ADDRESS}:${FLY_FLASH_SIZE}:${FLY_PACK_TARGET}"
+    )
+    fly_add_firmware_image(boot-release
+        IMAGE_NAME "${FLY_FIRMWARE_NAME}"
+        CHIP "${FLY_BOARD_CHIP}"
+        FIRMWARE_TARGETS
+            "BOOT:1.2.3:${BOOT_FLASH_ADDRESS}:${BOOT_FLASH_SIZE}:bootloader"
+    )
+endfunction()
 ```
 
 ```sh
@@ -251,14 +266,16 @@ fly_add_firmware_image(boot-release
 将预编译的原始 BOOT BIN 放在应用根目录的 `vendor/bootloader.bin`。`FIRMWARE_LIST` 用于外部 BIN，每项写为 `NAME:VERSION:ADDRESS:CAPACITY:BIN`。示例用 `${CMAKE_CURRENT_SOURCE_DIR}` 指向源码树中的文件。若直接写相对路径，CMake 以打包声明所在的构建目录为基准，应用根目录声明时通常是 `build/cmake/`。
 
 ```cmake
-fly_add_firmware_image(default
-    IMAGE_NAME "${FLY_FIRMWARE_NAME}"
-    CHIP "${FLY_BOARD_CHIP}"
-    FIRMWARE_TARGETS
-        "APP:${FLY_APP_VERSION}:${FLY_FLASH_ADDRESS}:${FLY_FLASH_SIZE}:${FLY_PACK_TARGET}"
-    FIRMWARE_LIST
-        "BOOT:1.2.3:${BOOT_FLASH_ADDRESS}:${BOOT_FLASH_SIZE}:${CMAKE_CURRENT_SOURCE_DIR}/vendor/bootloader.bin"
-)
+function(app_configure_firmware)
+    fly_add_firmware_image(default
+        IMAGE_NAME "${FLY_FIRMWARE_NAME}"
+        CHIP "${FLY_BOARD_CHIP}"
+        FIRMWARE_TARGETS
+            "APP:${FLY_APP_VERSION}:${FLY_FLASH_ADDRESS}:${FLY_FLASH_SIZE}:${FLY_PACK_TARGET}"
+        FIRMWARE_LIST
+            "BOOT:1.2.3:${BOOT_FLASH_ADDRESS}:${BOOT_FLASH_SIZE}:${CMAKE_CURRENT_SOURCE_DIR}/vendor/bootloader.bin"
+    )
+endfunction()
 ```
 
 此处 BOOT 只随包提供 BIN，无法用归档定位 BOOT 源码行。可用 `EXTERNAL_SYMBOLS BOOT <ELF 路径> <调试文件路径>` 为外部 BOOT 分区提供配套符号。若 ELF 没有 `.gnu_debuglink`，可用 `-` 代替调试文件路径。现有 `FIRMWARE_LIST` 配合 `SYMBOLS`、`DEPENDS` 的声明仍可使用。

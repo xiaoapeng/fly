@@ -75,19 +75,19 @@ FRDM-MCXN947 Core 0 的 [`storage`](../guides/application-workflow.md#配置应�
 
 ## CMake 扩展点
 
-[根 CMake](../../templates/scaffold/CMakeLists.txt)按 `app.firmware_target` 创建可执行目标。应用和包脚本使用只读目标名 **`FLY_PACK_TARGET`**。在 [`app/CMakeLists.txt`](../../templates/scaffold/app/CMakeLists.txt) 中用 `target_sources("${FLY_PACK_TARGET}" PRIVATE biz/sensor.c)` 加入自己的源文件。
+[根 CMake](../../templates/scaffold/CMakeLists.txt) 引入 [fly-sdk.cmake](../../cmake/fly-sdk.cmake) 时，SDK 按 `app.firmware_target` 创建可执行目标。应用和包脚本使用只读目标名 **`FLY_PACK_TARGET`**。在 [`app/CMakeLists.txt`](../../templates/scaffold/app/CMakeLists.txt) 中用 `target_sources("${FLY_PACK_TARGET}" PRIVATE biz/sensor.c)` 加入自己的源文件。
 
 | 提供方 | 调用方与时机 | 需要提供的内容 |
 | --- | --- | --- |
-| 板卡包 | 根 CMake 创建目标后加载板级脚本，调用 `fly_configure_board(target)` | MCU 板卡加入板级源码、头文件路径、芯片目标和链接脚本。脚本在根作用域设置 `FLY_FLASH_ADDRESS` 和 `FLY_FLASH_SIZE`，指定默认 APP 分区的起始地址和字节容量。宿主板卡校验平台和编译目标，设置 `FLY_BOARD_HOST` 跳过固件打包。应用入口由 APP 包提供 |
+| 板卡包 | SDK 创建目标后加载板级脚本，调用 `fly_configure_board(target)` | MCU 板卡加入板级源码、头文件路径、芯片目标和链接脚本。脚本在根作用域设置 `FLY_FLASH_ADDRESS` 和 `FLY_FLASH_SIZE`，指定默认 APP 分区的起始地址和字节容量。宿主板卡校验平台和编译目标，设置 `FLY_BOARD_HOST` 跳过固件打包。应用入口由 APP 包提供 |
 | `board/timebase` 板卡 | 板卡引入 [`timebase.cmake`](../../templates/boards/shared/cortex-m-timebase/timebase.cmake) | 裸机调度器下为固件目标链接静态时基库，要求正整数 `FLY_BOARD_CLOCK_HZ`。引用时间接口时才引入 SysTick 处理函数。FreeRTOS 不公开时间接口，也不编译时基库 |
-| 日志支持包 | 板卡配置之后，根 CMake 按 `log_sink.enabled_by` 选择实现 | `firmware/log-sink` 和 `log_sink` 配套声明。启用一个时链接其目标，启用多个时配置失败。[RTT 示例](../../templates/logging/rtt/pack.json) |
-| APP 包 | 生成时由[文件清单](../../templates/README.md)选出附加源码，构建时加载 `app/CMakeLists.txt` | 内置模板只在应用清单登记源码。自定义 APP 可用 `cmake` 脚本补充私有依赖和编译选项。随后根 CMake 调用 `fly_link_package_libraries()` 链接[已启用的组件](../contributing/add-sdk-package.md) |
-| 固件功能包 | 根 CMake 为 MCU 目标声明发布包时，优先调用可选的 `app_configure_firmware()` | 由该函数声明全部发布包。未定义时骨架用 `fly_add_firmware_image()` 声明仅含 APP 的 `default` 包。[分区约束](../guides/application-workflow.md#配置固件分区) |
+| 日志支持包 | 板卡配置之后，SDK 按 `log_sink.enabled_by` 选择实现 | `firmware/log-sink` 和 `log_sink` 配套声明。启用一个时链接其目标，启用多个时配置失败。[RTT 示例](../../templates/logging/rtt/pack.json) |
+| APP 包 | 生成时由[文件清单](../../templates/README.md)选出附加源码，构建时加载 `app/CMakeLists.txt` | 内置模板只在应用清单登记源码。自定义 APP 可用 `cmake` 脚本补充私有依赖和编译选项。随后 `fly_finalize_application()` 调用 `fly_link_package_libraries()` 链接[已启用的组件](../contributing/add-sdk-package.md) |
+| 固件功能包 | `fly_finalize_application()` 为 MCU 目标声明发布包时，优先调用可选的 `app_configure_firmware()` | 由该函数声明全部发布包。未定义时 SDK 用 `fly_add_firmware_image()` 声明仅含 APP 的 `default` 包。[分区约束](../guides/application-workflow.md#配置固件分区) |
 
 [MCUboot 功能包](../../templates/features/mcuboot/project.cmake)还要求板卡声明 `board/mcuboot`，并在 APP 目标上设置 `FLY_BOARD_MCUBOOT_PORT` 属性。功能包加载该脚本，调用 `fly_add_board_mcuboot()` 创建 BOOT 并配置 APP。缺少适配入口时配置失败。
 
-**装配内部变量**　[清单转换脚本](../../tool/python/project_actions.py)生成 `fly-packs.cmake`。骨架按板卡、支持包、APP、工具包的顺序加载 `FLY_PACK_*_CMAKE` 中的脚本，使用 `FLY_PACK_LOG_SINKS` 和 `FLY_PACK_ACTION_TARGETS` 连接日志与工具。扩展时修改所属包的清单和脚本，让骨架重新生成这些变量。
+**装配内部变量**　[清单转换脚本](../../tool/python/project_actions.py)生成 `fly-packs.cmake`。SDK 按装配阶段加载 `FLY_PACK_*_CMAKE` 中的脚本，使用 `FLY_PACK_LOG_SINKS` 和 `FLY_PACK_ACTION_TARGETS` 连接日志与工具。扩展时修改所属包的清单和脚本，让 SDK 重新生成这些变量。
 
 **跨阶段依赖**　若直接依赖的两端都声明 `cmake` 入口，依赖包只能在同一阶段或更早加载。内置 MCU 板卡直接或间接依赖 [`support/board-api`](../../templates/boards/shared/board-api/pack.json)，该包只提供文件。板卡声明 `board/log-hook`，由板级 CMake 把 `board/log.c` 和 `board/reset.c` 编入 APP。旧工程见[板卡迁移](../guides/sdk-setup-upgrade.md#迁移早期板卡工程)。
 

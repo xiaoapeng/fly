@@ -87,7 +87,7 @@ CMake 配置过程用 `prepare` 生成 Kconfig 输出并获取构建使用的 Py
 ## 固件动作参数
 
 - `make-img --list` 查询已启用的导出提供者及工具状态。`flash-run`、`log` 和 `debug` 的 `--list` 查询各自动作的提供者。省略 `--via` 时使用已配置的默认提供者，或在仅有一个候选时自动选择。
-- 固件包名对应应用 `CMakeLists.txt` 中 `fly_add_firmware_image()` 的第一个参数。把包名作为位置参数传给 `make-img`，例如 `./build.sh make-img app-release` 或 `build.bat make-img boot-release`。确认包名不存在时，交互终端会列出 SDK 已登记的发布包及对应命令。应用自定义的打包目标仍可用明确包名调用。多个分区可共用一份包，也可独立发布。 [打包声明与示例](../guides/application-workflow.md#配置固件分区)
+- 固件包名由 `fly_add_firmware_image()` 的第一个参数决定。把包名作为位置参数传给 `make-img`，例如 `./build.sh make-img app-release` 或 `build.bat make-img boot-release`。确认包名不存在时，交互终端会列出 SDK 已登记的发布包及对应命令。应用自定义的打包目标仍可用明确包名调用。多个分区可共用一份包，也可独立发布。 [打包声明与示例](../guides/application-workflow.md#配置固件分区)
 - 固件动作省略包名时使用 `default`。用 `--build-type TYPE` 指定构建类型，省略时读取当前 CMake 配置，首次默认 `Release`。
 - `--artifact PATH` 选取已有固件包的 `manifest.json`。例如 `make-img --via jlink --artifact PATH` 可导出已有固件。只接受 `schema_version` 为 `3` 的清单。旧版归档须从原工程[重新打包](../guides/sdk-setup-upgrade.md#更新固件包声明)。校验时会核对归档芯片型号与当前应用是否一致。所选工具包仍使用当前应用的板卡、核心和工具设置运行。
 - `--tool ID=PATH` 可覆盖本次命令使用的工具路径，可以重复传入。用 `capabilities --target TARGET --build-type TYPE` 查看对应目标和构建类型的工具状态，用 `--endpoint HOST:PORT` 指定外部调试服务的地址。

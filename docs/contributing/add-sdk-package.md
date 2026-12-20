@@ -90,7 +90,7 @@ int add_int(int a, int b)
 cd ../fly-project/test-add-demo
 ```
 
-生成的根 CMake 已调用 `fly_link_package_libraries()`，将已启用的组件链接到固件目标 `fly_app`。在 `app/main.c` 中保留 `#include <board/log.h>`，引入应用配置头和组件头。用同一个开关控制头文件引用和调用。
+SDK 在 `fly_finalize_application()` 中调用 `fly_link_package_libraries()`，将已启用的组件链接到固件目标 `fly_app`。在 `app/main.c` 中保留 `#include <board/log.h>`，引入应用配置头和组件头。用同一个开关控制头文件引用和调用。
 
 ```c
 #include "autoconf.h"
