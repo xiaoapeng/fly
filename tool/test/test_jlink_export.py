@@ -124,6 +124,7 @@ class JLinkExportTests(unittest.TestCase):
             self.assertNotIn(ota.name, zipped.namelist())
             self.assertNotIn(ota.name.encode(), zipped.read("download.jlink"))
             zipped.extractall(destination)
+        self.assertIn(b'\n  "partitions": [', (destination / "manifest.json").read_bytes())
         offline = load_artifact(destination / "manifest.json")
         self.assertNotIn("files", offline)
         self.assertEqual(offline["partitions"], self.manifest["partitions"])
@@ -675,11 +676,10 @@ exit 0
         content = json.loads(verified)
         dirty = content["source"]["dirty"]
         content["source"]["dirty"] = int(dirty)
-        boolean = f'"dirty":{str(dirty).lower()}'.encode()
 
         for rewritten, expected_code in (
                 (json.dumps(content).encode(), "ARTIFACT_MISMATCH"),
-                (verified.replace(boolean, b'"dirty":0,' + boolean), "ARTIFACT_INVALID")):
+                (verified.replace(b'"dirty":', b'"dirty":0,"dirty":'), "ARTIFACT_INVALID")):
             with self.subTest(code=expected_code):
                 self.assertNotEqual(rewritten, verified)
                 self.manifest_path.write_bytes(rewritten)

@@ -344,6 +344,18 @@ class PayloadTests(unittest.TestCase):
         self.assertEqual(self.package(self.part(), self.part("BOOT", "0x2000")), first)
         self.assertEqual(self.archive(first), archive)
 
+    def test_manifest_is_readable_even_after_reusing_compact_output(self):
+        result = self.package()
+        path = Path(result["manifest_path"])
+        manifest = payload.load_artifact(path)
+        pretty = path.read_bytes()
+        self.assertIn(b'\n  "partitions": [\n    {', pretty)
+        path.write_bytes(payload._canonical_json(manifest) + b"\n")
+        self.assertEqual(self.package(), result)
+        self.assertEqual(path.read_bytes(), pretty)
+        with ZipFile(self.archive(result)) as archive:
+            self.assertEqual(archive.read("manifest.json"), pretty)
+
     def test_same_schema_cache_key_change_preserves_archive_and_receipt(self):
         first = self.package()
         path = Path(first["manifest_path"])
