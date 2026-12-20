@@ -1,5 +1,3 @@
 {
-  "boot": "64K",
-  "slot": "auto",
   "storage": []
 }
