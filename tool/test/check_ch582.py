@@ -12,6 +12,7 @@ SDK = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(SDK / "tool/python"))
 
 from arch_registry import for_board
+from firmware_elf import ElfImage
 from firmware_payload import find_artifact, find_payload_zip, load_artifact
 
 
@@ -36,9 +37,16 @@ def check_package(project, build):
     listing = (build / "ch582-smoke.list").read_bytes()
     if elf[24:28] != bytes(4) or b"<FLASH_EEPROM_CMD>:" not in listing:
         raise RuntimeError("CH582 executable is missing the vendor startup or ISP routine")
-    if (app["bin"]["size"] != len(raw) or binary != raw
-            or (package / app["symbols"]["elf"]["path"]).read_bytes() != elf):
-        raise RuntimeError("CH582 package differs from the built BIN or ELF")
+    # 发布副本将 .gnu_debuglink 从 ch582-smoke.debug 改为 APP.debug。
+    # 核对加载段、入口、调试内容和新配对，允许非加载段的文件名与偏移变化。
+    published = (package / "symbols/APP.elf").read_bytes()
+    debug = (package / "symbols/APP.debug").read_bytes()
+    image = ElfImage(published)
+    image.verify_debug_file("APP.debug", debug)
+    if (app["bin"]["size"] != len(raw) or binary != raw or published[:28] != elf[:28]
+            or image.loadable != ElfImage(elf).loadable
+            or debug != (build / "ch582-smoke.debug").read_bytes()):
+        raise RuntimeError("CH582 package differs from the built BIN, ELF load image or debug symbols")
 
     filenames = [
         manifest_path.name,
