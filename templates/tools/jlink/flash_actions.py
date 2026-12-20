@@ -19,7 +19,7 @@ sys.path.insert(0, str(SDK_ROOT / "tool" / "python"))
 from file_lock import file_lock
 from firmware_elf import ElfImage
 from firmware_parts import BOOT_UNAVAILABLE
-from firmware_payload import boot_requirement, manifest_file, read_verified_manifest_bytes
+from firmware_payload import boot_requirement, image_directory, manifest_file, package_state, read_verified_manifest_bytes
 from firmware_zip import publish_new_zip, select_zip_path
 from jlink_support import asset_directory, check_tool, device_settings, materialized, offline_assets, tool, tool_path
 from provider_runtime import ProviderError, provider_main, require_tool, run_child, tool_failed, validate_artifact
@@ -316,7 +316,7 @@ def export(request, path, manifest, settings):
     missing = [str(src) for src, _ in assets if not materialized(src)]
     if missing:
         raise ProviderError("TOOL_MISSING", "Run git lfs pull in the FLY SDK for: " + ", ".join(missing))
-    archive_dir = Path(request["project_root"]) / "image" / "exports" / "jlink" / request["target"] / request["build_type"]
+    archive_dir = image_directory(request["project_root"], request["target"], request["build_type"])
     archive_dir.mkdir(parents=True, exist_ok=True)
     artifact_id = manifest["artifact_id"]
     with tempfile.TemporaryDirectory(prefix=".export-", dir=archive_dir) as staging:
@@ -334,8 +334,9 @@ def export(request, path, manifest, settings):
             reusable[candidate] = digest
             return True
 
-        with file_lock(archive_dir / ".publish.lock"):
-            archive = select_zip_path(archive_dir, manifest, "jlink-offline", export_id=export_id, matches=matches)
+        state = package_state(request["project_root"], request["target"], request["build_type"])
+        with file_lock(state.with_name(".publish.lock")):
+            archive = select_zip_path(archive_dir, manifest, "jlink", export_id=export_id, matches=matches)
             sha256 = reusable.get(archive)
             if sha256 is None:
                 with staged.open("rb") as stream:

@@ -349,7 +349,7 @@ Package ready  quick-demo v0.1.0 · default / Release
 APP image      37,568 B / 786,432 B · includes padding and trailer
 Flash (m_text) 36,272 B / 785,408 B · link-time allocation
 RAM (m_data)   73,768 B / 319,488 B · link-time allocation
-Manifest       image/default/Release/…/manifest.json
+Manifest       image/Release/manifest.json
 Elapsed        18.6 s
 ```
 
@@ -458,7 +458,7 @@ Next · package your firmware
 ```text
 Package ready · quick-demo · default / Release
 Next · run this package in Renode for 6 seconds of virtual time
-  ./build.sh flash-run --via renode --duration-ms 6000 --artifact image/default/Release/2b25d0a8d481c7a212bc7159e56e972367a4fd8265a77744c7ac40906291c8b4/manifest.json
+  ./build.sh flash-run --via renode --duration-ms 6000 --artifact image/Release/manifest.json
 ```
 
 **限时仿真正常结束**　给出只属于这次运行的 RTT 文件。有心跳输出时，再指向实际存在的业务文件。
@@ -504,12 +504,12 @@ Install Renode, then check again
 
 ```text
 Simulate in Renode
-  ./build.sh flash-run --via renode --duration-ms 6000 --artifact image/default/Release/2b25d0a8d481c7a212bc7159e56e972367a4fd8265a77744c7ac40906291c8b4/manifest.json
+  ./build.sh flash-run --via renode --duration-ms 6000 --artifact image/Release/manifest.json
 ```
 
 ```text
 Write firmware to the connected board using J-Link
-  ./build.sh flash-run --via jlink --artifact image/default/Release/2b25d0a8d481c7a212bc7159e56e972367a4fd8265a77744c7ac40906291c8b4/manifest.json
+  ./build.sh flash-run --via jlink --artifact image/Release/manifest.json
 ```
 
 ### 验收标准

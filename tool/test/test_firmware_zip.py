@@ -25,9 +25,9 @@ class FirmwareZipNames(unittest.TestCase):
 
     def test_default_and_export_names_follow_selected_manifest(self):
         names = zip_name_candidates(self.manifest, "firmware")
-        self.assertEqual(next(names), "quick-demo_firmware_Release_default_APP-v1.2.3_499fe71408e1.zip")
-        names = zip_name_candidates(self.manifest, "jlink-offline", export_id="b" * 64)
-        self.assertEqual(next(names), "quick-demo_jlink-offline_Release_default_APP-v1.2.3_499fe71408e1_bbbbbbbbbbbb.zip")
+        self.assertEqual(next(names), "quick-demo_Release_APP-v1.2.3_499fe714_firmware.zip")
+        names = zip_name_candidates(self.manifest, "jlink", export_id="b" * 64)
+        self.assertEqual(next(names), "quick-demo_Release_APP-v1.2.3_499fe714_jlink.zip")
 
     def test_partitions_sort_by_name(self):
         self.manifest["partitions"].insert(0, {"name": "BOOT", "version": "v1.0.0"})
@@ -39,16 +39,16 @@ class FirmwareZipNames(unittest.TestCase):
         self.manifest["partitions"] *= 40
         other = dict(self.manifest, target=self.manifest["target"] + "suffix")
         options = {"export_id": "c" * 64}
-        names = list(zip_name_candidates(self.manifest, "jlink-offline", **options))
-        self.assertEqual(names, list(zip_name_candidates(self.manifest, "jlink-offline", **options)))
+        names = list(zip_name_candidates(self.manifest, "jlink", **options))
+        self.assertEqual(names, list(zip_name_candidates(self.manifest, "jlink", **options)))
         self.assertEqual(len(names), len(set(names)))
-        self.assertNotEqual(names[0], next(zip_name_candidates(other, "jlink-offline", **options)))
+        self.assertNotEqual(names[0], next(zip_name_candidates(other, "jlink", **options)))
         for name in names:
             self.assertLessEqual(len(name), ZIP_NAME_LIMIT)
             self.assertRegex(name, re.compile(r"^[A-Za-z0-9._-]+\.zip$"))
             self.assertFalse(name.upper().startswith("CON."))
-            self.assertIn("_jlink-offline_", name)
-        self.assertIn("_" + self.manifest["artifact_id"] + "_" + "c" * 64 + ".zip", names[-1])
+            self.assertTrue(name.endswith("_jlink.zip"))
+        self.assertIn("_" + self.manifest["artifact_id"] + "_" + "c" * 64 + "_jlink.zip", names[-1])
 
     def test_case_insensitive_collision_and_reuse_after_collision_is_removed(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -58,7 +58,7 @@ class FirmwareZipNames(unittest.TestCase):
             blocker.write_bytes(b"another ZIP")
             selected = select_zip_path(directory, self.manifest, "firmware")
             self.assertNotEqual(selected.name.casefold(), blocker.name.casefold())
-            self.assertTrue(selected.name.endswith("_499fe71408e1aaaa.zip"))
+            self.assertTrue(selected.name.endswith("_499fe71408e1_firmware.zip"))
             selected.write_bytes(b"complete ZIP")
             self.assertEqual(blocker.read_bytes(), b"another ZIP")
             blocker.unlink()

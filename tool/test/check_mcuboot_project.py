@@ -191,10 +191,11 @@ def verify_generated_signed_project(root, env, template):
 
     automatic = json.loads(build(project, env).strip().splitlines()[-1])
     historical, historical_parts, first_image = signed_release(project, "default", (1, 0, 0, 0), secret, env)
-    require(automatic["artifact_id"] == historical.parent.name,
+    require(automatic["artifact_id"] == payload.load_artifact(historical)["artifact_id"],
             "Default export did not report the factory artifact")
-    exports = project / "image/exports/jlink/default" / BUILD_TYPE
-    auto_zip, = exports.glob("*.zip")
+    exports = project / "image" / BUILD_TYPE
+    auto_zip, = exports.glob("*_jlink.zip")
+    factory_zip, = exports.glob("*_firmware.zip")
     verify_offline_archive(auto_zip, historical, historical_parts, secret)
     historical_manifest = historical.read_bytes()
     build(project, env, "app-only", "--no-export")
@@ -202,6 +203,9 @@ def verify_generated_signed_project(root, env, template):
     require(first_image == app_only, "Factory and APP-only archives did not reuse the same signature")
 
     build(project, dict(env, FLY_APP_VERSION="2.3.4+5"), "--no-export")
+    with ZipFile(factory_zip) as archive:
+        archive.extractall(root / (template + "-history"))
+    historical = root / (template + "-history") / "manifest.json"
     newest, _, next_image = signed_release(project, "default", (2, 3, 4, 5), secret, env)
     require(historical != newest and first_image != next_image and historical.read_bytes() == historical_manifest,
             "The new release replaced or reused the previous signed archive")
@@ -238,7 +242,7 @@ def verify_generated_signed_project(root, env, template):
     key.unlink()
     output = build(project, env, "--via", "jlink", "--artifact", historical)
     result = json.loads(output.strip().splitlines()[-1])
-    require(result["artifact_id"] == historical.parent.name, "Provider exported a different release")
+    require(result["artifact_id"] == automatic["artifact_id"], "Provider exported a different release")
     verify_offline_archive(Path(result["archive_path"]), historical, historical_parts, secret)
 
     corrupt = root / (template + "-corrupt")
@@ -282,7 +286,7 @@ def verify_standalone_boot(root, env):
     build(project, env)
     secret = (project / ".fly-dev-keys/private.pem").read_bytes()
     signed_release(project, "default", (1, 0, 0, 0), secret, env)
-    require(not (project / "image/exports").exists(), "A tool-free build exported a provider archive")
+    require(not any((project / "image").rglob("*_jlink.zip")), "A tool-free build exported a provider archive")
     for target in ("fly_app", "fly_boot"):
         symbols = run(["arm-none-eabi-objdump", "-t", "build/cmake/" + target], cwd=project, env=env)
         require("_SEGGER_RTT" not in symbols, f"{target} unexpectedly depends on RTT")

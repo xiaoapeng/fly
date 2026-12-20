@@ -107,7 +107,7 @@ class QuickStartTest(unittest.TestCase):
     def test_wall_time_comes_from_the_renode_process_and_enforces_48_seconds(self):
         with TemporaryDirectory() as temporary:
             directory = Path(temporary).resolve()
-            manifest_path = directory / "current-id/manifest.json"
+            manifest_path = directory / "Release/manifest.json"
             record_path = directory / "record.json"
             sha = "a" * 64
             partition = {"name": "APP", "address": "0x0", "sha256": sha}
@@ -137,18 +137,18 @@ class QuickStartTest(unittest.TestCase):
             self.assertTrue((directory / "rtt.log").is_file())
 
     def test_rejects_old_package_and_unfinished_run(self):
-        path = Path("/package/current-id/manifest.json")
+        path = Path("/package/Release/manifest.json")
         source = Path("/run/record.json")
         result = {"record_path": str(source.resolve()), "artifact_id": "current-id", "virtual_ms": 6000}
         record = {"manifest_path": str(path.resolve()), "artifact_id": "current-id", "status": "ok",
                   "exit_code": 0, "provider": "renode", "target": "default", "build_type": "Release",
                   "virtual_ms": 6000, "requested_virtual_ms": 6000}
-        verify_run_record(result, record, path.resolve(), source.resolve())
+        verify_run_record(result, record, path.resolve(), source.resolve(), "current-id")
         with self.assertRaisesRegex(SmokeFailure, "Ran old-id"):
             verify_run_record(dict(result, artifact_id="old-id"), dict(record, artifact_id="old-id"),
-                              path.resolve(), source.resolve())
+                              path.resolve(), source.resolve(), "current-id")
         with self.assertRaisesRegex(SmokeFailure, "completion"):
-            verify_run_record(result, dict(record, virtual_ms=None), path.resolve(), source.resolve())
+            verify_run_record(result, dict(record, virtual_ms=None), path.resolve(), source.resolve(), "current-id")
 
     def test_timeout_and_unavailable_environment(self):
         with TemporaryDirectory() as temporary:

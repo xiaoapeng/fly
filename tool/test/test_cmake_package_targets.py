@@ -144,7 +144,7 @@ fly_add_firmware_image(app-release IMAGE_NAME fixture CHIP test
                             redirect_stdout(io.StringIO()) as stdout:
                         execute(paths, args, **callbacks)
                     self.assertEqual(json.loads(stdout.getvalue())['target'], 'added')
-                    self.assertTrue((project / 'image/added/Debug/CURRENT.json').is_file())
+                    self.assertTrue((project / 'image/Debug/added/manifest.json').is_file())
 
                     # Explicitly invoking the unregistered publisher still uses
                     # its verified CURRENT archive when it supplies no receipt.

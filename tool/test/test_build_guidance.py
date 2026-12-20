@@ -17,7 +17,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'python'))
 
 from action_protocol import ActionError
-from build_actions import _package_result, add_commands, execute
+from build_actions import _debug_lock, _package_result, add_commands, execute
 from build_reporting import _check_ready, artifact_summary, run_hints, run_summary
 from project_actions import Dispatcher
 from user_guidance import BuildOutput, app_path, build_command, command_line, enabled
@@ -59,6 +59,22 @@ class GuidanceTests(unittest.TestCase):
             self.assertEqual(app_path(project, archive), str(archive))
             self.assertIn(str(project), build_command('make-img'))
 
+    def test_current_debug_symbols_stay_pinned_until_session_ends(self):
+        from file_lock import file_lock, LockBusy
+        with tempfile.TemporaryDirectory() as temp:
+            project = Path(temp).resolve()
+            current = project / 'image/Release/manifest.json'
+            current.parent.mkdir(parents=True)
+            metadata = {'artifact_id': 'a' * 64, 'target': 'default', 'build_type': 'Release'}
+            current.write_text(json.dumps(metadata), encoding='utf-8')
+            with _debug_lock(project, current, metadata):
+                with self.assertRaises(LockBusy), file_lock(project / 'build/packaging/Release/default/.publish.lock',
+                                                           blocking=False):
+                    self.fail('publisher acquired the active debugger lock')
+            current.write_text(json.dumps(dict(metadata, artifact_id='b' * 64)), encoding='utf-8')
+            with self.assertRaises(ActionError), _debug_lock(project, current, metadata):
+                self.fail('debugger accepted a replaced manifest')
+
     def test_builtin_packager_cannot_silently_use_previous_current(self):
         with tempfile.TemporaryDirectory() as temp:
             project = Path(temp).resolve()
@@ -69,18 +85,18 @@ class GuidanceTests(unittest.TestCase):
             with self.assertRaisesRegex(ActionError, 'did not report an artifact'):
                 _package_result(paths, receipt, 'default', 'Release', cache)
             identity = 'a' * 64
-            current = images / 'default/Release' / identity / 'manifest.json'
+            current = images / 'Release/manifest.json'
             current.parent.mkdir(parents=True)
-            current.touch()
+            current.write_text(json.dumps({'target': 'default', 'build_type': 'Release', 'artifact_id': identity}))
             receipt.write_text('{"artifact_id":"' + identity + '","reused":false}', encoding='utf-8')
             self.assertEqual(_package_result(paths, receipt, 'default', 'Release', cache),
-                             (current, 'Package published', None))
-            zip_path = current.parent.parent / 'demo_firmware_Release_default_APP-v1.2.3_aaaaaaaaaaaa.ZIP'
+                             (current, 'Package published', None, identity))
+            zip_path = current.parent / 'demo_Release_APP-v1.2.3_aaaaaaaa_firmware.ZIP'
             zip_path.touch()
             confirmed = {'artifact_id': identity, 'reused': True, 'archive_path': str(zip_path)}
             receipt.write_text(json.dumps(confirmed), encoding='utf-8')
             self.assertEqual(_package_result(paths, receipt, 'default', 'Release', cache),
-                             (current, 'Package reused', zip_path))
+                             (current, 'Package reused', zip_path, identity))
             outside = project / 'outside.zip'
             outside.touch()
             for rejected in (outside, Path(zip_path.name), zip_path.with_name('missing.zip')):
@@ -95,14 +111,13 @@ class GuidanceTests(unittest.TestCase):
             paths = SimpleNamespace(project=project, sdk=project / 'fly', images=project / 'image',
                                     cmake=project / 'build/cmake')
             artifact_id = 'a' * 64
-            output = paths.images / 'default/Release'
-            manifest = output / artifact_id / 'manifest.json'
+            output = paths.images / 'Release'
+            manifest = output / 'manifest.json'
             manifest.parent.mkdir(parents=True)
-            manifest.touch()
-            common_zip = output / 'demo_firmware_Release_default_APP-v1.2.3_aaaaaaaaaaaa.zip'
+            manifest.write_text(json.dumps({'target': 'default', 'build_type': 'Release', 'artifact_id': artifact_id}))
+            common_zip = output / 'demo_Release_APP-v1.2.3_aaaaaaaa_firmware.zip'
             common_zip.touch()
-            export_zip = project / 'exports/jlink/demo_jlink-offline_Release_default_APP-v1.2.3_aaaaaaaaaaaa_bbbbbbbbbbbb.zip'
-            export_zip.parent.mkdir(parents=True)
+            export_zip = output / 'demo_Release_APP-v1.2.3_aaaaaaaa_jlink.zip'
             export_zip.write_bytes(b'published offline archive')
             export_result = {'artifact_id': artifact_id, 'archive_path': str(export_zip),
                              'sha256': sha256(export_zip.read_bytes()).hexdigest()}
@@ -185,9 +200,9 @@ class GuidanceTests(unittest.TestCase):
                     'bin': {'size': 16, 'path': f'{name}.bin', 'sha256': 'b' * 64}, 'capacity': 32,
                     'symbols': symbols}
 
-        separate_debug = {'elf': {'path': 'symbols/APP/APP.elf'},
-                          'debug_file': {'path': 'symbols/APP/fly_app.debug'}}
-        elf_only = {'elf': {'path': 'symbols/BOOT/BOOT.elf'}, 'debug_file': None}
+        separate_debug = {'elf': {'path': 'symbols/APP.elf'},
+                          'debug_file': {'path': 'symbols/APP.debug'}}
+        elf_only = {'elf': {'path': 'symbols/BOOT.elf'}, 'debug_file': None}
         artifact = {
             'firmware_name': 'Example', 'target': 'release', 'build_type': 'Release', 'artifact_id': 'a' * 64,
             'partitions': [partition('APP', '0x0', separate_debug), partition('BOOT', '0x20', elf_only),
@@ -206,13 +221,13 @@ class GuidanceTests(unittest.TestCase):
                 self.assertIn('SHA-256 ' + 'b' * 64, summary[2])
                 self.assertEqual(summary[3:6], [
                     f'    BIN · {root / "APP.bin"}',
-                    f'    ELF · {root / "symbols/APP/APP.elf"}',
-                    f'    Separate debug · {root / "symbols/APP/fly_app.debug"}',
+                    f'    ELF · {root / "symbols/APP.elf"}',
+                    f'    Separate debug · {root / "symbols/APP.debug"}',
                 ])
                 self.assertIn('BOOT v1.2.3 at 0x20', summary[6])
                 self.assertEqual(summary[7:10], [
                     f'    BIN · {root / "BOOT.bin"}',
-                    f'    ELF · {root / "symbols/BOOT/BOOT.elf"}',
+                    f'    ELF · {root / "symbols/BOOT.elf"}',
                     '    Separate debug · not packaged',
                 ])
                 self.assertIn('EXTERNAL v1.2.3 at 0x40', summary[10])
@@ -306,9 +321,9 @@ class ExportDispatchTests(unittest.TestCase):
         self.paths = SimpleNamespace(project=project, sdk=project / 'fly', cmake=project / 'build/cmake',
                                      images=project / 'image')
         self.identity = 'a' * 64
-        self.manifest = project / 'image/bundle/Debug' / self.identity / 'manifest.json'
+        self.manifest = project / 'image/Debug/bundle/manifest.json'
         self.manifest.parent.mkdir(parents=True)
-        self.manifest.touch()
+        self.manifest.write_text(json.dumps({'target': 'bundle', 'build_type': 'Debug', 'artifact_id': self.identity}))
         self.output = project / 'offline export.zip'
         self.output.write_bytes(b'published offline archive')
         self.export_result = {'artifact_id': self.identity, 'archive_path': str(self.output),
@@ -386,6 +401,12 @@ class ExportDispatchTests(unittest.TestCase):
                     self.assertEqual(invocation.kwargs, {'capture': not via})
                 else:
                     self.assertFalse(run.requests or run.invocations)
+
+    def test_replaced_manifest_is_not_exported_as_the_requested_artifact(self):
+        self.artifact_result['artifact_id'] = 'b' * 64
+        run = self.dispatch(('probe',))
+        self.assertEqual(run.status.code, 'ARTIFACT_MISMATCH')
+        self.assertFalse(run.invocations or run.stdout)
 
     def test_ambiguous_export_lists_choices_without_publishing(self):
         run = self.dispatch(('other', 'probe'))

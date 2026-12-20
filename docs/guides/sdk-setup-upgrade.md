@@ -46,6 +46,8 @@ Windows 运行 `build.bat setup` 和 `build.bat build Debug`。`setup` 将锁定
 
 **发布版本**　对照新工程同步根 `CMakeLists.txt`。普通 MCU 工程把原 `FLY_FIRMWARE_VERSION` 迁至 `FLY_APP_VERSION`。MCUboot 工程还需同步 `mcuboot/project.cmake`，将原签名版本 `FLY_MCUBOOT_VERSION` 及 CI 中的同名环境变量改为 `FLY_APP_VERSION`，将原 BOOT 分区的发布版本填入 `FLY_BOOT_VERSION`。保留自己的版本号和原签名密钥，重新打包后核对[分区版本和签名](mcuboot-workflow.md#同一次发布的交付方式)。
 
+**发布目录**　先保存需要的历史 ZIP，更新自动化脚本中的[清单路径](application-workflow.md#打包固件)。使用 J-Link 的工程还需[同步离线导出脚本](#同步-j-link-离线导出)。重新运行 `make-img`，按输出的清单路径重新绑定调试器。需要固定版本时，绑定独立解压目录中的清单。
+
 **固件格式变更**　当前 SDK 只接受 `schema_version` 为 `3` 的清单。第 1、2 版归档不能直接校验、导出、烧录、仿真或调试。SDK 不会转换或删除旧文件。遇到 `Unsupported firmware manifest version` 时，请从工程重新构建。
 
 1. 用当前 SDK 在新目录生成同板卡、同模板、同工具组合的工程，迁入业务代码和自定义配置。若在原工程升级，对照新模板移除 `CONFIG_FACTORY_DATA_SUPPORTED` 配置、`factory-data` 包引用、`firmware_info.c` 及其头文件和 `fly_log_firmware_info()` 调用。SDK 已移除该查询接口和启动时的固件 CRC 自检。

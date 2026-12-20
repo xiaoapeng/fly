@@ -99,9 +99,7 @@ fly_add_firmware_image(optional IMAGE_NAME fixture CHIP chip
                              "late", "late.bin", "packaging/nested-firmware.elf", "packaging/nested.bin"):
                     self.assertFalse((build / name).exists(), f"Default build generated {name}")
                 self.run_cmake("--build", build, "--target", "mixed_make_img", "-j", "2")
-                image = project / "image" / "mixed" / "Debug"
-                artifact_id = json.loads((image / "CURRENT.json").read_text(encoding="utf-8"))["artifact_id"]
-                package = image / artifact_id
+                package = project / "image/Debug/mixed"
                 partitions = json.loads((package / "manifest.json").read_text(encoding="utf-8"))["partitions"]
                 app, boot = partitions
                 self.assertEqual((app["name"], app["origin"]), ("APP", "built"))
@@ -111,9 +109,11 @@ fly_add_firmware_image(optional IMAGE_NAME fixture CHIP chip
                 nested_elf = build / "packaging" / "nested-firmware.elf"
                 nested_debug = build / "packaging" / "nested.debug"
                 nested_bin = build / "packaging" / "nested.bin"
-                for record, source in ((app["symbols"]["elf"], nested_elf),
-                                       (app["symbols"]["debug_file"], nested_debug)):
-                    self.assertEqual((package / record["path"]).read_bytes(), source.read_bytes())
+                self.assertEqual(app["symbols"]["elf"]["path"], "symbols/APP.elf")
+                self.assertEqual(app["symbols"]["debug_file"]["path"], "symbols/APP.debug")
+                self.assertEqual((package / "symbols/APP.debug").read_bytes(), nested_debug.read_bytes())
+                self.assertIn(b"APP.debug\0", (package / "symbols/APP.elf").read_bytes())
+                self.assertIn(b"nested.debug\0", nested_elf.read_bytes())
                 nested_contents = nested_bin.read_bytes()
                 self.assertEqual((package / app["bin"]["path"]).read_bytes(), nested_contents)
                 nested_mtimes = {path: path.stat().st_mtime_ns for path in (nested_elf, nested_debug)}

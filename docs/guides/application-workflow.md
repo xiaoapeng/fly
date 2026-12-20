@@ -116,7 +116,9 @@ FLY 原样归档每个分区的 BIN，包括供应商提供的文件。打包、
 
 要从模板创建能升级的双槽应用，请参阅 [创建带 MCUboot 的应用](mcuboot-workflow.md)。已有 MCUboot 的工程可以[显式签名 APP](../../package/mcuboot/README.md)。先声明签名目标，再用 `FIRMWARE_TARGETS "APP:0x10000:signed_app"` 引用它。这里的 `0x10000` 是示例槽起始地址，ELF 加载地址还要加上镜像头长度。版本与槽容量由签名目标提供。开发、生产和 OTA 均可直接使用归档里的 `APP.signed.bin`。重新导出签名归档时需要 imgtool 2.5.0 验签，无须私钥。普通工程无须配置签名工具。
 
-通用固件目录和 ZIP 位于 `image/<包名>/<构建类型>/`，每次发布的目录名为 `<artifact-id>`，包含 `manifest.json`、各分区的 BIN 和已提供的符号文件。相同包名和构建类型下的 `CURRENT.json` 指向最近发布的归档。输入和归档校验一致时复用已有包。ZIP 缺失或损坏时，只要归档目录及内容仍通过校验，就可用原工件 ID 重建 ZIP。
+默认包位于 `image/<构建类型>/`，其他包位于 `image/<构建类型>/<包名>/`。打开对应目录即可找到当前发布的 BIN、`manifest.json` 和同级的通用及离线 ZIP。`symbols/` 按分区保存配对的 ELF 和调试文件，例如 `APP.elf` 与 `APP.debug`。
+
+重新发布同一包会更新当前文件，保留历史 ZIP。要固定某次发布，请将对应的通用 ZIP 解压到独立目录，用 `--artifact` 指向解压后的 `manifest.json`。仅复制当前清单无法保留其引用的文件。输入和归档校验一致时复用已有包，缺失或损坏的 ZIP 可从校验通过的当前文件重建。
 
 应用只选择了 J-Link 或同时选择 J-Link 和 Renode 时，`./build.sh make-img` 同时生成通用 ZIP 和 J-Link 离线 ZIP。Renode 提供仿真动作。只需要通用包时可用 `./build.sh make-img --no-export`，需要明确选择时用 `./build.sh make-img --via jlink`。对于多个导出工具，生成应用时可以用 `--default export=jlink` 设定默认值。直接构建 CMake 的 `default_make_img` 生成通用包。
 
@@ -124,12 +126,12 @@ FLY 原样归档每个分区的 BIN，包括供应商提供的文件。打包、
 
 ### ZIP 文件名
 
-文件名依次包含清单里的固件名、用途、构建类型、发布包名、按名称升序排列的分区及版本、工件 ID 前 12 位。J-Link 离线包还追加导出内容 ID 前 12 位，离线脚本或工具资源变化时会保留不同的导出文件。模板默认固件名与工程名相同。若应用显式设置了 `IMAGE_NAME`，文件名使用该值。
+文件名依次包含固件名、构建类型、自定义包名（省略 `default`）、按名称排序的分区及版本、工件 ID 前 8 位和打包方式。模板默认固件名与工程名相同。若应用显式设置了 `IMAGE_NAME`，文件名使用该值。离线脚本或工具变化导致重名时，延长工件 ID 并附加导出内容 ID。
 
 ```text
-quick-demo_firmware_Release_default_APP-v1.2.3_499fe71408e1.zip
-quick-demo_jlink-offline_Release_default_APP-v1.2.3_499fe71408e1_a1b2c3d4e5f6.zip
-quick-demo_firmware_Release_default_APP-v1.2.3_BOOT-v1.0.0_499fe71408e1.zip
+quick-demo_Release_APP-v1.2.3_499fe714_firmware.zip
+quick-demo_Release_APP-v1.2.3_499fe714_jlink.zip
+quick-demo_Release_app-only_APP-v1.0.0+0_bfe2419a_firmware.zip
 ```
 
 文件名最多 200 个 ASCII 字符，含 `.zip`。超长字段保留可读前缀和固定摘要，例如发布包名 `production-release-with-remote-telemetry` 缩短为 `production-release-eb475945`。名称冲突时会延长 ID。Windows 下若项目根目录本身很长，可把工程放到更短的路径。
@@ -184,11 +186,11 @@ static board_flash_result_t read_params(void *data, uint32_t size)
 
 ### 配置固件分区
 
-在应用根目录的 `CMakeLists.txt` 中，每次调用 `fly_add_firmware_image()` 声明一份可独立发布的固件包。一个包可以包含多个分区，芯片型号由 `CHIP` 提供。
+在应用根目录的 `CMakeLists.txt` 中，每次调用 `fly_add_firmware_image()` 声明一份可独立发布的固件包。包名请避开 `symbols`、`manifest.json`、以点结尾的名称及 `.bin`、`.zip` 后缀，防止与默认包文件冲突。一个包可以包含多个分区，芯片型号由 `CHIP` 提供。
 
 | 名称 | 示例 | 用途 |
 | --- | --- | --- |
-| 包名 | `boot-release` | `fly_add_firmware_image()` 的第一个参数。用于 `make-img boot-release`、CMake 目标 `boot-release_make_img` 和发布目录 `image/boot-release/`。 |
+| 包名 | `boot-release` | `fly_add_firmware_image()` 的第一个参数。用于 `make-img boot-release`、CMake 目标 `boot-release_make_img` 和发布目录 `image/<构建类型>/boot-release/`。 |
 | `IMAGE_NAME` | `${FLY_FIRMWARE_NAME}` | 用于清单和 ZIP 文件名的固件名称。多个包可以共用这个名称。 |
 | 分区名和版本 | `BOOT`、`1.2.3` | 分区记录的前两个字段。清单将示例版本记为 `v1.2.3`。 |
 | 分区起始地址和容量 | `${BOOT_FLASH_ADDRESS}`、`${BOOT_FLASH_SIZE}` | 分区记录的第三、四个字段。容量按字节计，BIN 大小可以等于分区容量。 |
@@ -204,9 +206,9 @@ fly_add_target_bin(bootloader)
 
 | 发布方式 | 命令 | 产物位置 |
 | --- | --- | --- |
-| APP 和 BOOT 同包 | `./build.sh make-img` | `image/default/<构建类型>/` 下的一份 ZIP |
-| APP 和 BOOT 独立发布 | `./build.sh make-img app-release`、`./build.sh make-img boot-release` | `image/app-release/<构建类型>/` 和 `image/boot-release/<构建类型>/` 各有归档和 `CURRENT.json` |
-| 内建 APP 加外部 BOOT 同包 | `./build.sh make-img` | `image/default/<构建类型>/` 下的一份 ZIP，包含两个分区 |
+| APP 和 BOOT 同包 | `./build.sh make-img` | `image/<构建类型>/` 下的一份 ZIP |
+| APP 和 BOOT 独立发布 | `./build.sh make-img app-release`、`./build.sh make-img boot-release` | `image/<构建类型>/app-release/` 和 `image/<构建类型>/boot-release/` 各有归档和 `manifest.json` |
+| 内建 APP 加外部 BOOT 同包 | `./build.sh make-img` | `image/<构建类型>/` 下的一份 ZIP，包含两个分区 |
 
 #### 同包发布 APP 和 BOOT
 

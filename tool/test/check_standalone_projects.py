@@ -460,12 +460,12 @@ def check_image_links(sdk, workspace):
 
 
 def current_package(project, build_type, target="default"):
-    output = project / "image" / target / build_type
-    pointer = json.loads((output / "CURRENT.json").read_text(encoding="utf-8"))
-    package = output / pointer["artifact_id"]
+    package = project / "image" / build_type
+    if target != "default":
+        package /= target
     manifest = json.loads((package / "manifest.json").read_text(encoding="utf-8"))
-    if manifest["artifact_id"] != pointer["artifact_id"]:
-        raise RuntimeError("The current pointer does not match its firmware manifest")
+    if (manifest["target"], manifest["build_type"]) != (target, build_type):
+        raise RuntimeError("The package directory does not match its firmware manifest")
     return package, manifest
 
 
@@ -489,7 +489,7 @@ def check_image(project, name, version, revision, build_type):
     package, manifest = current_package(project, build_type)
     if (project / "build/image").exists() or manifest["firmware_name"] != name:
         raise RuntimeError("Packaging did not use the application's image directory and firmware name")
-    if (project / "image/exports").exists():
+    if any(package.glob("*_jlink.zip")):
         raise RuntimeError("Default packaging unexpectedly created a tool-specific export")
     if manifest["source"]["git_commit"] != revision:
         raise RuntimeError(f"Image did not use application HEAD {revision}")

@@ -1,4 +1,4 @@
-"""Bind provider debug profiles to VS Code tasks and immutable firmware paths."""
+"""Bind provider debug profiles to VS Code tasks and verified firmware identities."""
 
 import argparse
 import os

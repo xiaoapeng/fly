@@ -247,9 +247,10 @@ fly_add_mcuboot_image(signed_app TARGET fly_app VERSION 1.2.3+4
         header, _, length = struct.unpack_from("<HHI", data, 8)
         self.assertEqual(header, 0x400)
         self.assertEqual(data[header:header + length], (self.build / "fly_app.bin").read_bytes())
-        for role, source in (("elf", "fly_app"), ("debug_file", "fly_app.debug")):
-            record = app["symbols"][role]
-            self.assertEqual(payload.manifest_file(path, record).read_bytes(), (self.build / source).read_bytes())
+        published_elf = payload.manifest_file(path, app["symbols"]["elf"])
+        published_debug = payload.manifest_file(path, app["symbols"]["debug_file"])
+        self.assertIn(b"APP.debug\0", published_elf.read_bytes())
+        self.assertEqual(published_debug.read_bytes(), (self.build / "fly_app.debug").read_bytes())
         self.assertIn(b".gnu_debuglink", (self.build / "fly_app").read_bytes())
         self.assertIn(b".debug_info", (self.build / "fly_app.debug").read_bytes())
 
@@ -257,7 +258,7 @@ fly_add_mcuboot_image(signed_app TARGET fly_app VERSION 1.2.3+4
         self.configure()
         del self.env["FLY_MCUBOOT_SIGNING_KEY"]
         self.assertIn("FLY_MCUBOOT_SIGNING_KEY", self.package(failed=True))
-        self.assertFalse((self.project / "image/default/Release/CURRENT.json").exists())
+        self.assertFalse((self.project / "image/Release/manifest.json").exists())
 
     def test_public_key_cannot_be_used_to_sign_or_leak_its_path(self):
         self.configure()
@@ -265,12 +266,12 @@ fly_add_mcuboot_image(signed_app TARGET fly_app VERSION 1.2.3+4
         output = self.package(failed=True)
         self.assertIn("FLY_MCUBOOT_SIGNING_KEY", output)
         self.assertNotIn(str(self.public), output)
-        self.assertFalse((self.project / "image/default/Release/CURRENT.json").exists())
+        self.assertFalse((self.project / "image/Release/manifest.json").exists())
 
     def test_slot_size_includes_header_and_signature(self):
         self.configure("-DSLOT_SIZE=0x410")
         self.assertRegex(self.package(failed=True).lower(), "slot|capacity|too large")
-        self.assertFalse((self.project / "image/default/Release/CURRENT.json").exists())
+        self.assertFalse((self.project / "image/Release/manifest.json").exists())
 
     def test_reindexed_archive_must_leave_space_for_swap_status(self):
         path, manifest, app = self.publish()
@@ -291,7 +292,7 @@ fly_add_mcuboot_image(signed_app TARGET fly_app VERSION 1.2.3+4
     def test_slot_start_must_match_elf_minus_header(self):
         self.configure("-DSLOT_ADDRESS=0x10400")
         self.assertRegex(self.package(failed=True).lower(), "load address|0x10800")
-        self.assertFalse((self.project / "image/default/Release/CURRENT.json").exists())
+        self.assertFalse((self.project / "image/Release/manifest.json").exists())
 
     def test_same_signed_file_for_app_release_and_keyless_jlink_export(self):
         path, manifest, app = self.publish()
