@@ -27,7 +27,14 @@
     {
       "source": "partitions.json",
       "destination": "partitions.json",
+      "unless_provided": "firmware/boot",
       "before_build": "Run `./build.sh partitions` (Windows `build.bat partitions`) to check the Flash layout. List storage entries from the end of Flash, for example `\"storage\": [{\"name\": \"params\", \"size\": \"64K\"}]`. Back up data before changing the layout."
+    },
+    {
+      "source": "mcuboot/partitions.json",
+      "destination": "partitions.json",
+      "if_provided": "firmware/boot",
+      "before_build": "Check BOOT, slot and storage sizes with `./build.sh partitions` (Windows `build.bat partitions`). Back up data before changing the layout."
     },
     {
       "source": "flash.c",

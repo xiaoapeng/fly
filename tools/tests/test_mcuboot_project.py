@@ -121,6 +121,7 @@ class ProjectTests(unittest.TestCase):
 
     def test_plain_project_and_unsupported_combinations_need_no_imgtool(self):
         self.create("plain", "--pack", "tool/jlink")
+        self.assertEqual(json.loads((self.root / "plain/partitions.json").read_text()), {"storage": []})
         self.assertFalse((self.root / "plain/mcuboot").exists())
         self.assertFalse((self.root / "plain/app/biz/boot_confirm.c").exists())
         self.assertNotIn("boot_confirm.c", (self.root / "plain/README.md").read_text())
@@ -147,6 +148,8 @@ class ProjectTests(unittest.TestCase):
                                      ("demo", ["--pack", SHELL], {"tool/renode", "tool/jlink"})):
             with self.subTest(name=name):
                 self.create(name, *options, "--pack", "tool/renode")
+                self.assertEqual(json.loads((self.root / name / "partitions.json").read_text()),
+                                 {"boot": "64K", "slot": "auto", "storage": []})
                 packs = load_project(self.root / name).packs
                 self.assertIn(BOOT, {pack.id for pack in packs})
                 self.assertEqual({pack.id for pack in packs if pack.kind == "tool"}, tools)

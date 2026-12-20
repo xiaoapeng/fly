@@ -179,12 +179,10 @@ quick-demo_Release_app-only_APP-v1.0.0+0_bfe2419a_firmware.zip
 
 ### 配置应用存储分区
 
-在新生成的 FRDM-MCXN947 Core 0 应用中编辑根目录的 `partitions.json`，运行 `./build.sh partitions`（Windows 用 `build.bat partitions`）查看结果，无须编译或连接板卡。板卡创建工程时只复制一次模板。之后以应用文件为准。
+在新生成的 FRDM-MCXN947 Core 0 应用中编辑根目录的 `partitions.json`，运行 `./build.sh partitions`（Windows 用 `build.bat partitions`）查看结果，无须编译或连接板卡。板卡创建工程时只复制一次模板。之后以应用文件为准。普通工程默认只有 `"storage": []`。例如要在尾部划出参数区和日志区，可改为以下内容。
 
 ```json
 {
-  "boot": "64K",
-  "slot": "auto",
   "storage": [
     {"name": "params", "size": "64K"},
     {"name": "logs", "size": "128K"}
@@ -192,7 +190,7 @@ quick-demo_Release_app-only_APP-v1.0.0+0_bfe2419a_firmware.zip
 }
 ```
 
-普通工程只用 `storage`，其余空间给 APP。启用 MCUboot 时，`boot` 和 `slot` 决定[双槽布局](mcuboot-workflow.md#配置分区大小)。容量可用正整数字节或以 `K`、`M` 结尾的整数，分别按 1024 和 1048576 换算。每个分区的起止位置都要落在实际擦除边界上。FRDM 的擦除单位为 8 KiB。
+普通工程只用 `storage`，其余空间给 APP。启用 MCUboot 时，将上例的 `storage` 数组填入工程，保留原有的 `boot` 和 `slot`，它们决定[双槽布局](mcuboot-workflow.md#配置分区大小)。容量可用正整数字节或以 `K`、`M` 结尾的整数，分别按 1024 和 1048576 换算。每个分区的起止位置都要落在实际擦除边界上。FRDM 的擦除单位为 8 KiB。
 
 顶层字段顺序不影响布局。MCUboot 的 offset 布局固定按 BOOT、主槽、交换扇区、次槽排列。工具按 `storage` 数组顺序从 Flash 末尾向低地址分配，第一项紧贴末尾。没有存储区时填 `[]`。上例的 `params` 从 `0x1F0000` 开始，`logs` 从 `0x1D0000` 开始。名称以英文字母开头，可含数字和下划线，转大写后不能重名或与接口常量冲突。`reserved` 作为分区名也可读写。存储区不参与固件打包，构建不会初始化其内容。发布新包时，自定义镜像和命中缓存的镜像也会按声明容量检查与存储区的重叠。历史归档按自身清单校验，烧录前需对照设备当前分区。
 
