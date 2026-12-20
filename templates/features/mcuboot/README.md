@@ -26,9 +26,12 @@ To switch back to a plain APP, package and flash it from the plain project.
 
 ## Package the next version
 
-The initial version is `1.0.0+0`. Use `FLY_MCUBOOT_VERSION=2.0.0+0 ./build.sh make-img`
-to build your next release (Windows CMD: `set FLY_MCUBOOT_VERSION=2.0.0+0` then `build.bat make-img`).
-The version stays selected in this build directory until changed or cleaned.
+Set `FLY_APP_VERSION` (signed APP, initially `1.0.0+0`) and `FLY_BOOT_VERSION`
+(BOOT package metadata, initially `1.0.0`) in the project root `CMakeLists.txt`.
+To override the signed APP version, use `FLY_APP_VERSION=2.0.0+0 ./build.sh make-img`
+to build your next release (Windows CMD: `set FLY_APP_VERSION=2.0.0+0` then `build.bat make-img`).
+The override stays cached. Clear the environment variable and run
+`cmake -S . -B build/cmake -U FLY_APP_VERSION` to use the project version again.
 
 The `default` package contains BOOT and APP. Use `./build.sh make-img app-only` to package only APP for a board with the same BOOT.
 To build the executables separately after configuration use

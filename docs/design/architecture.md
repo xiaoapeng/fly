@@ -43,7 +43,7 @@
 
 **日志后端的取舍**　`board_log_write()` 返回后端接受的字节数。[根 CMake](../../templates/scaffold/CMakeLists.txt)拒绝同时启用多个后端，调用方能据此判断短写。代价是无法直接组合多个输出。若出现同一固件必须同时写入两个通道的需求，再评估由单个后端分发或放宽装配约束，并先确定两端写入量不同时应返回什么。
 
-**启动与升级**　[引擎](../../package/mcuboot/engine.cmake)组装上游库、可信公钥和接收器，板卡提供布局、Flash、跳转和默认自检。应用控制试启动确认时机及任务栈。通过选包决定链接哪份实现，出现运行时切换需求时再评估动态分派。发布包通过 `FLY_RELEASE_VERSION_ENV` 声明触发重配的同名环境变量和 CMake 缓存项。签名目标通过 `FLY_FIRMWARE_IMAGE_FORMAT` 和 `FLY_FIRMWARE_IMAGE_METADATA` 交付格式和元数据。
+**启动与升级**　[引擎](../../package/mcuboot/engine.cmake)组装上游库、可信公钥和接收器，板卡提供布局、Flash、跳转和默认自检。应用控制试启动确认时机及任务栈。通过选包决定链接哪份实现，出现运行时切换需求时再评估动态分派。应用根 CMake 管理产品版本。BOOT 的发布标记与上游库版本分开，只有需要在设备上读取该标记时再考虑写入镜像。签名 APP 仅缓存显式覆盖，避免默认值被缓存后修改工程版本无效。发布包通过 `FLY_RELEASE_VERSION_ENV` 声明触发重配的同名环境变量和 CMake 缓存项。签名目标通过 `FLY_FIRMWARE_IMAGE_FORMAT` 和 `FLY_FIRMWARE_IMAGE_METADATA` 交付格式和元数据。
 
 **烧录前校验**　SDK 只调度内置的[签名镜像校验](../../package/mcuboot/release.py)。校验模块返回无需回读、需核对的 BOOT 地址与长度及摘要、或无法核对。J-Link 在线和离线路径都执行同一要求。无法核对时允许存档，禁止写入。新增镜像格式时先验证其签名、符号和烧录前置条件，再扩展 SDK 允许的格式。
 

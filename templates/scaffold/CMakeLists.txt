@@ -31,13 +31,10 @@ project("@PROJECT_NAME@" LANGUAGES C CXX ASM)
 include("${FLY_SDK_DIR}/cmake/fly-sdk.cmake")
 
 set(FLY_FIRMWARE_NAME "@PROJECT_NAME@")
-set(FLY_FIRMWARE_VERSION "0.1.0")
+@FIRMWARE_VERSIONS@
 
 if(NOT FLY_FIRMWARE_NAME MATCHES "^[A-Za-z0-9][A-Za-z0-9_-]*$")
     message(FATAL_ERROR "Use letters, digits, hyphens or underscores for FLY_FIRMWARE_NAME.")
-endif()
-if(NOT FLY_FIRMWARE_VERSION MATCHES "^[0-9]+[.][0-9]+[.][0-9]+$")
-    message(FATAL_ERROR "FLY_FIRMWARE_VERSION must be major.minor.patch.")
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/tool/cmake/app-tools.cmake")
@@ -91,10 +88,13 @@ if(NOT FLY_BOARD_HOST)
     if(COMMAND app_configure_firmware)
         app_configure_firmware()
     else()
+        if(NOT FLY_APP_VERSION MATCHES "^[0-9]+[.][0-9]+[.][0-9]+$")
+            message(FATAL_ERROR "FLY_APP_VERSION must be major.minor.patch.")
+        endif()
         fly_add_firmware_image(default
             IMAGE_NAME "${FLY_FIRMWARE_NAME}" CHIP "${FLY_BOARD_CHIP}"
             FIRMWARE_TARGETS
-                "APP:${FLY_FIRMWARE_VERSION}:${FLY_FLASH_ADDRESS}:${FLY_FLASH_SIZE}:${FLY_PACK_TARGET}"
+                "APP:${FLY_APP_VERSION}:${FLY_FLASH_ADDRESS}:${FLY_FLASH_SIZE}:${FLY_PACK_TARGET}"
         )
     endif()
 endif()

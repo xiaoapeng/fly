@@ -51,7 +51,7 @@ endforeach()
 """)
     images = {}
     for version in (1, 2, 3):
-        build(project, dict(env, FLY_MCUBOOT_VERSION=f"{version}.0.0+0"), "--no-export")
+        build(project, dict(env, FLY_APP_VERSION=f"{version}.0.0+0"), "--no-export")
         manifest, release, _ = current(project, "default")
         images[version] = (manifest.parent / "APP.signed.bin").read_bytes()
         if version == 1:
@@ -81,7 +81,7 @@ endforeach()
     for path, content in originals.items():
         path.write_bytes(content)
     run(["./build.sh", "loadconfig", "defconfig"], cwd=project, env=env)
-    build(project, dict(env, FLY_MCUBOOT_VERSION="4.0.0+0"), "--no-export")
+    build(project, dict(env, FLY_APP_VERSION="4.0.0+0"), "--no-export")
     config = (project / "build/config/.config").read_text(encoding="utf-8")
     for name in ("BOARD_UPDATE", "PACKAGE_MCUBOOT_SHELL", "PACKAGE_NSSHELL"):
         require(f"CONFIG_{name}=y" not in config, f"Unexpected {name} in stock candidate")

@@ -93,18 +93,23 @@ FRDM 的两个 Bank 各有 1024 KiB。先扣除第一个 Bank 的 BOOT，再从�
 
 `default` 与 `app-only` 共用一个签名目标。要发布同一版本的多份产物，保留同一次构建及缓存，并对照两个清单中 APP 的 `bin.sha256`。重复签名可能改变文件摘要，请直接复用已发布归档的签名字节。直接烧录主槽会跳过试启动。工程和离线烧录校验待写的文件，APP-only 还会读取板上 BOOT 核对摘要。两条入口都按归档执行写入，设备正在升级时请先用当前应用的升级接口查询状态，按需要完成确认或回退。
 
-新发布可以在同一终端指定版本。构建目录会缓存该值，撤销环境变量后继续使用上次配置的版本。发布前核对本次生成的 `manifest.json` 中 APP 分区的 `version`。
+在应用根目录的 `CMakeLists.txt` 中分别设置两个产品版本，修改后重新运行 `./build.sh make-img`。
+
+- `FLY_APP_VERSION` 默认是 `1.0.0+0`，使用 `MAJOR.MINOR.REVISION+BUILD`。完整包和 APP 单包共用这个签名镜像版本。
+- `FLY_BOOT_VERSION` 默认是 `1.0.0`，使用三段数字。它标记完整包中的 BOOT 发布版本，仅修改该值不会改变 BOOT 二进制或 MCUboot 上游版本。
+
+自动化发布可用同名环境变量覆盖签名 APP 版本。构建目录会缓存该值，撤销环境变量后继续使用上次配置的版本。发布前核对本次生成的 `manifest.json` 中 APP 分区的 `version`。
 
 ```sh
-FLY_MCUBOOT_VERSION=2.0.0+0 ./build.sh make-img
+FLY_APP_VERSION=2.0.0+0 ./build.sh make-img
 ```
 
 ```bat
-set "FLY_MCUBOOT_VERSION=2.0.0+0"
+set "FLY_APP_VERSION=2.0.0+0"
 build.bat make-img
 ```
 
-要恢复模板默认版本，先清除环境变量（在 POSIX Shell 执行 `unset FLY_MCUBOOT_VERSION`，在 Windows 命令提示符执行 `set "FLY_MCUBOOT_VERSION="`）。在已有构建目录的应用根目录执行 `cmake -S . -B build/cmake -U FLY_MCUBOOT_VERSION`，再运行打包命令。默认模板的 APP 版本应恢复为 `v1.0.0+0`。
+要恢复根 `CMakeLists.txt` 中的版本，先清除环境变量（在 POSIX Shell 执行 `unset FLY_APP_VERSION`，在 Windows 命令提示符执行 `set "FLY_APP_VERSION="`）。在已有构建目录的应用根目录执行 `cmake -S . -B build/cmake -U FLY_APP_VERSION`，再运行打包命令。默认模板的 APP 版本应恢复为 `v1.0.0+0`。
 
 ## 试启动、确认和回退
 

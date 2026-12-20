@@ -520,7 +520,7 @@ fly_add_firmware_image(bundle
     IMAGE_NAME "${FLY_FIRMWARE_NAME}"
     CHIP "${FLY_BOARD_CHIP}"
     FIRMWARE_LIST
-        "APP:${FLY_FIRMWARE_VERSION}:${FLY_FLASH_ADDRESS}:0x100000:fly_app.bin"
+        "APP:${FLY_APP_VERSION}:${FLY_FLASH_ADDRESS}:0x100000:fly_app.bin"
         "BOOT:1.2.3:0x00100000:${TEST_BOOT_CAPACITY}:${boot_bin}"
     SYMBOLS APP fly_app
     DEPENDS fly_app test_bootloader
@@ -770,7 +770,7 @@ def check_frdm_project(sdk, workspace, template, build_type):
         check_image(project, name, "0.1.0", revision, build_type)
         cmake = project / "CMakeLists.txt"
         cmake.write_text(cmake.read_text(encoding="utf-8").replace(
-            'set(FLY_FIRMWARE_VERSION "0.1.0")', 'set(FLY_FIRMWARE_VERSION "0.2.7")',
+            'set(FLY_APP_VERSION "0.1.0")', 'set(FLY_APP_VERSION "0.2.7")',
         ), encoding="utf-8")
         run(package_command, project)
         check_image(project, name, "0.2.7", revision, build_type)
