@@ -26,9 +26,9 @@ int flash_area_open(uint8_t id, const struct flash_area **out)
     }
     return -1;
 }
-void flash_area_close(const struct flash_area *area) {}
-uint32_t flash_area_align(const struct flash_area *area) { return WRITE_SIZE; }
-uint8_t flash_area_erased_val(const struct flash_area *area) { return 0xff; }
+void flash_area_close(const struct flash_area *area) { (void)area; }
+uint32_t flash_area_align(const struct flash_area *area) { (void)area; return WRITE_SIZE; }
+uint8_t flash_area_erased_val(const struct flash_area *area) { (void)area; return 0xff; }
 
 int flash_area_id_from_multi_image_slot(int index, int slot)
 {
@@ -57,7 +57,7 @@ int flash_area_get_sector(const struct flash_area *area, uint32_t off, struct fl
 int flash_area_get_sectors(int id, uint32_t *count, struct flash_sector *out)
 {
     const struct flash_area *area;
-    if (flash_area_open(id, &area) || *count < area->fa_size / SECTOR_SIZE) return -1;
+    if (flash_area_open((uint8_t)id, &area) || *count < area->fa_size / SECTOR_SIZE) return -1;
     *count = area->fa_size / SECTOR_SIZE;
     for (uint32_t i = 0; i < *count; i++)
         flash_area_get_sector(area, i * SECTOR_SIZE, &out[i]);

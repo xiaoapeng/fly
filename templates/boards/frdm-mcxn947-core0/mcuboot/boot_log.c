@@ -89,10 +89,10 @@ static void decimal(uint32_t value)
     char digits[10];
     char *end = digits + sizeof(digits), *p = end;
     do {
-        *--p = '0' + value % 10;
+        *--p = (char)('0' + value % 10);
         value /= 10;
     } while (value);
-    SEGGER_RTT_Write(0, p, end - p);
+    SEGGER_RTT_Write(0, p, (unsigned)(end - p));
 }
 
 void boot_log_verified(const struct image_version *version)
