@@ -52,6 +52,11 @@ def _canonical_json(value):
                       allow_nan=False).encode("utf-8")
 
 
+def _manifest_bytes(manifest):
+    """格式化发布清单，工件标识仍由紧凑的规范 JSON 计算。"""
+    return (json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False) + "\n").encode("utf-8")
+
+
 def _artifact_id(manifest):
     data = {key: value for key, value in manifest.items() if key != "artifact_id"}
     data["partitions"] = sorted(data["partitions"], key=lambda part: part["name"])
@@ -477,7 +482,7 @@ def read_verified_manifest_bytes(manifest_path, manifest, *, include_files=True)
         # 离线烧录包只携带分区及符号，清单须与实际成员一致。
         del recorded["files"]
         recorded["artifact_id"] = _artifact_id(recorded)
-        return _canonical_json(recorded) + b"\n"
+        return _manifest_bytes(recorded)
     return content
 
 
@@ -575,6 +580,10 @@ def _cache_lookup(output, state_path, key, requested, snapshot, objcopy, tool_ve
     hit = state.get("artifact_id") == identity and state.get("key") == key
     if not hit and not _matches_output(output, manifest, requested, snapshot, objcopy, tool_version):
         return None
+    if files["manifest.json"].digest != _digest(_manifest_bytes(manifest)):
+        # 仅排版变化时复用原时间戳和工件标识，按正常发布流程同步目录和 ZIP。
+        current = dict(requested, created_at=manifest["created_at"])
+        return _package(output, current, snapshot, objcopy, tool_version, key, state_path)
     archive = _find_payload_zip(manifest_path, manifest, files, state.get("zip_sha256")) if hit else None
     if archive is None:
         archive, _ = _publish_zip(output, manifest, files, key, state_path)
@@ -680,7 +689,7 @@ def _stage_payload(package, manifest, snapshot, objcopy, tool_version):
         _write_symbols(package, name, binaries[name], part, objcopy, tool_version)
     identity = manifest["artifact_id"] = _artifact_id(manifest)
     manifest_path = package / "manifest.json"
-    manifest_path.write_bytes(_canonical_json(manifest) + b"\n")
+    manifest_path.write_bytes(_manifest_bytes(manifest))
     load_artifact(manifest_path, artifact_id=identity)
     return identity
 
