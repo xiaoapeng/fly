@@ -33,6 +33,7 @@
     {
       "source": "README.md",
       "destination": "boot/README.md",
+      "readme": "Set release versions, [attach a custom OTA file](boot/README.md#attach-a-custom-ota-file) or confirm a trial.",
       "before_build": "**The default MCUboot package contains BOOT and a signed APP.** Back up board data and the original signing key. Keep the private key out of version control. Check the flash layout and signing setup before continuing."
     }
   ]
