@@ -106,6 +106,71 @@ class PayloadTests(unittest.TestCase):
             signed["mcuboot"]["slot_size"] = layout["slot_size"]
             self.assertEqual(payload._project_storage(self.project, [signed]), [])
 
+    def test_files_are_archived_without_changing_partitions(self):
+        base = payload.load_artifact(self.package()["manifest_path"])
+        self.assertNotIn("files", base)
+        ota = self.project / "firmware.ota"
+        ota.write_bytes(bytes.fromhex("aaaaaaaa bbbbbbbb") + self.raw.read_bytes())
+        notes = self.project / "release notes.txt"
+        notes.write_bytes(b"Release notes")
+        result = self.package(files=[ota, notes])
+        path = Path(result["manifest_path"])
+        manifest = payload.load_artifact(path)
+        self.assertEqual(manifest["partitions"], base["partitions"])
+        self.assertCountEqual(manifest["files"], [
+            {"path": source.name, "size": source.stat().st_size, "sha256": sha256(source.read_bytes()).hexdigest()}
+            for source in (ota, notes)
+        ])
+        with ZipFile(self.archive(result)) as archive:
+            for source in (ota, notes):
+                self.assertEqual(archive.read(source.name), source.read_bytes())
+                self.assertEqual(path.with_name(source.name).read_bytes(), source.read_bytes())
+        path.with_name(ota.name).write_bytes(b"X" * ota.stat().st_size)
+        with self.assertRaises(payload.ArtifactError):
+            payload.load_artifact(path)
+
+    def test_file_changes_invalidate_cache_and_removal_preserves_old_zip(self):
+        ota = self.project / "firmware.ota"
+        ota.write_bytes(b"first")
+        first = self.package(files=[ota])
+        self.assertEqual(self.package(files=[ota]), first)
+        archive = self.archive(first)
+        ota.write_bytes(b"other")
+        changed = self.package(files=[ota])
+        self.assertNotEqual(changed["artifact_id"], first["artifact_id"])
+        published = Path(changed["manifest_path"]).with_name(ota.name)
+        self.assertEqual(published.read_bytes(), b"other")
+        plain = self.package()
+        self.assertFalse(published.exists())
+        with ZipFile(self.archive(plain)) as current, ZipFile(archive) as previous:
+            self.assertNotIn(ota.name, current.namelist())
+            self.assertEqual(previous.read(ota.name), b"first")
+
+    def test_removing_attachment_preserves_local_replacement(self):
+        source = self.project / "update.ota"
+        source.write_bytes(b"original")
+        published = Path(self.package(files=[source])["manifest_path"]).with_name(source.name)
+        published.write_bytes(b"modified")
+        self.package()
+        self.assertEqual(published.read_bytes(), b"modified")
+        with self.assertRaises(payload.ArtifactError):
+            self.package(files=[source])
+
+    def test_invalid_files_leave_previous_release_intact(self):
+        result = self.package()
+        path = Path(result["manifest_path"])
+        source = self.project / "extra"
+        source.mkdir()
+        for name in ("APP.bin", "manifest.json", "symbols", "firmware.ota"):
+            (source / name).write_bytes(b"invalid")
+        duplicate = self.project / "FIRMWARE.OTA"
+        duplicate.write_bytes(b"duplicate")
+        for files in ([source / "APP.bin"], [source / "manifest.json"], [source / "symbols"],
+                      [source / "firmware.ota", duplicate], [source / "missing"]):
+            with self.subTest(files=files), self.assertRaises(payload.ArtifactError):
+                self.package(files=files)
+            self.assertEqual(payload.load_artifact(path)["artifact_id"], result["artifact_id"])
+
     def test_archive_round_trip_with_two_external_partitions(self):
         created = self.package(self.part(), self.part("BOOT", "0x2000"))
         manifest_path = Path(created["manifest_path"])
@@ -479,6 +544,19 @@ class PayloadTests(unittest.TestCase):
         current.write_text(json.dumps(old), encoding="utf-8")
         self.package()
         self.assertEqual(unrelated.read_bytes(), b"vendor")
+
+    def test_old_file_record_cannot_remove_files_outside_output(self):
+        current = Path(self.package()["manifest_path"])
+        other = current.parent.parent / "other.ota"
+        other.write_bytes(b"other")
+        old = json.loads(current.read_bytes())
+        old["files"] = [{"path": "../other.ota", "size": 5, "sha256": sha256(b"other").hexdigest()}]
+        old["artifact_id"] = payload._artifact_id(old)
+        current.write_text(json.dumps(old), encoding="utf-8")
+        with self.assertRaises(payload.ArtifactError):
+            payload.load_artifact(current)
+        self.package()
+        self.assertEqual(other.read_bytes(), b"other")
 
     def test_failed_manifest_switch_restores_previous_package(self):
         result = self.package()

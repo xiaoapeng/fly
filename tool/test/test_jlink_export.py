@@ -111,6 +111,25 @@ class JLinkExportTests(unittest.TestCase):
         self.assertEqual(other.name, archive.name)
         self.assertEqual(other.read_bytes(), archive.read_bytes())
 
+    def test_export_omits_attachments_and_preserves_a_valid_offline_manifest(self):
+        ota = self.project / "update.ota"
+        ota.write_bytes(b"server format")
+        create_payload(self.project, target="default", build_type="Release", chip="fixture",
+                       firmware_name="quick-demo", files=[ota],
+                       firmware_parts=[f"APP:1.2.3:0x4000:0x1000:{self.project / 'input.bin'}"])
+        self.manifest = load_artifact(self.manifest_path)
+        archive = self.assert_archive(self.export())
+        destination = self.project / "offline"
+        with ZipFile(archive) as zipped:
+            self.assertNotIn(ota.name, zipped.namelist())
+            self.assertNotIn(ota.name.encode(), zipped.read("download.jlink"))
+            zipped.extractall(destination)
+        offline = load_artifact(destination / "manifest.json")
+        self.assertNotIn("files", offline)
+        self.assertEqual(offline["partitions"], self.manifest["partitions"])
+        self.assertNotEqual(offline["artifact_id"], self.manifest["artifact_id"])
+        self.assertEqual(load_artifact(self.manifest_path)["files"][0]["path"], ota.name)
+
     def _commander(self):
         fake = self.project / "探针 替身"
         fake.write_text(r"""#!/bin/sh

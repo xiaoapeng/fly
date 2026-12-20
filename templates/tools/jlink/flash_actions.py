@@ -285,7 +285,7 @@ def _stage_zip(staged, path, manifest, settings, assets, launchers, requirement)
     if len({name.casefold() for name in names}) != len(names):
         raise ProviderError("ARTIFACT_INVALID", "Firmware names conflict with J-Link ZIP members")
 
-    manifest_bytes = read_verified_manifest_bytes(path, manifest)
+    manifest_bytes = read_verified_manifest_bytes(path, manifest, include_files=False)
     with ZipFile(staged, "w", ZIP_DEFLATED) as output:
         output.writestr(_entry("manifest.json", 0o644), manifest_bytes)
         for record in records:

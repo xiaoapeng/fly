@@ -51,7 +51,7 @@ endfunction()
 # FIRMWARE_LIST accepts paths to BIN files, with optional explicit symbol inputs.
 function(fly_add_firmware_image target)
     cmake_parse_arguments(PARSE_ARGV 1 image "" "IMAGE_NAME;CHIP"
-        "TARGETS;FIRMWARE_TARGETS;FIRMWARE_LIST;SYMBOLS;EXTERNAL_SYMBOLS;DEPENDS")
+        "TARGETS;FIRMWARE_TARGETS;FIRMWARE_LIST;FILES;SYMBOLS;EXTERNAL_SYMBOLS;DEPENDS")
 
     if(NOT DEFINED image_IMAGE_NAME)
         set(image_IMAGE_NAME "${FLY_FIRMWARE_NAME}")
@@ -131,6 +131,12 @@ function(fly_add_firmware_image target)
         --firmware-parts ${parts}
         ${target_symbol_args})
     set(dependencies ${image_DEPENDS})
+    # FILES 只随包发布。相对路径从当前源码目录解析，生成文件使用构建目录的绝对路径。
+    foreach(attachment IN LISTS image_FILES)
+        cmake_path(ABSOLUTE_PATH attachment)
+        list(APPEND args "--file=${attachment}")
+        list(APPEND dependencies "${attachment}")
+    endforeach()
     if(image_FIRMWARE_TARGETS OR image_SYMBOLS OR image_EXTERNAL_SYMBOLS)
         if(NOT CMAKE_OBJCOPY)
             message(FATAL_ERROR "${target}: firmware symbol packaging requires a toolchain objcopy")

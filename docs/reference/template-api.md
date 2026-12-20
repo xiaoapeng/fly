@@ -83,7 +83,7 @@ FRDM-MCXN947 Core 0 的 [`storage`](../guides/application-workflow.md#配置应�
 | `board/timebase` 板卡 | 板卡引入 [`timebase.cmake`](../../templates/boards/shared/cortex-m-timebase/timebase.cmake) | 裸机调度器下为固件目标链接静态时基库，要求正整数 `FLY_BOARD_CLOCK_HZ`。引用时间接口时才引入 SysTick 处理函数。FreeRTOS 不公开时间接口，也不编译时基库 |
 | 日志支持包 | 板卡配置之后，SDK 按 `log_sink.enabled_by` 选择实现 | `firmware/log-sink` 和 `log_sink` 配套声明。启用一个时链接其目标，启用多个时配置失败。[RTT 示例](../../templates/logging/rtt/pack.json) |
 | APP 包 | 生成时由[文件清单](../../templates/README.md)选出附加源码，构建时加载 `app/CMakeLists.txt` | 内置模板只在应用清单登记源码。自定义 APP 可用 `cmake` 脚本补充私有依赖和编译选项。随后 `fly_finalize_application()` 调用 `fly_link_package_libraries()` 链接[已启用的组件](../contributing/add-sdk-package.md) |
-| 固件功能包 | 根目录在 `fly_finalize_application()` 之后声明签名和发布目标 | 用 `fly_add_firmware_image()` 的 `TARGETS` 组合目标或用 `FIRMWARE_TARGETS` 指定显式分区。[分区约束](../guides/application-workflow.md#配置固件分区) |
+| 固件功能包 | 根目录在 `fly_finalize_application()` 之后声明签名和发布目标 | 用 `fly_add_firmware_image()` 的 `TARGETS` 组合目标或用 `FIRMWARE_TARGETS` 指定显式分区。用 [FILES 附带自定义 OTA 文件](../guides/application-workflow.md#附带自定义-ota-文件)。[分区约束](../guides/application-workflow.md#配置固件分区) |
 
 [MCUboot 功能包](../../templates/features/mcuboot/pack.json)还要求板卡声明 `board/mcuboot`，并在 APP 目标上设置 `FLY_BOARD_MCUBOOT_PORT` 属性。生成的 `boot/CMakeLists.txt` 调用 `fly_add_mcuboot_engine()`，由引擎加载该脚本，创建 BOOT 并配置 APP。缺少适配入口时配置失败。
 
