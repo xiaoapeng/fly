@@ -344,7 +344,10 @@ class MatrixCompatibilityTests(unittest.TestCase):
 
     def test_matrix_only_accepts_isolated_flash_overflow_for_small_freertos_app(self):
         board, template = "stm32f103x6", "freertos-nanosig"
-        overflow = "ld: region `FLASH' overflowed by 4728 bytes"
+        overflow = ("ld: ../fly_app section `.text' will not fit in region `FLASH'\n"
+                    "ld: ../fly_app: section .heap_stack lma 0x800a3b8 adjusted to 0x800b8a4\n"
+                    "ld: ../fly_app: section `.heap_stack' can't be allocated in segment 2\n"
+                    "ld: region `FLASH' overflowed by 4728 bytes")
         project = Path("fixture")
         with patch.object(standalone, "run", side_effect=[RuntimeError(overflow), ""]) as run_build, \
                 redirect_stdout(StringIO()) as output:

@@ -1257,7 +1257,8 @@ def build_matrix_app(project, board, template, build_type):
         if (board, template) != ("stm32f103x6", "freertos-nanosig") or build_type not in ("Debug", "Release"):
             raise
         output = str(error)
-        diagnostics = re.findall(r"\bld(?:\.bfd)?: (.*)", output)
+        # APP 在子目录链接，Make 传给 ld 的输出路径为 ../fly_app，Ninja 使用 fly_app。
+        diagnostics = re.findall(r"\bld(?:\.bfd)?: (?:\.\./(?=fly_app[ :]))?(.*)", output)
         # GNU ld 还可能报告溢出导致的 .heap_stack 地址调整和 newlib 警告。
         expected = (r"fly_app section `[^']+' will not fit in region `FLASH'|"
                     r"fly_app: section \.heap_stack lma 0x[\da-f]+ adjusted to 0x[\da-f]+|"
