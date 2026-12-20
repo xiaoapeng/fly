@@ -35,7 +35,7 @@ Windows 安装 CMake 后，将其加入 `PATH` 并重新打开终端。Debian �
 
 J-Link 工具包使用的 Windows Commander、配套 DLL 和各平台的 RTT 读取工具位于 SDK 的 `templates/tools/jlink/assets/`，由 Git LFS 管理。macOS 和 Linux 的 Commander 以及各平台的 GDB Server 由本机的 SEGGER 安装提供。在 Windows 开始菜单搜索 J-Link Commander，或在 Linux 终端运行 `JLinkExe`，可以检查本机安装的 Commander 是否可用。 [SEGGER 下载](https://www.segger.com/downloads/jlink/)
 
-![在 Windows 开始菜单搜索 J-Link Commander](../../resource/image0.png)
+![在 Windows 开始菜单搜索 J-Link Commander](../../resources/image0.png)
 
 ### Renode 仿真工具
 
@@ -139,7 +139,7 @@ cmake --build build/cmake
 
 FLY 原样归档每个分区的 BIN，包括供应商提供的文件。打包、导出和加载都使用相同的字节。固件名、分区版本、Git 提交和打包时间保存在 `manifest.json` 中。每个分区的 `bin` 记录文件路径、字节数和 SHA-256，可用来核对交付文件。
 
-要从模板创建能升级的双槽应用，请参阅 [创建带 MCUboot 的应用](mcuboot-workflow.md)。已有 MCUboot 的工程可以[显式签名 APP](../../package/mcuboot/README.md)。先声明签名目标，再用 `FIRMWARE_TARGETS "APP:0x10000:signed_app"` 引用它。这里的 `0x10000` 是示例槽起始地址，ELF 加载地址还要加上镜像头长度。版本与槽容量由签名目标提供。开发、生产和 OTA 均可直接使用归档里的 `APP.signed.bin`。重新导出签名归档时需要 imgtool 2.5.0 验签，无须私钥。普通工程无须配置签名工具。
+要从模板创建能升级的双槽应用，请参阅 [创建带 MCUboot 的应用](mcuboot-workflow.md)。已有 MCUboot 的工程可以[显式签名 APP](../../packages/mcuboot/README.md)。先声明签名目标，再用 `FIRMWARE_TARGETS "APP:0x10000:signed_app"` 引用它。这里的 `0x10000` 是示例槽起始地址，ELF 加载地址还要加上镜像头长度。版本与槽容量由签名目标提供。开发、生产和 OTA 均可直接使用归档里的 `APP.signed.bin`。重新导出签名归档时需要 imgtool 2.5.0 验签，无须私钥。普通工程无须配置签名工具。
 
 默认包位于 `image/<构建类型>/`，其他包位于 `image/<构建类型>/<包名>/`。打开对应目录即可找到当前发布的 BIN、`manifest.json` 和同级的通用及离线 ZIP。`symbols/` 按分区保存配对的 ELF 和调试文件，例如 `APP.elf` 与 `APP.debug`。
 
@@ -289,14 +289,14 @@ fly_add_firmware_image(default
 
 ### 附带自定义 OTA 文件
 
-要把服务器要求的 OTA 文件放进通用固件包，在工程根 `CMakeLists.txt` 的 `fly_add_mcuboot_image(app_signed ...)` 后替换原来的两条打包声明。示例使用应用自己的 `tool/ota.py`，给签名镜像的副本增加 8 字节包头。
+要把服务器要求的 OTA 文件放进通用固件包，在工程根 `CMakeLists.txt` 的 `fly_add_mcuboot_image(app_signed ...)` 后替换原来的两条打包声明。示例使用应用自己的 `tools/ota.py`，给签名镜像的副本增加 8 字节包头。
 
 ```cmake
 # 服务器 OTA 格式。两个发布包共用一份签名后的副本。
 function(app_add_ota_package signed_target output)
     get_target_property(signed_bin "${signed_target}" FLY_FIRMWARE_BIN_FILE)
     add_custom_target(ota_package
-        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tool/ota.py"
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/ota.py"
                 "${signed_bin}" "${output}"
         BYPRODUCTS "${output}"
         VERBATIM)
@@ -313,7 +313,7 @@ fly_add_firmware_image(app-only TARGETS app_signed
     FILES "${OTA_FILE}" DEPENDS ota_package)
 ```
 
-`tool/ota.py` 内容如下。
+`tools/ota.py` 内容如下。
 
 ```python
 """给上传服务器的副本添加 8 字节包头，保留 MCUboot 签名镜像原文。"""
@@ -367,6 +367,6 @@ if __name__ == "__main__":
 
 Git 依赖在首次构建时解析到完整提交。构建后，用 `./build.sh package_update -l` 查看实际使用的提交与源码目录。若依赖选择的是分支或标签，执行 `./build.sh package_update <依赖名>` 可刷新当前应用的选择。用完整提交可以固定依赖版本。
 
-在应用目录运行 `./build.sh package_mirror -l` 查看镜像。FLY 用 SDK 的 [resource/git.mirror-source.json](../../resource/git.mirror-source.json) 初始化应用的 `build/.git.mirror-source.json`。`distclean` 清理该目录后，镜像选择也会重置。
+在应用目录运行 `./build.sh package_mirror -l` 查看镜像。FLY 用 SDK 的 [resources/git.mirror-source.json](../../resources/git.mirror-source.json) 初始化应用的 `build/.git.mirror-source.json`。`distclean` 清理该目录后，镜像选择也会重置。
 
 应用补丁可放在 `patches/<依赖名>/<完整提交>/`，例如 `patches/nanosig/<完整提交>/010-local.patch`。同一目录下的补丁按文件名顺序应用。不同补丁集在 SDK 的 `dl/` 中有各自的缓存目录，使用相同 SDK 的应用可以复用缓存。 [补丁和 Git 缓存](../../templates/README.md#git-源码与补丁)

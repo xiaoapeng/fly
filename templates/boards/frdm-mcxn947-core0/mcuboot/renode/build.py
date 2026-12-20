@@ -33,13 +33,13 @@ def check_sources(mcuboot, rtt):
 
 def build(mcuboot, rtt, public_key, output):
     check_sources(mcuboot, rtt)
-    decode = runpy.run_path(str(SDK / "package/mcuboot/mcuboot_image.py"))["public_key_der"]
+    decode = runpy.run_path(str(SDK / "packages/mcuboot/mcuboot_image.py"))["public_key_der"]
     der = decode(public_key.read_text(encoding="ascii"))
     bootutil = mcuboot / "boot/bootutil"
     tinycrypt = mcuboot / "ext/tinycrypt/lib"
     mbedtls = mcuboot / "ext/mbedtls-3.6.0"
     includes = [HERE, HERE.parent, bootutil / "include", bootutil / "src", mcuboot / "sim/mcuboot-sys/csupport",
-                tinycrypt / "include", mbedtls / "include", SDK / "package/segger-rtt/inc", rtt / "inc"]
+                tinycrypt / "include", mbedtls / "include", SDK / "packages/segger-rtt/inc", rtt / "inc"]
     sources = [
         rtt / "SEGGER_RTT.c", HERE / "main.c", HERE.parent / "boot_log.c", mcuboot / "boot/zephyr/single_loader.c",
         *(bootutil / "src" / (name + ".c") for name in BOOTUTIL),

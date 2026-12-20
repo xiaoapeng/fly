@@ -48,25 +48,25 @@
   "files": [
     {
       "source": "boot.md",
-      "destination": "tool/jlink-boot.md",
+      "destination": "tools/jlink-boot.md",
       "if_provided": "firmware/boot",
       "readme": "Flash a signed release, inspect BOOT logs or export a verified archive."
     },
     {
       "source": "flash_actions.py",
-      "destination": "tool/packs/tool/jlink/flash_actions.py"
+      "destination": "tools/packs/tool/jlink/flash_actions.py"
     },
     {
       "source": "debug_actions.py",
-      "destination": "tool/packs/tool/jlink/debug_actions.py"
+      "destination": "tools/packs/tool/jlink/debug_actions.py"
     },
     {
       "source": "vscode-attach.json",
-      "destination": "tool/packs/tool/jlink/vscode-attach.json"
+      "destination": "tools/packs/tool/jlink/vscode-attach.json"
     },
     {
       "source": "jlink_support.py",
-      "destination": "tool/packs/tool/jlink/jlink_support.py"
+      "destination": "tools/packs/tool/jlink/jlink_support.py"
     }
   ],
   "compatibility": {
@@ -107,47 +107,47 @@
       "name": "flash-run",
       "provider": "jlink",
       "run_hint": {"label": "Write firmware to the connected board using J-Link"},
-      "handler": "tool/packs/tool/jlink/flash_actions.py",
+      "handler": "tools/packs/tool/jlink/flash_actions.py",
       "inputs": [
         "artifact"
       ],
       "help": "烧写已打包的最终 BIN，复位并启动实板",
       "offline_check": true,
-      "tool_check": "tool/packs/tool/jlink/flash_actions.py"
+      "tool_check": "tools/packs/tool/jlink/flash_actions.py"
     },
     {
       "name": "export",
       "provider": "jlink",
-      "handler": "tool/packs/tool/jlink/flash_actions.py",
+      "handler": "tools/packs/tool/jlink/flash_actions.py",
       "inputs": [
         "artifact"
       ],
       "help": "从同一固件归档导出 J-Link 离线 ZIP",
       "offline_check": true,
-      "tool_check": "tool/packs/tool/jlink/flash_actions.py"
+      "tool_check": "tools/packs/tool/jlink/flash_actions.py"
     },
     {
       "name": "log",
       "provider": "jlink",
-      "handler": "tool/packs/tool/jlink/debug_actions.py",
+      "handler": "tools/packs/tool/jlink/debug_actions.py",
       "inputs": [
         "none"
       ],
       "help": "实时读取 J-Link RTT，不构建或烧录",
       "offline_check": true,
-      "tool_check": "tool/packs/tool/jlink/debug_actions.py"
+      "tool_check": "tools/packs/tool/jlink/debug_actions.py"
     },
     {
       "name": "debug",
       "provider": "jlink",
-      "handler": "tool/packs/tool/jlink/debug_actions.py",
+      "handler": "tools/packs/tool/jlink/debug_actions.py",
       "inputs": [
         "build",
         "artifact"
       ],
       "help": "附加 J-Link GDB，按选中的调试配置确定符号来源",
       "offline_check": true,
-      "tool_check": "tool/packs/tool/jlink/debug_actions.py",
+      "tool_check": "tools/packs/tool/jlink/debug_actions.py",
       "debug_profiles": [
         {
           "id": "attach",
@@ -155,7 +155,7 @@
           "mode": "attach",
           "server": "owned",
           "after_connect": [],
-          "vscode_fragment": "tool/packs/tool/jlink/vscode-attach.json"
+          "vscode_fragment": "tools/packs/tool/jlink/vscode-attach.json"
         },
         {
           "id": "external",
@@ -163,7 +163,7 @@
           "mode": "attach",
           "server": "external",
           "after_connect": [],
-          "vscode_fragment": "tool/packs/tool/jlink/vscode-attach.json"
+          "vscode_fragment": "tools/packs/tool/jlink/vscode-attach.json"
         },
         {
           "id": "flash-and-attach",
@@ -175,7 +175,7 @@
             "action": "flash-run",
             "provider": "jlink"
           },
-          "vscode_fragment": "tool/packs/tool/jlink/vscode-attach.json"
+          "vscode_fragment": "tools/packs/tool/jlink/vscode-attach.json"
         }
       ]
     }

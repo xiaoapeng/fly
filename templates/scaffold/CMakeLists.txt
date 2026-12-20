@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-include("${CMAKE_CURRENT_LIST_DIR}/tool/cmake/app-sdk.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/tools/cmake/app-sdk.cmake")
 
 # 工程编译参数（APP、BOOT 和组件共用）
 set(PROJECT_FLAGS_DEBUG      "-O0 -g")

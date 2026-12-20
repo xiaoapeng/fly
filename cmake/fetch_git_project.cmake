@@ -22,7 +22,7 @@ function(fly_fetch_git_project name)
     set(package_info "${package_dir}/package_info.txt")
     set(result_file "${package_dir}/git-source.json")
     set(project_patch_dir "${FLY_WORKSPACE_DIR}/patches/${name}")
-    set(command "${Python3_EXECUTABLE}" -B "${FLY_TOP_DIR}/tool/python/fetch_git_project.py"
+    set(command "${Python3_EXECUTABLE}" -B "${FLY_TOP_DIR}/tools/python/fetch_git_project.py"
         --project-name "${name}"
         --repository "${fetch_GIT_REPOSITORY}"
         --tag "${fetch_GIT_TAG}"
@@ -82,8 +82,8 @@ function(fly_fetch_git_project name)
 
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
         "${result_file}"
-        "${FLY_TOP_DIR}/tool/python/fetch_git_project.py"
-        "${FLY_TOP_DIR}/tool/python/git_source_cache.py")
+        "${FLY_TOP_DIR}/tools/python/fetch_git_project.py"
+        "${FLY_TOP_DIR}/tools/python/git_source_cache.py")
     if(fetch_SOURCE_DIR_VAR)
         set("${fetch_SOURCE_DIR_VAR}" "${source_dir}" PARENT_SCOPE)
     endif()

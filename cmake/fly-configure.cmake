@@ -47,7 +47,7 @@ endif()
 
 include("${FLY_TOP_DIR}/cmake/python3.cmake")
 execute_process(
-    COMMAND "${Python3_EXECUTABLE}" -B "${FLY_TOP_DIR}/tool/python/build.py"
+    COMMAND "${Python3_EXECUTABLE}" -B "${FLY_TOP_DIR}/tools/python/build.py"
         --project-dir "${FLY_WORKSPACE_DIR}" prepare
     OUTPUT_VARIABLE fly_python
     OUTPUT_STRIP_TRAILING_WHITESPACE
@@ -62,10 +62,10 @@ set(Python3_EXECUTABLE "${fly_python}")
 include("${FLY_CONFIG_DIR}/.config.cmake")
 set(FLY_SELECTED_ARCH_DIR "${FLY_TOP_DIR}/arch/${FLY_ARCH_RELATIVE_DIR}")
 file(GLOB_RECURSE fly_project_pack_manifests LIST_DIRECTORIES false
-    "${FLY_WORKSPACE_DIR}/tool/packs/pack.json")
+    "${FLY_WORKSPACE_DIR}/tools/packs/pack.json")
 # Watch the SDK's package glob and optional architecture input for new matches.
 file(GLOB fly_sdk_kconfig_matches CONFIGURE_DEPENDS LIST_DIRECTORIES false
-    "${FLY_TOP_DIR}/package/*/Kconfig"
+    "${FLY_TOP_DIR}/packages/*/Kconfig"
     "${FLY_SELECTED_ARCH_DIR}/Kconfig")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     ${FLY_KCONFIG_INPUTS} "${FLY_WORKSPACE_DIR}/defconfig"

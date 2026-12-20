@@ -1,5 +1,5 @@
 mainmenu "FLY Project Configuration"
 
 source "$(FLY_SDK_DIR)/arch/Kconfig"
-source "$(FLY_SDK_DIR)/package/Kconfig"
+source "$(FLY_SDK_DIR)/packages/Kconfig"
 orsource "app/Kconfig"

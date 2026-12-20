@@ -23,32 +23,40 @@ Windows 运行 `build.bat setup` 和 `build.bat build Debug`。`setup` 将锁定
 
 ## 旧版应用的环境排查
 
-`./build.sh doctor` 和 `build.bat doctor` 需要锁定的 SDK 与应用内启动器均支持诊断。仅修改 `fly.lock` 不会同步应用中的 `build.sh`、`build.bat` 和 `tool/python/`。保留旧版锁定时，可先运行原版的 `./build.sh --help` 和 `./build.sh build --help`，根据构建错误排查环境。支持包动作查询的版本可运行 `./build.sh capabilities` 或 `./build.sh flash-run --list`。Windows 用对应的 `build.bat` 命令。也可按[平台环境指南](first-run-environment.md)手动核对编译和运行工具。
+`./build.sh doctor` 和 `build.bat doctor` 需要锁定的 SDK 与应用内启动器均支持诊断。仅修改 `fly.lock` 不会同步应用中的 `build.sh`、`build.bat` 和 `tools/python/`。保留旧版锁定时，可先运行原版的 `./build.sh --help` 和 `./build.sh build --help`，根据构建错误排查环境。支持包动作查询的版本可运行 `./build.sh capabilities` 或 `./build.sh flash-run --list`。Windows 用对应的 `build.bat` 命令。也可按[平台环境指南](first-run-environment.md)手动核对编译和运行工具。
 
 构建摘要和下一步提示也由本版配套的应用启动器启用。沿用旧启动器的应用继续使用原有构建入口和输出。
 
 ## 升级 SDK
 
 1. 用当前 SDK 将需要保留的构建配置存入 `defconfig`，保存应用改动。
-2. 合并新版 SDK 所需的板级和工程骨架变更。 [同步 CMake 工程骨架](#同步-cmake-工程骨架) · [更新固件包声明](#更新固件包声明) · [同步 J-Link 离线导出](#同步-j-link-离线导出) · [迁移早期板卡工程](#迁移早期板卡工程)
+2. 合并新版 SDK 所需的板级和工程骨架变更。 [迁移工程工具目录](#迁移工程工具目录) · [同步 CMake 工程骨架](#同步-cmake-工程骨架) · [更新固件包声明](#更新固件包声明) · [同步 J-Link 离线导出](#同步-j-link-离线导出) · [迁移早期板卡工程](#迁移早期板卡工程)
 3. 更新 `fly.lock` 中的锁定提交。若 `fly/` 由 `setup` 管理，重新运行 `./build.sh setup` 或 `build.bat setup`。如果锁文件中的 Git 地址变了，先移开原有的 `fly/`。使用本地 SDK 的应用则切换到锁定的提交。
 4. 重新构建应用，并在需要发布固件时重新打包。 [构建](application-workflow.md#配置并构建) · [打包](application-workflow.md#打包固件)
 
 旧版工具可能在 CMake 缓存或 VS Code 配置中自动写入 `FLY_SDK_DIR`。迁移后，清除这类自动生成的设置再配置。显式使用 `-DFLY_SDK_DIR=/path/to/fly` 的应用可用该参数继续指定所需 SDK。
+
+### 迁移工程工具目录
+
+如果应用仍有 `tool/`，升级到使用 `tools/` 的 SDK 时需要同步更新工程副本。先保存自定义文件，用目标 SDK 在临时目录生成相同组合的工程。MCUboot 工程沿用原签名密钥。
+
+1. 将工程的 `tool/` 改为 `tools/`。已有同名目录时逐项合并。对照新工程同步 `build.sh`、`build.bat`、根 `CMakeLists.txt`、`tools/cmake/`、`tools/python/`、`tools/packs/` 及随附工具脚本，保留项目设置。
+2. 更新自定义脚本、IDE 和 CI 中的路径。例如把根 CMake 的 `tool/ota.py` 改为 `tools/ota.py`。保留包 ID，安装后的 J-Link 清单路径是 `tools/packs/tool/jlink/pack.json`。离线 ZIP 内的 `tool/jlink/` 继续由导出器管理。
+3. 如有直接引用 SDK 内部路径的脚本，按[目录对照表](../design/template-evolution.md#阶段-7-统一-sdk-与生成工程的目录命名)更新。移开旧构建目录，按上面的升级步骤同步锁定版本并重新配置。运行 `./build.sh doctor` 或 `build.bat doctor`，核对所选工具，再构建并检查发布包中的自定义附件。
 
 ### 同步 CMake 工程骨架
 
 用目标 SDK 在临时目录生成同板卡、同 APP 模板、同功能和同工具组合的新工程。MCUboot 工程在生成前通过 `FLY_MCUBOOT_SIGNING_KEY` 选择原私钥。旧工程如果仍依赖 `FLY_PACK_TARGET`、`fly_finalize_application()` 或自行生成 `fly-packs.cmake`，升级时需要同步下列文件。
 
 1. 对照新工程的根 `CMakeLists.txt` 合并项目名、编译参数、LTO 和固件名。将 `APP_WARNING_OPTIONS` 迁入 `PROJECT_WARNING_OPTIONS`。保留应用源码、配置和密钥。
-2. 从 `tool/packs/app/<模板>/pack.json` 移除 `app.firmware_target`，将原目标名写进 `app/CMakeLists.txt` 的 `add_executable()`。按[模板接口](../reference/template-api.md#cmake-扩展点)合并源码、分区、版本及链接依赖。在该子目录调用 `fly_configure_application()`，移除根目录的 `fly_finalize_application()`。根目录先添加 `app`，再按需添加 `boot`，最后声明签名和打包目标。宿主跳过分区绑定与发布。
-3. MCUboot 工程对照[启动与发布目标](mcuboot-workflow.md#查看启动与发布目标)，同步新工程的 `boot/` 和 `tool/packs/support/mcuboot/pack.json`。使用 Shell 时同步 `tool/packs/support/mcuboot-shell/pack.json` 和 `boot/shell.md`，更新 README 中的链接。把旧 `mcuboot/project.cmake` 的自定义构建逻辑迁入 `boot/CMakeLists.txt`，签名和组包保留在根目录。核对 `boot/public.pem` 与旧 `mcuboot/public.pem` 对应同一把密钥，再移除旧入口。更新脚本中的公钥路径，保留原私钥。
-4. 移除原根目录手写的清单转换、板卡和支持包装配、组件链接、符号处理及工具注册。确认自定义内容已迁出后删除旧 `tool/cmake/app-tools.cmake`，保留解析 SDK 的 `tool/cmake/app-sdk.cmake`。
+2. 从 `tools/packs/app/<模板>/pack.json` 移除 `app.firmware_target`，将原目标名写进 `app/CMakeLists.txt` 的 `add_executable()`。按[模板接口](../reference/template-api.md#cmake-扩展点)合并源码、分区、版本及链接依赖。在该子目录调用 `fly_configure_application()`，移除根目录的 `fly_finalize_application()`。根目录先添加 `app`，再按需添加 `boot`，最后声明签名和打包目标。宿主跳过分区绑定与发布。
+3. MCUboot 工程对照[启动与发布目标](mcuboot-workflow.md#查看启动与发布目标)，同步新工程的 `boot/` 和 `tools/packs/support/mcuboot/pack.json`。使用 Shell 时同步 `tools/packs/support/mcuboot-shell/pack.json` 和 `boot/shell.md`，更新 README 中的链接。把旧 `mcuboot/project.cmake` 的自定义构建逻辑迁入 `boot/CMakeLists.txt`，签名和组包保留在根目录。核对 `boot/public.pem` 与旧 `mcuboot/public.pem` 对应同一把密钥，再移除旧入口。更新脚本中的公钥路径，保留原私钥。
+4. 移除原根目录手写的清单转换、板卡和支持包装配、组件链接、符号处理及工具注册。确认自定义内容已迁出后删除旧 `tools/cmake/app-tools.cmake`，保留解析 SDK 的 `tools/cmake/app-sdk.cmake`。
 5. 更新锁定提交并切换 SDK 后，按[工程装配顺序](../../templates/README.md#工程装配)核对构建和工具动作。MCU 工程重新打包，检查清单中的分区和版本。以后 SDK 内部装配流程的修复随锁定版本更新，应用已复制的板卡和功能包仍需按变更内容单独合并。
 
 对照新工程合并 `board/board.cmake`、时基脚本和所选日志后端的 CMake 文件。自定义板卡的 `fly_configure_board(target)` 接收接口库，用 `INTERFACE` 传递板级源码、头文件目录和链接选项。函数内用 `CMAKE_CURRENT_FUNCTION_LIST_DIR` 定位定义所在目录，用 `FLY_WORKSPACE_DIR` 定位应用根目录。
 
-从共享 `.venv` 恢复逻辑引入前的版本升级时，还需将新工程的 `tool/cmake/app-sdk.cmake` 同步到原应用，合并应用在该文件里的自定义改动。该文件随应用保存，更新 `fly.lock` 时需完成这一步。
+从共享 `.venv` 恢复逻辑引入前的版本升级时，还需将新工程的 `tools/cmake/app-sdk.cmake` 同步到原应用，合并应用在该文件里的自定义改动。该文件随应用保存，更新 `fly.lock` 时需完成这一步。
 
 升级后在应用根目录运行 `cmake -S . -B build/cmake`，让已有构建目录使用新版 SDK 解析逻辑。即使 SDK 的 `.venv` 已移走，该步骤也会清除属于该 SDK 的失效解释器缓存，重新选择可用 Python。之后可继续运行 `cmake --build build/cmake`。
 
@@ -66,7 +74,7 @@ Windows 运行 `build.bat setup` 和 `build.bat build Debug`。`setup` 将锁定
 
 ### 同步 J-Link 离线导出
 
-已有工程启用 [FILES 附件](application-workflow.md#附带自定义-ota-文件) 前，请同步 J-Link 提供者，确保离线包清单只引用包内文件。应用仓保存了生成时的 J-Link 提供者脚本。升级 SDK 会采用新的默认导出规则。离线 ZIP 的启动器和 RTT 配置由应用内的提供者决定。要启用新版离线脚本，请用新版 SDK 临时生成同板卡、同 APP 和同工具组合的工程，将其 `tool/packs/tool/jlink/flash_actions.py` 合并到应用，保留自己的脚本逻辑和 `pack.json` 工具设置。同步后重新执行 `make-img --via jlink` 再分发。已有离线 ZIP 不会自动获得烧录完成检查。旧提供者导出的 ZIP 若缺少 `download_sha256`，新版烧录脚本会拒绝启动。只需要通用包的自动化可改用 `make-img --no-export`。 [使用 J-Link 离线包](application-workflow.md#使用-j-link-离线包)
+已有工程启用 [FILES 附件](application-workflow.md#附带自定义-ota-文件) 前，请同步 J-Link 提供者，确保离线包清单只引用包内文件。应用仓保存了生成时的 J-Link 提供者脚本。升级 SDK 会采用新的默认导出规则。离线 ZIP 的启动器和 RTT 配置由应用内的提供者决定。要启用新版离线脚本，请用新版 SDK 临时生成同板卡、同 APP 和同工具组合的工程，将其 `tools/packs/tool/jlink/flash_actions.py` 合并到应用，保留自己的脚本逻辑和 `pack.json` 工具设置。同步后重新执行 `make-img --via jlink` 再分发。已有离线 ZIP 不会自动获得烧录完成检查。旧提供者导出的 ZIP 若缺少 `download_sha256`，新版烧录脚本会拒绝启动。只需要通用包的自动化可改用 `make-img --no-export`。 [使用 J-Link 离线包](application-workflow.md#使用-j-link-离线包)
 
 ### 迁移早期板卡工程
 
@@ -76,9 +84,9 @@ Windows 运行 `build.bat setup` 和 `build.bat build Debug`。`setup` 将锁定
 | --- | --- |
 | `gd32f103rc` | `board/board.cmake` 链接 `arch-gd32f10x-hd`，该目标提供器件宏 `GD32F10X_HD`。 |
 | `stm32f030x8` 等 STM32 板卡 | 同步 `board/board.cmake` 和共享的 `board/stm32-board.cmake`。新版芯片目标提供器件头和系统初始化源码。 |
-| `stm32h750vb` | 同步 STM32 的 CMake 变更，并在 `tool/packs/board/stm32h750vb/pack.json` 的 `board` 对象中加入 `"arch_profile": "cm7"`。 |
+| `stm32h750vb` | 同步 STM32 的 CMake 变更，并在 `tools/packs/board/stm32h750vb/pack.json` 的 `board` 对象中加入 `"arch_profile": "cm7"`。 |
 
-若在原工程中合并，按新工程同步根目录和应用的 CMake、`board/`、`app/main.c`、`fly.project.json` 及 `tool/packs/` 中对应包的清单和脚本。按[新版板级接口](../reference/template-api.md#应用可调用的接口)更新调用方，移除已替换的旧文件、声明和编译项。
+若在原工程中合并，按新工程同步根目录和应用的 CMake、`board/`、`app/main.c`、`fly.project.json` 及 `tools/packs/` 中对应包的清单和脚本。按[新版板级接口](../reference/template-api.md#应用可调用的接口)更新调用方，移除已替换的旧文件、声明和编译项。
 
 - **构建和调试**　动作索引移到各自的 CMake 构建目录，默认路径为 `build/cmake/actions.json`。同步新模板的调试工具文件，重新构建并运行 `./build.sh vscode Release` 更新本地调试任务。自定义脚本若读取旧的 `build/config/actions.json`，请改用对应构建目录下的索引。
 - **板卡和日志**　`support/board-api` 独占 `board/include/board/board.h`、`board/include/board/log.h`、`board/reset.c` 和 `board/log.c`。初始化、空闲和复位引入 `<board/board.h>`。原应用层日志迁至 `<board/log.h>`，字符串用 `board_log_write_str()`，字节用 `board_log_write()`。同步 nanosig 日志适配和所选日志包的实现，保证只有一个字节写入实现。
@@ -86,7 +94,7 @@ Windows 运行 `build.bat setup` 和 `build.bat build Debug`。`setup` 将锁定
 - **裸机时基**　板卡依赖 `support/cortex-m-timebase` 时，同步 `board/timebase.cmake`、`board/time.c` 和 `board/include/board/time.h`。移除 `app/configure.cmake` 中的 `fly_add_board_timebase(...)` 调用。普通裸机可在 `board_init()` 后调用 `board_time_init()`，用 `board_time_now_us()` 读时。裸机 NanoSig 继续用 `ns_baremetal_set_now_us(board_time_now_us)` 注册时间源。
 - **FRDM 分区配置**　用新版模板重新生成工程，将旧 CMake 中的 BOOT 和槽容量写入应用根目录的 [`partitions.json`](application-workflow.md#配置应用存储分区)。旧工程将 `"storage": {"params": "64K"}` 改为 `"storage": [{"name": "params", "size": "64K"}]`，空对象改为 `[]`。按原分配顺序填写，执行 `./build.sh partitions` 核对地址。普通 APP 默认可用全部 2 MiB，双槽默认各 960 KiB。若要维持原有 704 KiB 槽，显式设置 `"slot": "704K"`。重新分配前备份并迁出原有数据。
 - **编译参数**　同步根 `CMakeLists.txt` 和应用源码清单。移除 `fly_add_package_compile_options()` 及 `FLY_EXCLUDED_PACKAGE_COMPILE_OPTIONS`。将原有的自定义选项迁入[工程编译参数](application-workflow.md#直接运行-cmake)，首次迁移时重新创建构建目录，避免旧缓存覆盖模板默认值。BOOT 与 Flash 驱动也遵循所选优化等级，升级后核对 BOOT 大小和摘要。若板上 BOOT 与新 APP 单包要求不符，使用匹配的完整包。
-- **工具选包**　新版选包规则已移除 `compatibility.tools`。升级 SDK 时，请从新生成的工程同步 `tool/packs/support/mcuboot/pack.json`，自定义包也需移除该字段。仅更新工具选择无需重刷 BOOT。
+- **工具选包**　新版选包规则已移除 `compatibility.tools`。升级 SDK 时，请从新生成的工程同步 `tools/packs/support/mcuboot/pack.json`，自定义包也需移除该字段。仅更新工具选择无需重刷 BOOT。
 - **已有 MCUboot 工程**　先备份原私钥和板上数据。用原私钥按[迁移步骤](#迁移到-mcuboot-工程)生成新工程。先按[分区说明](mcuboot-workflow.md#配置分区大小)迁出扩容区域的数据。默认使用 `fly:frdm-mcxn947-core0:offset`，版本号仅标识签名布局描述格式。首次迁移必须重写完整 BOOT 和 APP，旧 BOOT 无法接受新格式的单独 APP。接收器开关改用 `CONFIG_BOARD_UPDATE`。按[新版接口](../reference/template-api.md#mcuboot-启动与固件接收)分别查询启动状态和接收进度，将自检钩子迁至 `board_boot_self_test()`。
 
 合并后更新 `fly.lock`，安装或切换到锁定的 SDK，然后在应用根目录清理旧构建并重新加载配置。需要发布固件时，再运行 `./build.sh make-img`。
@@ -103,7 +111,7 @@ Windows 运行 `build.bat setup` 和 `build.bat build Debug`。`setup` 将锁定
 
 旧 APP 原先从自己的启动地址运行。迁移后 APP 按主槽的地址链接和签名，预留次槽及交换状态区。核对持久化数据、旧配置或分区是否和这些区域重叠，并在首次用 `default` 包写入 BOOT + APP 前备份需要保留的数据。只有目标板已运行匹配 BOOT、APP 已确认且无更新事务时，才使用 `app-only` 直写 APP。
 
-若板上已有 MCUboot，先确认其信任公钥、链接地址和槽布局。已有可用私钥时，生成新工程前通过 `FLY_MCUBOOT_SIGNING_KEY` 选用原私钥。信任关系或布局发生变化时，先按产品的迁移方案处理设备和数据，再使用包含 BOOT 的完整发布包。继续维护自有 Bootloader 的工程可保留原有布局并[接入显式签名目标](../../package/mcuboot/README.md)。 [首次安装与升级验证](mcuboot-workflow.md)
+若板上已有 MCUboot，先确认其信任公钥、链接地址和槽布局。已有可用私钥时，生成新工程前通过 `FLY_MCUBOOT_SIGNING_KEY` 选用原私钥。信任关系或布局发生变化时，先按产品的迁移方案处理设备和数据，再使用包含 BOOT 的完整发布包。继续维护自有 Bootloader 的工程可保留原有布局并[接入显式签名目标](../../packages/mcuboot/README.md)。 [首次安装与升级验证](mcuboot-workflow.md)
 
 ## 分享应用
 

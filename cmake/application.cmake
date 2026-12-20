@@ -1,5 +1,5 @@
 # 在应用根目录作用域装配，保留板卡、支持包和用户子目录共享的目标与配置。
-set(fly_project_actions "${FLY_TOP_DIR}/tool/python/project_actions.py")
+set(fly_project_actions "${FLY_TOP_DIR}/tools/python/project_actions.py")
 execute_process(
     COMMAND "${Python3_EXECUTABLE}" -B "${fly_project_actions}" cmake
         --project "${FLY_WORKSPACE_DIR}" --output "${CMAKE_CURRENT_BINARY_DIR}/fly-packs.cmake"
@@ -68,7 +68,7 @@ function(_fly_set_source_warnings target)
     foreach(source IN LISTS sources)
         cmake_path(ABSOLUTE_PATH source BASE_DIRECTORY "${base}" NORMALIZE)
         foreach(dir IN ITEMS "${FLY_WORKSPACE_DIR}/app" "${FLY_WORKSPACE_DIR}/boot" "${FLY_WORKSPACE_DIR}/board"
-                             "${FLY_TOP_DIR}/arch" "${FLY_TOP_DIR}/templates" "${FLY_TOP_DIR}/package")
+                             "${FLY_TOP_DIR}/arch" "${FLY_TOP_DIR}/templates" "${FLY_TOP_DIR}/packages")
             cmake_path(IS_PREFIX dir "${source}" owned)
             if(owned)
                 set_property(SOURCE "${source}" TARGET_DIRECTORY "${target}" APPEND PROPERTY
@@ -97,7 +97,7 @@ function(_fly_configure_actions firmware_target)
         list(GET fields 0 action)
         list(GET fields 1 provider)
         add_custom_target("fly_${action}_${provider}"
-            COMMAND "${Python3_EXECUTABLE}" -B "${FLY_SDK_DIR}/tool/python/build.py"
+            COMMAND "${Python3_EXECUTABLE}" -B "${FLY_SDK_DIR}/tools/python/build.py"
                 --project-dir "${FLY_WORKSPACE_DIR}" "${action}"
                 --via "${provider}" "--build-type=$<CONFIG>"
             DEPENDS fly_check_sdk
@@ -115,7 +115,7 @@ function(_fly_configure_actions firmware_target)
     # 显式 vscode 命令在配置完成后生成 IDE 文件，直接报告失败。
     if(NOT "$ENV{_FLY_DEFER_VSCODE}" STREQUAL "1")
         execute_process(
-            COMMAND "${Python3_EXECUTABLE}" -B "${FLY_SDK_DIR}/tool/python/project_ide.py"
+            COMMAND "${Python3_EXECUTABLE}" -B "${FLY_SDK_DIR}/tools/python/project_ide.py"
                 --project "${FLY_WORKSPACE_DIR}" --build-dir "${CMAKE_BINARY_DIR}"
                 "--gdb=${CMAKE_GDB}"
             RESULT_VARIABLE ide_status

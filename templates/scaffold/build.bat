@@ -5,7 +5,7 @@ for %%I in ("%~dp0.") do set "project_dir=%%~fI"
 if /i "%~1"=="doctor" goto :doctor
 call :find_python
 if errorlevel 1 exit /b 1
-"%python_bin%" -B "%project_dir%\tool\python\setup_fly.py" --build %*
+"%python_bin%" -B "%project_dir%\tools\python\setup_fly.py" --build %*
 exit /b %errorlevel%
 
 :find_python
@@ -39,6 +39,6 @@ if not errorlevel 1 set "python_bin=%~1"
 exit /b 0
 
 :doctor
-powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%project_dir%\tool\python\doctor-launch.ps1" app "%project_dir%" %*
+powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%project_dir%\tools\python\doctor-launch.ps1" app "%project_dir%" %*
 if "%errorlevel%"=="-1073741510" exit /b 130
 exit /b %errorlevel%

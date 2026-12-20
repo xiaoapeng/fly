@@ -22,10 +22,10 @@ from time import monotonic
 
 def project_sdk():
     project = Path(__file__).resolve().parent
-    sys.path.insert(0, str(project / "tool/python"))
+    sys.path.insert(0, str(project / "tools/python"))
     from setup_fly import require_sdk
     sdk = require_sdk(project)
-    sys.path.insert(0, str(sdk / "tool/python"))
+    sys.path.insert(0, str(sdk / "tools/python"))
     return sdk
 
 

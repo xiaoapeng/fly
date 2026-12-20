@@ -4,7 +4,7 @@
 
 ## 准备工程和公钥
 
-在 macOS 或 Linux 上准备 Git、Python 3.8+、含 Newlib 的 Arm GNU Toolchain、CMake、Ninja 或 Make，以及 Renode。确保 PATH 中可用 `arm-none-eabi-gcc` 和 `arm-none-eabi-objcopy`。先按[准备开发密钥](../../../../../package/mcuboot/README.md#准备开发密钥)生成或复用开发密钥对，并设置签名密钥路径。保留同一终端，以下命令从 FLY 仓库根目录执行。
+在 macOS 或 Linux 上准备 Git、Python 3.8+、含 Newlib 的 Arm GNU Toolchain、CMake、Ninja 或 Make，以及 Renode。确保 PATH 中可用 `arm-none-eabi-gcc` 和 `arm-none-eabi-objcopy`。先按[准备开发密钥](../../../../../packages/mcuboot/README.md#准备开发密钥)生成或复用开发密钥对，并设置签名密钥路径。保留同一终端，以下命令从 FLY 仓库根目录执行。
 
 ```sh
 export TRUSTED_PUBLIC_KEY="$HOME/fly-dev-keys/public.pem"
@@ -12,7 +12,7 @@ export TRUSTED_PUBLIC_KEY="$HOME/fly-dev-keys/public.pem"
 (cd ../fly-project/mcx-signed && ./build.sh build Release)
 ```
 
-**已有工程注意**　生成器会把 Renode 工具包复制到工程内。仅切换 `FLY_ROOT` 不会更新这些文件，可能只显示 BOOT 或 APP 一路日志。请用新版 SDK 新建工程，或在保留本地修改的前提下，同步新工程的 `tool/packs/tool/renode/` 到原工程。
+**已有工程注意**　生成器会把 Renode 工具包复制到工程内。仅切换 `FLY_ROOT` 不会更新这些文件，可能只显示 BOOT 或 APP 一路日志。请用新版 SDK 新建工程，或在保留本地修改的前提下，同步新工程的 `tools/packs/tool/renode/` 到原工程。
 
 首次编译用于取得 SDK 打过补丁的 SEGGER RTT 7.88m 源码。若使用已有签名 APP，请从可信渠道独立确认 ECDSA P-256 公钥（PEM，首行为 `-----BEGIN PUBLIC KEY-----`），并将路径赋给 `TRUSTED_PUBLIC_KEY`。直接采用待验证归档内的公钥无法建立信任。
 
@@ -71,7 +71,7 @@ BOOT 的标准 SEGGER RTT 控制块固定在 0x20050000，读取上行通道 0�
 
 失败时出现 `[BOOT] Rejected:` 和原因，随后是 `[BOOT] Halted`。镜像头错误、读失败、摘要不符、未受信任的签名密钥、签名错误和无效向量分别报告。只有 MCUboot 完整遍历全部 TLV 后仍未找到 ECDSA 签名记录，才显示 `missing ECDSA-P256 signature`。已有签名但校验未通过时显示 `ECDSA-P256 signature verification failed`。MCUboot 遍历 TLV 时返回错误会显示 `image TLV scan failed`，可先检查签名记录的长度和边界。若底层明确报告主槽读取失败，则保留 `primary slot read failed`。无法确认失败阶段时显示 `image validation failed`。只有验签成功才显示版本，向量检查失败时仍会拒绝交接。
 
-可从 SDK 根目录运行 `python3 tool/test/check_mcuboot_rtt.py --mcuboot ../mcuboot-2.5.0` 做独立回归。它还需要 Renode、imgtool 2.5.0 和 FLY 工程构建环境。测试使用临时开发密钥和独立应用，读取两个控制块验证交接或拒绝。
+可从 SDK 根目录运行 `python3 tools/tests/check_mcuboot_rtt.py --mcuboot ../mcuboot-2.5.0` 做独立回归。它还需要 Renode、imgtool 2.5.0 和 FLY 工程构建环境。测试使用临时开发密钥和独立应用，读取两个控制块验证交接或拒绝。
 
 ## 模型边界
 
