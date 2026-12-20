@@ -1,9 +1,9 @@
-"""CLI resolution of build and immutable archive inputs."""
+"""CLI resolution of build and published firmware inputs."""
 
 import argparse
 import json
 import sys
-from contextlib import nullcontext
+from contextlib import contextmanager
 from hashlib import sha256
 from subprocess import CalledProcessError
 from tempfile import TemporaryDirectory
@@ -61,7 +61,7 @@ def add_commands(subparsers):
                                   help='Publish only the common firmware archive')
         provider.add_argument('--via', metavar='PROVIDER', help='Choose an enabled provider')
         command.add_argument('--list', action='store_true', help='List providers and tool status')
-        command.add_argument('--artifact', type=Path, help='Use this immutable firmware manifest.json')
+        command.add_argument('--artifact', type=Path, help='Use this firmware manifest.json')
         command.add_argument('--build-type', help='Select the build configuration')
         command.add_argument('--tool', action='append', type=_tool, default=[], metavar='ID=PATH',
                              help='Override a tool executable or resource directory')
@@ -87,6 +87,25 @@ def _load_current(paths, target, build_type):
         raise ActionError(getattr(error, 'code', 'ARTIFACT_INVALID'), f'{error} — run {retry}') from error
 
 
+@contextmanager
+def _debug_lock(project, artifact_path, artifact):
+    # 固定路径的符号可能在等待 GDB 连接时被重新发布。解压的独立归档无需锁定构建目录。
+    if artifact is None:
+        with build_tree_lock(project):
+            yield
+        return
+    from firmware_payload import image_directory, package_state
+
+    args = project, artifact['target'], artifact['build_type']
+    if artifact_path != image_directory(*args) / 'manifest.json':
+        yield
+        return
+    with build_tree_lock(project), file_lock(package_state(*args).with_name('.publish.lock')):
+        if read_json(artifact_path).get('artifact_id') != artifact['artifact_id']:
+            raise ActionError('ARTIFACT_MISMATCH', 'Debug package changed. Select the current package again.')
+        yield
+
+
 def _sdk_packages(paths, cache):
     names = cache(paths.cmake, 'FLY_FIRMWARE_IMAGE_TARGETS') or ''
     return set(names.split(';')) - {''}
@@ -96,18 +115,18 @@ def _package_result(paths, receipt, target, build_type, cache):
     if not receipt.exists():
         if target in _sdk_packages(paths, cache):
             raise ActionError('ARTIFACT_INVALID', 'The SDK packager did not report an artifact for this build.')
-        # Application-defined packaging targets may publish CURRENT without
+        # Application-defined packaging targets may publish a manifest without
         # using the SDK packager. Verify the archive without claiming a new publish.
-        return _load_current(paths, target, build_type), 'Current package verified', None
+        return _load_current(paths, target, build_type), 'Current package verified', None, None
     value = read_json(receipt)
     required = {'artifact_id', 'reused'}
     if (not isinstance(value, dict) or set(value) - {'archive_path'} != required
             or type(value['reused']) is not bool):
         raise ActionError('ARTIFACT_INVALID', 'Invalid packaging result')
     identity = string(value['artifact_id'], 'artifact ID', pattern=HASH_PATTERN)
-    output_directory = paths.images / target / build_type
-    archive = output_directory / identity / 'manifest.json'
-    if not archive.is_file() or archive.resolve() != archive:
+    archive = _load_current(paths, target, build_type)
+    output_directory = archive.parent
+    if read_json(archive).get('artifact_id') != identity:
         raise ActionError('ARTIFACT_INVALID', f'Package produced by this build is unavailable: {archive}')
     zip_path = None
     if 'archive_path' in value:
@@ -115,7 +134,7 @@ def _package_result(paths, receipt, target, build_type, cache):
         if (not zip_path.is_absolute() or zip_path.parent != output_directory or zip_path.suffix.casefold() != '.zip'
                 or not zip_path.is_file() or zip_path.resolve() != zip_path):
             raise ActionError('ARTIFACT_INVALID', f'ZIP produced by this build is unavailable: {zip_path}')
-    return archive, 'Package reused' if value['reused'] else 'Package published', zip_path
+    return archive, 'Package reused' if value['reused'] else 'Package published', zip_path, identity
 
 
 def _select_export(dispatcher, args):
@@ -231,6 +250,7 @@ def execute(paths, args, *, cache, configure, build_target, started=None):
         started = monotonic()
     output = None
     package_zip = None
+    published_id = None
     disposition = 'Existing package verified'
     if command == 'make-img' and artifact_path is None:
         if action:
@@ -257,7 +277,7 @@ def execute(paths, args, *, cache, configure, build_target, started=None):
             try:
                 emit(f'Build · preparing inputs for {target}')
                 build_target(paths, f'{target}_make_img', output=output, guided=pack_guided, receipt=receipt)
-                artifact_path, disposition, package_zip = _package_result(paths, receipt, target, build_type, cache)
+                artifact_path, disposition, package_zip, published_id = _package_result(paths, receipt, target, build_type, cache)
             except (OSError, ValueError, CalledProcessError) as error:
                 if (pack_guided and inspect_targets and isinstance(error, CalledProcessError)
                         and error.cmd[:2] == ['cmake', '--build']):
@@ -296,7 +316,7 @@ def execute(paths, args, *, cache, configure, build_target, started=None):
             target=target if command == 'make-img' and args.artifact is None else args.target,
             build_type=build_type if command == 'make-img' and args.artifact is None else args.build_type,
         )
-        if command == 'make-img' and args.artifact is None and artifact['artifact_id'] != artifact_path.parent.name:
+        if published_id and artifact['artifact_id'] != published_id:
             raise ActionError('ARTIFACT_MISMATCH', 'Packaged output does not match its intended artifact ID')
         target, build_type = artifact['target'], artifact['build_type']
         input_data.update(manifest_path=str(artifact_path), artifact_id=artifact['artifact_id'])
@@ -323,8 +343,7 @@ def execute(paths, args, *, cache, configure, build_target, started=None):
     if command == 'flash-run' and args.duration_ms is not None:
         options['duration_ms'] = args.duration_ms
     if command == 'debug':
-        lock = build_tree_lock(paths.project) if kind == 'build' else nullcontext()
-        with lock:
+        with _debug_lock(paths.project, artifact_path, artifact):
             if kind == 'artifact':
                 partition, elf, debug_file = dispatcher.debug_paths(artifact_path, artifact, args.partition)
             else:
@@ -401,7 +420,7 @@ def _execute_binding(paths, dispatcher, binding_id):
         request = dispatcher.request(action, 'execute', target=binding['target'], input_data=input_data,
                                      options=options, build_type=binding['build_type'])
         port = options['endpoint']['port']
-        lock = build_tree_lock(paths.project) if profile['input'] == 'build' else nullcontext()
+        lock = _debug_lock(paths.project, artifact_path if artifact else None, artifact)
         with lock, file_lock(paths.images / '.sessions' / f'port-{port}.lock', blocking=False):
             if profile['input'] == 'build':
                 verify_build_symbols(paths.project, binding['build_type'], elf, debug_file)

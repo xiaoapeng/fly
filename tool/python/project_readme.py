@@ -126,8 +126,9 @@ def quick_start(composition, host_system, shells):
     if not runs:
         package_help += " For compilation only, use `build`."
     result.append(package_help)
-    archive = ("Check `image/<target>/<build-type>/<artifact-id>/` for the final BIN, ELF, debug file "
-               "and `manifest.json`. Repeat `make-img` after editing firmware.")
+    archive = ("Check `image/<build-type>/` for the final BIN, ZIPs, `symbols/` "
+               "and `manifest.json`. Named packages use a subdirectory under the build type. "
+               "Edit `FLY_APP_VERSION` in the root `CMakeLists.txt` and rerun `make-img` to publish a new version.")
     combined = len(runs) == 1 and "duration_ms" in runs[0].get("run_hint", {})
     if not combined:
         result.extend((*blocks(shells, f"$build {package}"), archive))

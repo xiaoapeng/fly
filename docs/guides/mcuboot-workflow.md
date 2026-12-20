@@ -32,7 +32,7 @@ cd ../fly-project/signed-sim
 
 在实时输出和日志回放中依次检查 BOOT 验签成功、跳转到 APP 和连续的 `heartbeat`。仿真每次都从空白机器启动，请使用完整包。调试时可选 APP 符号，启动仍从 BOOT 开始。该板卡的启动模型没有实现 Flash 控制器。存储擦写、OTA 升级和回滚仍需实板验收。
 
-**只生成签名归档**　使用 `--mcuboot --no-tools`，在应用根目录执行 `./build.sh make-img`。检查 `image/default/Release/` 下的归档包含 BOOT 和签名 APP。此组合不生成 J-Link ZIP，也没有探针烧录和日志命令。
+**只生成签名归档**　使用 `--mcuboot --no-tools`，在应用根目录执行 `./build.sh make-img`。检查 `image/Release/` 下的归档包含 BOOT 和签名 APP。此组合不生成 J-Link ZIP，也没有探针烧录和日志命令。
 
 - 默认情况下，生成器为此工程创建 ECDSA-P256 开发密钥。私钥位于已加入忽略规则的 `.fly-dev-keys/private.pem`，用于本机测试。**立即安全离线备份未加密的私钥。** 提交或发布前检查交付内容，以免泄露私钥。
 - 若在生成之前已把 `FLY_MCUBOOT_SIGNING_KEY` 设为现有未加密 ECDSA-P256 私钥的绝对路径，生成器会导出并固定对应公钥。之后签名时也应提供原私钥。BOOT 从应用的 `mcuboot/public.pem` 获取信任公钥，安装包和历史归档可以保存公钥。生成新私钥无法恢复原有设备的签名信任。
@@ -79,7 +79,7 @@ FRDM 的两个 Bank 各有 1024 KiB。先扣除第一个 Bank 的 BOOT，再从�
 
 `./build.sh log --via jlink` 默认读取 APP 的 RTT。纯裸机启动后输出 `boot ok`。NanoSig 工程首次启动时可看到 `[APP] MCUboot version 1.0.0+0 state=confirmed`。选用 Shell 升级包时，也可以在当前终端输入 `fw status` 查询运行版本和确认状态。重新烧录或启动另一个读取工具前，先退出当前读取工具，释放探针。
 
-要查看 BOOT 的启动、安装、回退或拒绝原因，请解压 `image/exports/jlink/default/` 下与板上固件匹配的 J-Link ZIP。在解压目录运行 `./log.sh --partition BOOT`，查看 APP 时改用 `./log.sh --partition APP`。Windows 使用 `log.bat --partition BOOT` 或 `log.bat --partition APP`。每次读取都会追加到解压目录的 `log.txt`。仅含 APP 的包没有 BOOT 符号。
+要查看 BOOT 的启动、安装、回退或拒绝原因，请解压 `image/<构建类型>/` 下与板上固件匹配的 J-Link ZIP。在解压目录运行 `./log.sh --partition BOOT`，查看 APP 时改用 `./log.sh --partition APP`。Windows 使用 `log.bat --partition BOOT` 或 `log.bat --partition APP`。每次读取都会追加到解压目录的 `log.txt`。仅含 APP 的包没有 BOOT 符号。
 
 生产或其他离线工位可解压 J-Link ZIP，按原包直接烧录。该工位无须配置 FLY、imgtool 或签名私钥。 [J-Link 离线包](application-workflow.md#使用-j-link-离线包)
 

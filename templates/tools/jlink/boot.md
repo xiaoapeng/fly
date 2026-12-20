@@ -12,7 +12,7 @@ With RTT enabled, run these commands in the project directory. On Windows use `b
 Close the reader before opening a different session or programming the board.
 
 To see BOOT startup, swap, rollback or rejection messages, extract the matching **default**
-J-Link ZIP under `image/exports/jlink/default/`. In the extracted directory, run
+J-Link ZIP under `image/<build-type>/`. In the extracted directory, run
 `./log.sh --partition BOOT` or `./log.sh --partition APP` (Windows: `log.bat --partition BOOT`
 or `log.bat --partition APP`). Each session appends to `log.txt`. The APP-only ZIP has no BOOT symbols.
 

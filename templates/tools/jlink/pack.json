@@ -38,7 +38,7 @@
       {
         "action": "export",
         "provider": "jlink",
-        "description": "Create a J-Link offline ZIP from the packaged firmware and SDK assets. The command reports the ZIP path under `image/exports/jlink/`."
+        "description": "Create a J-Link offline ZIP from the packaged firmware and SDK assets. The command reports the ZIP path beside the common firmware ZIP."
       }
     ]
   },

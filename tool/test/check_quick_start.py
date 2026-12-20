@@ -158,7 +158,7 @@ def package_evidence(app, output, directory):
             f"Expected default / Release: {result}")
     path = Path(result["manifest_path"]).resolve()
     artifact = result["artifact_id"]
-    require(path == app / "image/default/Release" / artifact / "manifest.json",
+    require(path == app / "image/Release/manifest.json",
             f"Unexpected published manifest: {path}")
     manifest = json_file(path)
     shutil.copy2(path, directory / "manifest.json")
@@ -213,7 +213,7 @@ def check_run(output, source, directory, path, manifest, observed, period, cli_w
     record = json_file(directory / "record.json")
     [partition] = manifest["partitions"]
     expected_id = manifest["artifact_id"]
-    verify_run_record(result, record, path, source)
+    verify_run_record(result, record, path, source, expected_id)
     expected_part = {"name": partition["name"], "address": partition["address"], "sha256": partition["bin"]["sha256"]}
     require(record["partitions"] == [expected_part] and result["partitions"] == [expected_part],
             "Run partition identity differs from the manifest")
@@ -239,8 +239,7 @@ def check_run(output, source, directory, path, manifest, observed, period, cli_w
     return report
 
 
-def verify_run_record(result, record, path, source):
-    expected_id = path.parent.name
+def verify_run_record(result, record, path, source, expected_id):
     require(Path(result["record_path"]).resolve() == source
             and result["artifact_id"] == record["artifact_id"] == expected_id
             and Path(record["manifest_path"]).resolve() == path,

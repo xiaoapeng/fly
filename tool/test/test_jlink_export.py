@@ -79,8 +79,9 @@ class JLinkExportTests(unittest.TestCase):
     def test_export_name_uses_the_selected_manifest_and_has_all_entries(self):
         result = self.export()
         archive = self.assert_archive(result)
-        prefix = f"quick-demo_jlink-offline_Release_default_APP-v1.2.3_BOOT-v1.0.0_{self.manifest['artifact_id'][:12]}"
-        self.assertRegex(archive.name, rf"^{prefix}_[0-9a-f]{{12}}\.zip$")
+        prefix = f"quick-demo_Release_APP-v1.2.3_BOOT-v1.0.0_{self.manifest['artifact_id'][:8]}"
+        self.assertEqual(archive, self.manifest_path.with_name(f"{prefix}_jlink.zip"))
+        self.assertTrue(self.manifest_path.with_name(f"{prefix}_firmware.zip").is_file())
 
         with ZipFile(archive) as zipped:
             self.assertIsNone(zipped.testzip())
@@ -406,6 +407,11 @@ exit 0
                 symbols={"APP": (elf_app, debug_app), "BOOT": (elf_boot, debug_boot)}, objcopy=ARM_OBJCOPY)
 
         old = package(0x20001000)
+        archived = self.project / "extracted"
+        old_zip, = self.manifest_path.parent.glob("archived-rtt_*_firmware.zip")
+        with ZipFile(old_zip) as zipped:
+            zipped.extractall(archived)
+        old["manifest_path"] = str(archived / "manifest.json")
         current = package(0x20001800)
         self.assertNotEqual(old["artifact_id"], current["artifact_id"])
         shutil.rmtree(self.project / "build")
@@ -503,8 +509,7 @@ exit 0
     def test_asset_turning_into_an_lfs_pointer_after_preflight_is_rejected(self):
         original = self.assert_archive(self.export())
         previous = original.read_bytes()
-        current = self.manifest_path.parent.parent / "CURRENT.json"
-        pointer = current.read_bytes()
+        current_manifest = self.manifest_path.read_bytes()
         victim, entry = self.assets[0]
         asset = victim.read_bytes()
         preflight = provider.materialized
@@ -521,10 +526,10 @@ exit 0
             with self.assertRaisesRegex(ProviderError, "is empty or an LFS pointer") as failed:
                 self.export(settings=amended)
         self.assertEqual(failed.exception.code, "TOOL_MISSING")
-        self.assertEqual(list(original.parent.glob("*.zip")), [original])
+        self.assertEqual(list(original.parent.glob("*_jlink.zip")), [original])
         self.assertFalse(list(original.parent.glob(".export-*")))
         self.assertEqual(original.read_bytes(), previous)
-        self.assertEqual(current.read_bytes(), pointer)
+        self.assertEqual(self.manifest_path.read_bytes(), current_manifest)
 
         victim.write_bytes(asset)
         restored = self.assert_archive(self.export(settings=amended))
@@ -538,8 +543,7 @@ exit 0
         victim.write_bytes(asset)
         original = self.assert_archive(self.export())
         previous = original.read_bytes()
-        current = self.manifest_path.parent.parent / "CURRENT.json"
-        pointer = current.read_bytes()
+        current_manifest = self.manifest_path.read_bytes()
         copy_file = provider.shutil.copyfileobj
 
         def truncate_then_copy(stream, destination):
@@ -553,10 +557,10 @@ exit 0
             with self.assertRaisesRegex(ProviderError, "rtt-shell changed") as failed:
                 self.export()
         self.assertEqual(failed.exception.code, "ARTIFACT_MISMATCH")
-        self.assertEqual(list(original.parent.glob("*.zip")), [original])
+        self.assertEqual(list(original.parent.glob("*_jlink.zip")), [original])
         self.assertFalse(list(original.parent.glob(".export-*")))
         self.assertEqual(original.read_bytes(), previous)
-        self.assertEqual(current.read_bytes(), pointer)
+        self.assertEqual(self.manifest_path.read_bytes(), current_manifest)
 
         victim.write_bytes(asset)
         self.assertEqual(self.assert_archive(self.export()), original)
@@ -601,21 +605,20 @@ exit 0
         self.assertEqual(archives[0], archives[2])
         self.assertEqual(archives[1], archives[3])
         self.assertNotEqual(archives[0], archives[1])
-        self.assertEqual(set(archives[0].parent.glob("*.zip")), set(archives))
+        self.assertEqual(set(archives[0].parent.glob("*_jlink.zip")), set(archives))
 
     def test_failed_publication_preserves_previous_export_and_current_firmware(self):
         first = self.assert_archive(self.export())
         previous = first.read_bytes()
-        current = self.manifest_path.parent.parent / "CURRENT.json"
-        pointer = current.read_bytes()
+        current_manifest = self.manifest_path.read_bytes()
         amended = ("MCXN947", "SWD", "8000", "-1,-1")
         with patch.object(provider, "publish_new_zip", side_effect=OSError("export blocked")):
             with self.assertRaisesRegex(OSError, "export blocked"):
                 self.export(settings=amended)
-        self.assertEqual(list(first.parent.glob("*.zip")), [first])
+        self.assertEqual(list(first.parent.glob("*_jlink.zip")), [first])
         self.assertFalse(list(first.parent.glob(".export-*")))
         self.assertEqual(first.read_bytes(), previous)
-        self.assertEqual(current.read_bytes(), pointer)
+        self.assertEqual(self.manifest_path.read_bytes(), current_manifest)
         self.assertNotEqual(self.assert_archive(self.export(settings=amended)), first)
 
     def test_zip_inserted_after_selection_is_not_reported_as_an_export(self):
@@ -664,7 +667,7 @@ exit 0
                 with self.assertRaises(ArtifactError) as failed:
                     self.export()
                 self.assertEqual(failed.exception.code, expected_code)
-                self.assertEqual(list(first.parent.glob("*.zip")), [first])
+                self.assertEqual(list(first.parent.glob("*_jlink.zip")), [first])
                 self.assertEqual(first.read_bytes(), previous)
                 self.assertFalse(list(first.parent.glob(".export-*")))
 
@@ -679,7 +682,7 @@ exit 0
         with self.assertRaisesRegex(ProviderError, "APP.bin changed") as failed:
             self.export()
         self.assertEqual(failed.exception.code, "ARTIFACT_MISMATCH")
-        self.assertEqual(list(first.parent.glob("*.zip")), [first])
+        self.assertEqual(list(first.parent.glob("*_jlink.zip")), [first])
         self.assertEqual(first.read_bytes(), previous)
 
 

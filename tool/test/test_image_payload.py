@@ -30,9 +30,13 @@ class PayloadTests(unittest.TestCase):
     def setUp(self):
         scratch = TemporaryDirectory(prefix="firmware payload ")
         self.addCleanup(scratch.cleanup)
-        self.project = Path(scratch.name)
+        self.project = Path(scratch.name).resolve()
         self.raw = self.project / "linked image.bin"
         self.raw.write_bytes(b"FIRMWARE\0")
+
+    @property
+    def state(self):
+        return self.project / "build/packaging/Release/default/state.json"
 
     def package(self, *parts, **changes):
         options = {
@@ -78,7 +82,7 @@ class PayloadTests(unittest.TestCase):
         data = self.part("DATA", "0x1f0000", 8192)
         previous = self.package(self.part(), data)
         path = Path(previous["manifest_path"])
-        current = path.parent.parent / "CURRENT.json"
+        current = self.state
         before = current.read_bytes()
         config.write_text('{"storage":[{"name":"params","size":"64K"}]}', encoding="utf-8")
         # 同一输入已缓存。另一次仅容量越界一个字节，实际 BIN 不越界。
@@ -110,8 +114,8 @@ class PayloadTests(unittest.TestCase):
         self.assertEqual(manifest["schema_version"], 3)
         self.assertTrue({"board_id", "core_id"}.isdisjoint(manifest))
         zip_path = self.archive(created)
-        prefix = created["artifact_id"][:12]
-        self.assertEqual(zip_path.name, f"test_firmware_Release_default_APP-v0.1.0_BOOT-v0.1.0_{prefix}.zip")
+        prefix = created["artifact_id"][:8]
+        self.assertEqual(zip_path.name, f"test_Release_APP-v0.1.0_BOOT-v0.1.0_{prefix}_firmware.zip")
         self.assertEqual(self.package(self.part("BOOT", "0x2000"), self.part()), created)
         with ZipFile(zip_path) as archive:
             extracted = self.project / "published archive"
@@ -153,8 +157,8 @@ class PayloadTests(unittest.TestCase):
         initial = self.package()
         expected = Path(initial["manifest_path"])
         archive = self.archive(initial)
-        pointer = archive.with_name("CURRENT.json")
-        previous = pointer.read_bytes(), archive.read_bytes()
+        state_path = self.state
+        previous = {path: path.read_bytes() for path in (state_path, archive, expected, expected.with_name("APP.bin"))}
         with self.assertRaises(payload.ArtifactError) as over:
             self.package(self.part(capacity=self.raw.stat().st_size - 1))
         self.assertEqual(over.exception.code, "CAPACITY_EXCEEDED")
@@ -162,21 +166,26 @@ class PayloadTests(unittest.TestCase):
             self.package(self.part(), self.part("BOOT", "0x1008"))
 
         self.raw.write_bytes(b"CHANGED\x00")
-        with patch.object(payload, "_atomic_json", side_effect=OSError("publish interrupted")):
+        def interrupt(*args):
+            self.assertEqual(expected.read_bytes(), previous[expected])
+            self.assertEqual(expected.with_name("APP.bin").read_bytes(), previous[expected.with_name("APP.bin")])
+            raise OSError("publish interrupted")
+
+        with patch.object(payload, "_atomic_json", side_effect=interrupt):
             with self.assertRaisesRegex(OSError, "publish interrupted"):
                 self.package()
         self.assertEqual(payload.find_artifact(self.project, "default", "Release"), expected)
-        self.assertEqual(list(expected.parent.parent.glob("*.zip")), [archive])
-        self.assertEqual((pointer.read_bytes(), archive.read_bytes()), previous)
+        self.assertEqual(list(expected.parent.glob("*.zip")), [archive])
+        self.assertEqual({path: path.read_bytes() for path in previous}, previous)
         payload.load_artifact(expected)
 
     @unittest.skipIf(os.name == "nt", "The Windows publisher does not try hard links")
     def test_zip_failure_on_no_link_filesystem_keeps_current_artifact(self):
         original = self.package()
         archive = self.archive(original)
-        pointer = archive.with_name("CURRENT.json")
-        index = self.project / "image" / "CURRENT.json"
-        original_bytes = {path: path.read_bytes() for path in (archive, pointer, index)}
+        state_path = self.state
+        index = Path(original["manifest_path"])
+        original_bytes = {path: path.read_bytes() for path in (archive, state_path, index)}
         initial_dirs = {path for path in archive.parent.iterdir() if path.is_dir()}
         outside_zip = []
 
@@ -207,7 +216,7 @@ class PayloadTests(unittest.TestCase):
         second_archive = self.archive(second)
         self.assertNotEqual(second["artifact_id"], first["artifact_id"])
         self.assertNotEqual(second_archive, first_archive)
-        self.assertTrue(second_archive.name.startswith("test_firmware_Release_default_APP-v0.1.0_"))
+        self.assertTrue(second_archive.name.startswith("test_Release_APP-v0.1.0_"))
         self.assertEqual(first_archive.read_bytes(), first_contents)
         self.assertEqual(self.package(), second)
 
@@ -230,13 +239,13 @@ class PayloadTests(unittest.TestCase):
         with ZipFile(archive) as restored:
             self.assertCountEqual(restored.namelist(), ["APP.bin", "manifest.json"])
         archive.write_bytes(b"bad zip")
-        pointer = archive.with_name("CURRENT.json")
-        before = pointer.read_bytes()
+        state_path = self.state
+        before = state_path.read_bytes()
         with patch.object(payload, "_atomic_json", side_effect=OSError("repair interrupted")):
             with self.assertRaisesRegex(OSError, "repair interrupted"):
                 self.package()
-        self.assertEqual(pointer.read_bytes(), before)
-        self.assertEqual(list(archive.parent.glob(f"test*{repaired['artifact_id'][:12]}*.zip")), [archive])
+        self.assertEqual(state_path.read_bytes(), before)
+        self.assertEqual(list(archive.parent.glob(f"test*{repaired['artifact_id'][:8]}*.zip")), [archive])
         self.assertEqual(self.package(), repaired)
         self.assertNotEqual(self.archive(repaired), archive)
         self.assertEqual(archive.read_bytes(), b"bad zip")
@@ -247,8 +256,8 @@ class PayloadTests(unittest.TestCase):
         first = self.package(self.part(), self.part("BOOT", "0x2000"))
         archive = self.archive(first)
         manifest_path = Path(first["manifest_path"])
-        pointer = archive.with_name("CURRENT.json")
-        original_pointer = pointer.read_bytes()
+        state_path = self.state
+        original_state = state_path.read_bytes()
         original_manifest = manifest_path.read_bytes()
         archive.unlink()
         zip_write = ZipFile.write
@@ -263,7 +272,7 @@ class PayloadTests(unittest.TestCase):
         with patch.object(ZipFile, "write", change_during_write):
             with self.assertRaisesRegex(payload.ArtifactError, "Staged firmware ZIP does not match"):
                 self.package(self.part(), self.part("BOOT", "0x2000"))
-        self.assertEqual(pointer.read_bytes(), original_pointer)
+        self.assertEqual(state_path.read_bytes(), original_state)
         self.assertEqual(manifest_path.read_bytes(), original_manifest)
         self.assertFalse(list(archive.parent.glob("*.zip")))
         member_path.write_bytes(original_member)
@@ -274,37 +283,37 @@ class PayloadTests(unittest.TestCase):
         first = self.package()
         path = Path(first["manifest_path"])
         archive = self.archive(first)
-        pointer = archive.with_name("CURRENT.json")
-        state = json.loads(pointer.read_bytes())
+        state_path = self.state
+        state = json.loads(state_path.read_bytes())
         state["key"] = "0" * 64
-        pointer.write_text(json.dumps(state), encoding="utf-8")
+        state_path.write_text(json.dumps(state), encoding="utf-8")
         receipt = self.project / "receipt.json"
         previous = archive.read_bytes(), path.read_bytes()
         self.assertEqual(self.package(receipt=receipt), first)
         self.assertEqual(json.loads(receipt.read_bytes()), {
             "artifact_id": first["artifact_id"], "reused": True, "archive_path": str(archive),
         })
-        current = json.loads(pointer.read_bytes())
+        current = json.loads(state_path.read_bytes())
         self.assertNotEqual(current["key"], state["key"])
         self.assertEqual(current["zip_sha256"], sha256(archive.read_bytes()).hexdigest())
         self.assertEqual((archive.read_bytes(), path.read_bytes()), previous)
 
-    def test_repackage_skips_v2_current_with_same_inputs_without_mutating_old_files(self):
-        folder = self.project / "image/default/Release"
+    def test_repackage_replaces_v2_manifest_without_mutating_archived_zip(self):
+        folder = self.project / "image/Release"
         source = FIXTURES / "firmware-schema-v2.zip"
         with ZipFile(source) as archive:
             old_id = json.loads(archive.read("manifest.json"))["artifact_id"]
-            archive.extractall(folder / old_id)
+            archive.extractall(folder)
         old_zip = folder / f"{old_id}.zip"
         shutil.copyfile(source, old_zip)
-        previous = {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()}
-        pointer = folder / "CURRENT.json"
-        pointer.write_text(json.dumps({"artifact_id": old_id, "key": "0" * 64,
+        state_path = self.state
+        state_path.parent.mkdir(parents=True)
+        state_path.write_text(json.dumps({"artifact_id": old_id, "key": "0" * 64,
                                        "zip_sha256": sha256(old_zip.read_bytes()).hexdigest()}), encoding="utf-8")
         result = self.package()
         self.assertNotEqual(result["artifact_id"], old_id)
-        self.assertEqual(json.loads(pointer.read_bytes())["artifact_id"], result["artifact_id"])
-        self.assertEqual({p: p.read_bytes() for p in previous}, previous)
+        self.assertEqual(json.loads(state_path.read_bytes())["artifact_id"], result["artifact_id"])
+        self.assertEqual(old_zip.read_bytes(), source.read_bytes())
         with ZipFile(self.archive(result)) as archive:
             self.assertEqual(archive.read("APP.bin"), self.raw.read_bytes())
 
@@ -319,9 +328,10 @@ class PayloadTests(unittest.TestCase):
         except OSError as error:
             self.skipTest(f"Directory symlinks unavailable: {error}")
         archive.unlink()
-        second = self.package()
-        self.assertNotEqual(second["artifact_id"], first["artifact_id"])
-        self.assertEqual(Path(second["manifest_path"]), payload.find_artifact(self.project, "default", "Release"))
+        with self.assertRaisesRegex(payload.ArtifactError, "Linked image directory"):
+            self.package()
+        with self.assertRaisesRegex(payload.ArtifactError, "Linked image directory"):
+            payload.find_artifact(self.project, "default", "Release")
         self.assertFalse(archive.exists())
         self.assertEqual(payload.load_artifact(relocated / "manifest.json")["artifact_id"], first["artifact_id"])
 
@@ -334,7 +344,7 @@ class PayloadTests(unittest.TestCase):
         self.assertEqual(self.package(), first)
         restored = self.archive(first)
         self.assertNotEqual(restored.name.casefold(), other.name.casefold())
-        self.assertIn(first["artifact_id"][:16], restored.name)
+        self.assertIn(first["artifact_id"][:12], restored.name)
         self.assertEqual(other.read_bytes(), b"other zip")
         other.unlink()
         self.assertEqual(self.package(), first)
@@ -346,13 +356,13 @@ class PayloadTests(unittest.TestCase):
             clock.now.return_value = fixed_time
             first = self.package()
             archive = self.archive(first)
-            pointer = archive.with_name("CURRENT.json")
-            pointer.unlink()
-            shutil.rmtree(Path(first["manifest_path"]).parent)
+            state_path = self.state
+            state_path.unlink()
+            Path(first["manifest_path"]).unlink()
             digest = sha256(archive.read_bytes()).hexdigest()
             self.assertEqual(self.package(), first)
         self.assertEqual(self.archive(first), archive)
-        self.assertEqual(json.loads(pointer.read_bytes())["zip_sha256"], digest)
+        self.assertEqual(json.loads(state_path.read_bytes())["zip_sha256"], digest)
 
     def test_consumer_rejects_invalid_references_and_schema(self):
         result = self.package()
@@ -439,10 +449,69 @@ class PayloadTests(unittest.TestCase):
             self.package(app, self.part("app", "0x2000"))
         self.assertEqual(payload.find_artifact(self.project, "default", "Release"), path)
 
+    def test_republishing_default_keeps_named_packages_and_only_current_partitions(self):
+        first = self.package(self.part(), self.part("BOOT", "0x2000"))
+        first_archive = self.archive(first)
+        custom = self.package(target="app-only")
+        custom_archive = self.archive(custom)
+        self.assertIn("_Release_app-only_APP-", custom_archive.name)
+        self.raw.write_bytes(b"New application")
+        latest = self.package()
+        self.assertEqual(first["manifest_path"], latest["manifest_path"])
+        output = self.project / "image/Release"
+        self.assertEqual({file.name for file in output.iterdir()},
+                         {"APP.bin", "manifest.json", "app-only", first_archive.name, self.archive(latest).name})
+        self.assertEqual((output / "APP.bin").read_bytes(), self.raw.read_bytes())
+        with ZipFile(first_archive) as old:
+            self.assertEqual(old.read("BOOT.bin"), b"FIRMWARE\0")
+        shutil.rmtree(self.project / "build")
+        for target, result in (("default", latest), ("app-only", custom)):
+            path = payload.find_artifact(self.project, target, "Release")
+            self.assertEqual(payload.load_artifact(path)["artifact_id"], result["artifact_id"])
+            self.assertIsNotNone(self.archive(result))
+
+    def test_unverified_old_manifest_cannot_remove_unrelated_bin(self):
+        current = Path(self.package()["manifest_path"])
+        unrelated = current.with_name("VENDOR.bin")
+        unrelated.write_bytes(b"vendor")
+        old = json.loads(current.read_bytes())
+        old["partitions"][0]["name"] = "VENDOR"
+        current.write_text(json.dumps(old), encoding="utf-8")
+        self.package()
+        self.assertEqual(unrelated.read_bytes(), b"vendor")
+
+    def test_failed_manifest_switch_restores_previous_package(self):
+        result = self.package()
+        current = Path(result["manifest_path"])
+        archive = self.archive(result)
+        original_rename = Path.rename
+
+        def interrupt(source, destination):
+            if source.parent.name == "payload" and destination == current:
+                raise OSError("switch interrupted")
+            return original_rename(source, destination)
+
+        self.raw.write_bytes(b"UPDATED")
+        with patch.object(Path, "rename", interrupt), self.assertRaisesRegex(OSError, "switch interrupted"):
+            self.package()
+        self.assertEqual(payload.load_artifact(current)["artifact_id"], result["artifact_id"])
+        self.assertEqual(list(current.parent.glob("*.zip")), [archive])
+        self.assertNotEqual(self.package()["artifact_id"], result["artifact_id"])
+
+    def test_package_names_cannot_claim_default_output_files(self):
+        default = self.package()
+        for name in ("symbols", "SYMBOLS", "manifest.json", "APP.bin", "APP.signed.bin", "archive.zip"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                self.package(target=name)
+        self.assertEqual(self.package(), default)
+
     def test_target_and_type_are_distinct_and_current_is_pinned(self):
         release = self.package()
         debug = self.package(build_type="Debug")
         boot = self.package(target="recovery")
+        self.assertEqual(Path(release["manifest_path"]), self.project / "image/Release/manifest.json")
+        self.assertEqual(Path(boot["manifest_path"]), self.project / "image/Release/recovery/manifest.json")
+        self.assertFalse((self.project / "image/CURRENT.json").exists())
         for result, target, build_type in ((release, "default", "Release"), (debug, "default", "Debug"),
                                            (boot, "recovery", "Release")):
             self.assertEqual(payload.find_artifact(self.project, target, build_type),
@@ -463,7 +532,7 @@ class PayloadTests(unittest.TestCase):
                 self.assertEqual(b.returncode, 0, second_error)
         self.assertEqual(json.loads(first), json.loads(second))
         current = payload.find_artifact(self.project, "default", "Release")
-        self.assertEqual(len(list(current.parent.parent.glob("*.zip"))), 1)
+        self.assertEqual(len(list(current.parent.glob("*.zip"))), 1)
 
     def build_arm_elf(self):
         source = self.project / "firmware.c"
@@ -497,7 +566,9 @@ class PayloadTests(unittest.TestCase):
         manifest = payload.load_artifact(path)
         self.assertEqual(manifest["partitions"][0]["objcopy"]["load_address"], "0x1000")
         packaged_debug = payload.manifest_file(path, manifest["partitions"][0]["symbols"]["debug_file"])
-        self.assertEqual(packaged_debug.name, debug.name)
+        self.assertEqual(packaged_debug, path.parent / "symbols/APP.debug")
+        self.assertIn(b"APP.debug\0", (path.parent / "symbols/APP.elf").read_bytes())
+        self.assertIn(b"firmware.debug\0", elf.read_bytes())
         self.assertEqual(packaged_debug.read_bytes(), debug.read_bytes())
         self.assertIn(b".debug_info", packaged_debug.read_bytes())
 

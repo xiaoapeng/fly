@@ -8,7 +8,7 @@ import sys
 
 
 ZIP_NAME_LIMIT = 200
-_ID_LENGTHS = range(12, 65, 4)
+_ID_LENGTHS = range(8, 65, 4)
 _COMPONENT_LIMITS = (32, 20, 28, 68)
 _ID = re.compile(r"[0-9a-f]{64}")
 _PURPOSE = re.compile(r"[a-z][a-z0-9-]{0,15}")
@@ -38,7 +38,7 @@ def zip_name_candidates(manifest, purpose, *, export_id=None):
     allow_plus = "+" in versions
     fields = (manifest["firmware_name"], manifest["build_type"], manifest["target"], versions)
     for width in _ID_LENGTHS:
-        suffixes = [identity[:width] for identity in identities]
+        suffixes = [artifact_id[:width]] if width == 8 else [identity[:width] for identity in identities]
         # Reserve separators, the extension and the variable identity suffixes.
         budget = ZIP_NAME_LIMIT - len(purpose) - sum(map(len, suffixes)) - len(fields) - len(suffixes) - 4
         tokens = [_component(field, limit, allow_plus=allow_plus) for field, limit in zip(fields, _COMPONENT_LIMITS)]
@@ -46,7 +46,8 @@ def zip_name_candidates(manifest, purpose, *, export_id=None):
             tokens = [_component(field, min(limit, budget // len(fields)), allow_plus=allow_plus)
                       for field, limit in zip(fields, _COMPONENT_LIMITS)]
         firmware, build_type, target, partitions = tokens
-        yield "_".join([firmware, purpose, build_type, target, partitions, *suffixes]) + ".zip"
+        package = [] if manifest["target"] == "default" else [target]
+        yield "_".join([firmware, build_type, *package, partitions, *suffixes, purpose]) + ".zip"
 
 
 def select_zip_path(directory, manifest, purpose, *, export_id=None, matches=None):

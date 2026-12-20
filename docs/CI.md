@@ -36,7 +36,7 @@
 
 ARM Debug 和 Release 全量矩阵均传 `--startup-only-licensed`，跳过需要人工确认许可的厂商归档。GD32E535 使用 Arm Git 固定版本的 CMSIS Core 头文件检查三个模板的生成、FLY 启动代码和编译链接。[官方外设库验证](../tool/test/README.md#gd32e535-官方外设库)需在本地单独执行。
 
-芯片源码、FreeRTOS 和 nanosig 等外部依赖在 CMake 配置时按版本拉取到 SDK 的 `dl/`。同一个 CI 工作区生成的多个应用复用下载结果，各自保留配置与构建产物。CI 的打包检查验证应用根目录 `image/` 下的固件产物和各目标与构建类型的 `CURRENT.json`，并确认 `distclean` 后仍可访问固件包。
+芯片源码、FreeRTOS 和 nanosig 等外部依赖在 CMake 配置时按版本拉取到 SDK 的 `dl/`。同一个 CI 工作区生成的多个应用复用下载结果，各自保留配置与构建产物。CI 的打包检查验证应用根目录 `image/` 下的固件产物和各目标与构建类型的 `manifest.json`，并确认 `distclean` 后仍可访问固件包。
 
 ## MCUboot 工程检查
 

@@ -88,20 +88,24 @@ def build_images(root, mcuboot, imgtool):
         shutil.copyfile(trusted / "public.pem", public)
         run(root, "boot-build.log", [sys.executable, BUILDER, "--mcuboot", mcuboot, "--rtt", rtt,
                                     "--public-key", public, "--output", root / "boot"])
-        releases = app / "image/default/Release"
+        releases = app / "image/Release"
         packages = {}
         # Both archives are valid. Only the second signing key is trusted by BOOT.
         for name, signer in (("wrong-key", other), ("valid", key)):
             run(app, name + "-package.log", ["./build.sh", "make-img", "--no-export"],
                 env=dict(os.environ, FLY_MCUBOOT_IMGTOOL=str(imgtool), FLY_MCUBOOT_SIGNING_KEY=str(signer)))
-            packages[name] = releases / json.loads((releases / "CURRENT.json").read_text())["artifact_id"]
+            identity = json.loads((releases / "manifest.json").read_text())["artifact_id"]
+            packages[name] = root / identity
+            archive, = releases.glob(f"*_{identity[:8]}_firmware.zip")
+            with ZipFile(archive) as zipped:
+                zipped.extractall(packages[name])
         secrets = [file.read_bytes().splitlines()[1] for file in (key, other)]
         for log in root.rglob("*.log"):
             data = log.read_bytes()
             require(b"PRIVATE KEY-----" not in data and all(secret not in data for secret in secrets),
                     f"private signing material in {log}")
         for release in packages.values():
-            archive, = releases.glob(f"*_{release.name[:12]}.zip")
+            archive, = releases.glob(f"*_{release.name[:8]}_firmware.zip")
             with ZipFile(archive) as zipped:
                 for member in zipped.namelist():
                     data = zipped.read(member)

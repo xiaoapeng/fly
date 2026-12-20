@@ -4,7 +4,7 @@
 
 Use the full Arm GNU toolchain and imgtool 2.5.0. In the project root, run
 `./build.sh make-img` (`build.bat make-img` on Windows). Check the BOOT and APP
-entries in the manifest under `image/default/Release/`.
+entries in the manifest under `image/Release/`.
 Keep a secure offline backup of your original private key. The generated development key in
 `.fly-dev-keys/` is unencrypted and for testing only. Never ship or publish it. If you supplied
 your own private key, set `FLY_MCUBOOT_SIGNING_KEY` to its absolute path again for signing.
