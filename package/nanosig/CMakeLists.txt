@@ -96,11 +96,11 @@ target_compile_definitions(nanosig PRIVATE
     NS_CONFIG_DEFAULT_DEBUG_LEVEL=${CONFIG_PACKAGE_NANOSIG_LOG_LEVEL}
 )
 
-fly_register_package_library(nanosig)
-
 # Board linker scripts place the registry in the loaded code region.
 include("${NANOSIG_SRC_DIR}/cmake/ModuleRegistry.cmake")
 nanosig_add_modules(nanosig_modules nanosig PROVIDED_LINKER_SECTION)
 add_library(nanosig::modules ALIAS nanosig_modules)
+# 模块库通过 PUBLIC 依赖传递核心库及头文件，应用无需重复链接。
+fly_register_package_library(nanosig::modules)
 
 endif()

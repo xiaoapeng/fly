@@ -329,7 +329,7 @@ def read_pack(path):
         require(owner == kind, path, f"{kind} pack cannot provide {capability!r}")
     for item in array(data["files"], path, "files", lambda value: isinstance(value, dict)):
         fields(item, path, "file", ("source", "destination"),
-               ("readme", "before_build", "if_provided", "unless_provided", "if_target_kind"))
+               ("readme", "before_build", "if_provided", "unless_provided", "if_target_kind", "app_source"))
         if "if_target_kind" in item:
             require(item["if_target_kind"] in ("host", "mcu"), path, "Invalid file target kind")
         for key in ("if_provided", "unless_provided"):
@@ -337,6 +337,10 @@ def read_pack(path):
                 require(matches(CAPABILITY, item[key]), path, "Invalid file capability")
         for key in ("source", "destination"):
             require(valid_relpath(item[key]), path, f"Invalid file {key}: {item[key]!r}")
+        if "app_source" in item:
+            require(item["app_source"] in ("required", "example") and item["destination"].startswith("app/")
+                    and item["destination"] != "app/main.c" and not re.search(r"[$;]", item["destination"]),
+                    path, "app_source must mark an additional source under app/")
         for key in ("readme", "before_build"):
             if key in item:
                 require(text(item[key]), path, f"Invalid file {key} description")
@@ -610,5 +614,8 @@ def load_project(project_root):
     for pack in composition.packs:
         for file in pack.data["files"]:
             path = local_path(project_root, file["destination"], pack.path)
+            # 生成后业务源码由应用清单管理，允许用户删除示例文件。
+            if file.get("app_source") == "example":
+                continue
             require(path.is_file(), pack.path, f"Installed file is missing: {file['destination']}")
     return composition

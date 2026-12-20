@@ -110,11 +110,25 @@ class ProjectTests(unittest.TestCase):
             self.assertEqual(comments(), [])
             self.assertEqual(renode.tri_value, 2)
 
+    def check_sources(self, project, *, boot=False, shell=False):
+        cmake = (project / "app/CMakeLists.txt").read_text(encoding="utf-8")
+        for path in ("main.c", "biz/heartbeat.c", "mid/nanosig_log.c"):
+            self.assertEqual(cmake.count(path), 1)
+        self.assertEqual(cmake.count("biz/boot_confirm.c"), int(boot))
+        self.assertEqual(cmake.count("mid/console.c"), int(shell))
+        for path in ("app/configure.cmake", "app/nanosig.cmake", "mcuboot/console.cmake"):
+            self.assertFalse((project / path).exists(), path)
+
     def test_plain_project_and_unsupported_combinations_need_no_imgtool(self):
         self.create("plain", "--pack", "tool/jlink")
         self.assertFalse((self.root / "plain/mcuboot").exists())
         self.assertFalse((self.root / "plain/app/biz/boot_confirm.c").exists())
         self.assertNotIn("boot_confirm.c", (self.root / "plain/README.md").read_text())
+        self.check_sources(self.root / "plain")
+        cmake = self.root / "plain/app/CMakeLists.txt"
+        lines = cmake.read_text(encoding="utf-8").splitlines(keepends=True)
+        cmake.write_text("".join(line for line in lines if "heartbeat.c" not in line), encoding="utf-8")
+        (self.root / "plain/app/biz/heartbeat.c").unlink()
         load_project(self.root / "plain")
         for header in ("boot.h", "update.h", "fw_types.h"):
             self.assertFalse((self.root / "plain/board/include/board" / header).exists(), header)
@@ -210,7 +224,8 @@ class ProjectTests(unittest.TestCase):
                 self.create(template, "--pack", SHELL, template=template)
                 demo = self.root / template
                 self.assertTrue({BOOT, SHELL, "tool/jlink"} <= {pack.id for pack in load_project(demo).packs})
-                for path in ("fw_send.py", "mcuboot/console.cmake", "app/mid/console.c", "app/biz/boot_confirm.c"):
+                self.check_sources(demo, boot=True, shell=True)
+                for path in ("fw_send.py", "app/mid/console.c", "app/biz/boot_confirm.c"):
                     self.assertTrue((demo / path).is_file(), path)
                 self.assertIn("(mcuboot/shell.md)", (demo / "README.md").read_text(encoding="utf-8"))
                 self.assertIn("run python3 fw_send.py", (demo / "mcuboot/shell.md").read_text(encoding="utf-8"))
@@ -271,6 +286,7 @@ class ProjectTests(unittest.TestCase):
         self.env["FLY_MCUBOOT_IMGTOOL"] = IMGTOOL
         self.assertIn("Back up", self.create("first", "--mcuboot"))
         first = self.root / "first"
+        self.check_sources(first, boot=True)
         self.assertEqual({p.id for p in load_project(first).packs if p.kind == "tool"}, {"tool/jlink"})
         self.assertIn(BOOT, json.loads((first / "fly.project.json").read_text())["packs"])
         for path in ("mcuboot.py", "fw_send.py", "app/mid/console.c", "mcuboot/console.cmake", "app/biz/update.c"):

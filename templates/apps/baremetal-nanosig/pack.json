@@ -5,13 +5,9 @@
   "label": "Bare metal + nanosig",
   "readme": {
     "entry": "app/main.c",
-    "description": "The bare-metal main loop polls nanosig and idles the board between events. [`board/time.h`](board/include/board/time.h) provides the SysTick clock."
+    "description": "The bare-metal main loop polls nanosig and idles the board between events. [`board/time.h`](board/include/board/time.h) provides the SysTick clock. To change the event queue size, set `config.queue_byte_capacity` (bytes) after `NS_LOOP_CONFIG_DEFAULT()`."
   },
   "files": [
-    {
-      "source": "app/configure.cmake",
-      "destination": "app/configure.cmake"
-    },
     {
       "source": "app/main.c",
       "destination": "app/main.c"
@@ -21,7 +17,6 @@
     "app/baremetal",
     "app/nanosig"
   ],
-  "cmake": "app/configure.cmake",
   "dependencies": [
     "support/nanosig-app"
   ],

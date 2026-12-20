@@ -76,6 +76,10 @@ J-Link 工具包使用的 Windows Commander、配套 DLL 和各平台的 RTT 读
 
 Flash 容量不会改变优化等级。如果链接报告 `FLASH overflowed`，根据超出的字节数决定是否裁剪功能、调整布局或显式运行 `./build.sh build MinSizeRel`。例如，STM32F103C6 的 32 KiB Flash 可能放不下 Debug 或 Release 的 FreeRTOS + NanoSig 示例。
 
+### 管理应用源码
+
+在 `app/biz/` 新建 `sensor.c`，在 `app/CMakeLists.txt` 已有的 `target_sources` 列表里添加一行 `"biz/sensor.c"`。运行 `./build.sh build`（Windows 用 `build.bat build`），在 `build/cmake/compile_commands.json` 中确认出现该文件。移除这行并重建后，即使源码仍在磁盘上，也不会再编译。删除心跳示例时一起移除清单里的 `"biz/heartbeat.c"`。新建工程时选中的确认、日志和控制台实现承担相应功能，修改时保留需要的行为。
+
 应用根目录的 `CMakeLists.txt` 声明固件、调试和打包目标，`app/CMakeLists.txt` 登记应用源码、头文件目录和可选应用配置。SDK 在 `project()` 启用编译语言前选择工具链。嵌入式工程从 `app/main.c` 启动，业务和中间件分别放在 `app/biz/` 与 `app/mid/`，应用公开头文件放在 `app/include/`。
 
 板级构建配置来自 `board/board.cmake`。按需从 `board/include/board/` 引入[板级接口](../reference/template-api.md#应用可调用的接口)，例如用 `#include <board/board.h>` 调用 `board_init()`，用 `#include <board/log.h>` 调用 `board_log_write_str()`。
