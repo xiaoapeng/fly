@@ -234,10 +234,14 @@ class ProjectReadmeTests(unittest.TestCase):
             self.assertIn("ask the maintainer", readme)
             self.assertNotIn("./build.sh setup", readme)
 
-    def assert_project_name(self, project, name):
+    def assert_project_name(self, project, name, *, host=False):
         cmake = (project / "CMakeLists.txt").read_text(encoding="utf-8")
         self.assertIn(f'project("{name}" LANGUAGES', cmake)
-        self.assertIn(f'set(FLY_FIRMWARE_NAME "{name}")', cmake)
+        if host:
+            self.assertNotIn("FLY_FIRMWARE_NAME", cmake)
+            self.assertNotIn("FLY_APP_VERSION", cmake)
+        else:
+            self.assertIn('set(FLY_FIRMWARE_NAME "${PROJECT_NAME}")', cmake)
         self.assertTrue((project / "README.md").read_text(encoding="utf-8").startswith(f"# {name}\n"))
 
     def test_embedded_cli_preserves_long_names(self):
@@ -254,7 +258,7 @@ class ProjectReadmeTests(unittest.TestCase):
                          template="baremetal", pack=None, no_tools=True, default=[], output=destination)
         with redirect_stdout(StringIO()), redirect_stderr(StringIO()) as errors:
             self.assertEqual(project_new.run(SDK, self.registry, args), 0, errors.getvalue())
-        self.assert_project_name(destination, args.name)
+        self.assert_project_name(destination, args.name, host=True)
 
     def test_menu_preserves_long_names_on_all_boards(self):
         name = "a" * 40
@@ -268,7 +272,7 @@ class ProjectReadmeTests(unittest.TestCase):
                         patch("builtins.input", return_value="y"), patch.object(sys, "stdin", Terminal()), \
                         redirect_stdout(Terminal()), redirect_stderr(Terminal()) as errors:
                     self.assertEqual(project_new.run(SDK, self.registry, args), 0, errors.getvalue())
-                self.assert_project_name(destination, name)
+                self.assert_project_name(destination, name, host=board != FRDM)
 
 
 class CreationGuidanceTests(unittest.TestCase):
