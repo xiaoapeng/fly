@@ -48,6 +48,32 @@ To build the executables separately after configuration use
 The OTA payload is the unmodified `APP.signed.bin` from the archive. Keep the corresponding ELF and
 `.debug` files for debugging.
 
+## Attach a custom OTA file
+
+If your server accepts `APP.signed.bin`, upload it directly. If it requires
+a header or container, create a separate file from the signed image. Keep
+`APP.signed.bin` unchanged for flashing and MCUboot verification.
+
+In the [root CMakeLists.txt](../CMakeLists.txt), after `fly_add_mcuboot_image()`,
+read the signed file path with
+`get_target_property(signed_bin app_signed FLY_FIRMWARE_BIN_FILE)`.
+Define a target named `ota_package` that depends on `app_signed` and runs your
+converter on `"${signed_bin}"`. Set `OTA_FILE` to its absolute output path and
+declare it as a byproduct. Replace the existing package declarations with
+
+```cmake
+fly_add_firmware_image(default TARGETS fly_boot app_signed
+    FILES "${OTA_FILE}" DEPENDS ota_package)
+fly_add_firmware_image(app-only TARGETS app_signed
+    FILES "${OTA_FILE}" DEPENDS ota_package)
+```
+
+`FILES` includes the file in the firmware ZIP. `DEPENDS` builds it before packaging.
+Run `./build.sh make-img app-only` (Windows `build.bat make-img app-only`) and
+check the ZIP for both files. J-Link exports omit the attachment.
+See the [complete CMake and Python example](https://github.com/xiaoapeng/fly/blob/master/docs/guides/application-workflow.md#附带自定义-ota-文件)
+in the SDK at `docs/guides/application-workflow.md` for an optional eight-byte header.
+
 ## Confirm a trial
 
 The application confirms a trial only after `board_boot_self_test()` succeeds.
