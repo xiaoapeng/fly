@@ -16,6 +16,27 @@ if(NOT FLY_BOARD_HOST AND NOT FLY_FIRMWARE_NAME MATCHES "^[A-Za-z0-9][A-Za-z0-9_
     message(FATAL_ERROR "Use letters, digits, hyphens or underscores for FLY_FIRMWARE_NAME.")
 endif()
 
+# 同一目标可能混编上游源码，仅给工程与 SDK 自有目录中的 C/C++ 源码追加警告。
+function(_fly_apply_project_warnings target)
+    if(NOT PROJECT_WARNING_OPTIONS)
+        return()
+    endif()
+    get_target_property(sources "${target}" SOURCES)
+    get_target_property(base "${target}" SOURCE_DIR)
+    foreach(source IN LISTS sources)
+        cmake_path(ABSOLUTE_PATH source BASE_DIRECTORY "${base}" NORMALIZE)
+        foreach(dir IN ITEMS "${FLY_WORKSPACE_DIR}/app" "${FLY_WORKSPACE_DIR}/boot" "${FLY_WORKSPACE_DIR}/board"
+                             "${FLY_TOP_DIR}/arch" "${FLY_TOP_DIR}/templates" "${FLY_TOP_DIR}/package")
+            cmake_path(IS_PREFIX dir "${source}" owned)
+            if(owned)
+                set_property(SOURCE "${source}" TARGET_DIRECTORY "${target}" APPEND PROPERTY
+                    COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:C,CXX>:${PROJECT_WARNING_OPTIONS}>")
+                break()
+            endif()
+        endforeach()
+    endforeach()
+endfunction()
+
 foreach(entry IN LISTS FLY_PACK_SUPPORT_CMAKE)
     include("${FLY_WORKSPACE_DIR}/${entry}")
 endforeach()
@@ -66,15 +87,10 @@ endfunction()
 function(fly_finalize_application)
     fly_link_package_libraries("${FLY_PACK_TARGET}")
 
-    # APP 目标还编入板卡和组件源码，应用警告仅用于 app/。
-    set(app_dir "${FLY_WORKSPACE_DIR}/app")
-    get_target_property(app_sources "${FLY_PACK_TARGET}" SOURCES)
-    foreach(source IN LISTS app_sources)
-        cmake_path(IS_PREFIX app_dir "${source}" NORMALIZE in_app)
-        if(in_app AND APP_WARNING_OPTIONS)
-            set_property(SOURCE "${source}" APPEND PROPERTY COMPILE_OPTIONS
-                ${APP_WARNING_OPTIONS})
-        endif()
+    # 子目录登记完自定义源码后再应用警告，避免遗漏用户追加的源文件。
+    get_property(targets TARGET "${FLY_PACK_TARGET}" PROPERTY FLY_PROJECT_WARNING_TARGETS)
+    foreach(target IN ITEMS "${FLY_PACK_TARGET}" ${targets})
+        _fly_apply_project_warnings("${target}")
     endforeach()
 
     fly_add_target_map("${FLY_PACK_TARGET}")
@@ -87,17 +103,15 @@ function(fly_finalize_application)
             VERBATIM
         )
         fly_add_target_memory_report("${FLY_PACK_TARGET}")
-        if(COMMAND app_configure_firmware)
-            app_configure_firmware()
-        else()
+        # 需转换后发布的固件由转换目标提供最终分区和版本。
+        get_property(transformed TARGET "${FLY_PACK_TARGET}" PROPERTY FLY_FIRMWARE_REQUIRES_TRANSFORM)
+        if(NOT transformed)
             if(NOT FLY_APP_VERSION MATCHES "^[0-9]+[.][0-9]+[.][0-9]+$")
                 message(FATAL_ERROR "FLY_APP_VERSION must be major.minor.patch.")
             endif()
-            fly_add_firmware_image(default
-                IMAGE_NAME "${FLY_FIRMWARE_NAME}" CHIP "${FLY_BOARD_CHIP}"
-                FIRMWARE_TARGETS
-                    "APP:${FLY_APP_VERSION}:${FLY_FLASH_ADDRESS}:${FLY_FLASH_SIZE}:${FLY_PACK_TARGET}"
-            )
+            set_target_properties("${FLY_PACK_TARGET}" PROPERTIES
+                FLY_FIRMWARE_PARTITION APP FLY_FIRMWARE_VERSION "${FLY_APP_VERSION}"
+                FLY_FIRMWARE_ADDRESS "${FLY_FLASH_ADDRESS}" FLY_FIRMWARE_CAPACITY "${FLY_FLASH_SIZE}")
         endif()
     endif()
 

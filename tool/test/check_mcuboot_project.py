@@ -12,6 +12,8 @@ import sys
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
+from check_compile_options import check_mcuboot_warnings
+
 
 SDK = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(SDK / "tool/python"))
@@ -108,7 +110,7 @@ def signed_release(project, target, version, secret, env, *, boot_kib=64, slot_k
             "The signed APP is missing or has the wrong slot capacity")
     require(app["version"] == f"v{version[0]}.{version[1]}.{version[2]}+{version[3]}",
             f"Wrong APP manifest version: {app['version']}")
-    public = project / "mcuboot/public.pem"
+    public = project / "boot/public.pem"
     require(app["mcuboot"]["public_key"].strip() == public.read_text().strip(),
             "Archive trust key differs from the generated BOOT trust key")
     signed = payload.manifest_file(path, app["bin"])
@@ -120,13 +122,13 @@ def signed_release(project, target, version, secret, env, *, boot_kib=64, slot_k
     build_dir = project / "build/cmake"
     require(header_size == 0x400 and image[header_size:header_size + body_size] ==
             (build_dir / "fly_app.bin").read_bytes(), "Signed payload differs from the built APP")
-    require(image == (build_dir / "app.signed.bin").read_bytes(), "Packaging modified the signed image")
+    require(image == (build_dir / "app_signed.signed.bin").read_bytes(), "Packaging modified the signed image")
     if "BOOT" in parts:
         boot = parts["BOOT"]
         boot_image = payload.manifest_file(path, boot["bin"]).read_bytes()
         verify_boot_vectors(boot_image)
         require(int(boot["address"], 16) == 0 and boot["capacity"] == primary and "mcuboot" not in boot
-                and boot_image == (build_dir / "fly_boot.bin").read_bytes(),
+                and boot_image == (build_dir / "boot/fly_boot.bin").read_bytes(),
                 "Factory BOOT differs from the unmodified linked bootloader")
     require(all({"elf", "debug_file"} <= set(part["symbols"]) for part in parts.values()),
             "BOOT or APP debug symbols are missing")
@@ -189,7 +191,11 @@ def verify_generated_signed_project(root, env, template):
     require(PRIVATE_MARKER in secret, "Expected a generated development private key")
     run(["git", "check-ignore", ".fly-dev-keys/private.pem"], cwd=project, env=env)
 
+    (project / "boot/product.c").write_text("int product_revision(void) { return 1; }\n", encoding="utf-8")
+    with (project / "boot/CMakeLists.txt").open("a", encoding="utf-8") as boot:
+        boot.write('\ntarget_sources(fly_boot PRIVATE product.c)\n')
     automatic = json.loads(build(project, env).strip().splitlines()[-1])
+    check_mcuboot_warnings(project)
     historical, historical_parts, first_image = signed_release(project, "default", (1, 0, 0, 0), secret, env)
     require(automatic["artifact_id"] == payload.load_artifact(historical)["artifact_id"],
             "Default export did not report the factory artifact")
@@ -220,6 +226,10 @@ def verify_generated_signed_project(root, env, template):
     if template == TEMPLATES[0]:
         cmake = project / "CMakeLists.txt"
         original = cmake.read_text(encoding="utf-8")
+        conflicting = original.replace("BOOT_TARGET fly_boot", "BOOT_TARGET fly_boot SLOT_SIZE 0x1234")
+        cmake.write_text(conflicting, encoding="utf-8")
+        failure = run(["cmake", "-S", ".", "-B", "build/cmake"], cwd=project, env=env, expected_failure=True)
+        require("SLOT_SIZE is provided by BOOT target" in failure, "Ambiguous layout was not diagnosed")
         updated = original.replace('set(FLY_APP_VERSION "1.0.0+0")', 'set(FLY_APP_VERSION "1.2.3+4")')
         cmake.write_text(updated, encoding="utf-8")
         build(project, env, "--no-export")
@@ -287,7 +297,7 @@ def verify_standalone_boot(root, env):
     secret = (project / ".fly-dev-keys/private.pem").read_bytes()
     signed_release(project, "default", (1, 0, 0, 0), secret, env)
     require(not any((project / "image").rglob("*_jlink.zip")), "A tool-free build exported a provider archive")
-    for target in ("fly_app", "fly_boot"):
+    for target in ("fly_app", "boot/fly_boot"):
         symbols = run(["arm-none-eabi-objdump", "-t", "build/cmake/" + target], cwd=project, env=env)
         require("_SEGGER_RTT" not in symbols, f"{target} unexpectedly depends on RTT")
         if target == "fly_app":

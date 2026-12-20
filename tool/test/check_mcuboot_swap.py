@@ -74,7 +74,7 @@ endforeach()
          "--header-size", str(header), "--pad-header", "--slot-size", str(slot), "--align", str(align),
          "--custom-tlv", "0xA0", wrong_tlv,
          "build/cmake/fly_app.bin", "incompatible.bin"], cwd=project, env=env)
-    run([imgtool, "verify", "-k", "mcuboot/public.pem", "incompatible.bin"], cwd=project, env=env)
+    run([imgtool, "verify", "-k", "boot/public.pem", "incompatible.bin"], cwd=project, env=env)
 
     # V4 runs the generated module and normal event loop. Keep only the K4
     # simulation so MCUboot can actually persist the confirmation in Renode.

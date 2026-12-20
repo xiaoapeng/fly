@@ -201,7 +201,7 @@ def generate(sdk, project, name, board, template, *pack_options):
         raise RuntimeError(f"{project.name} must add app before calling fly_finalize_application()")
     assembly = ("fly-packs.cmake", "FLY_PACK_SUPPORT_CMAKE", "FLY_PACK_LOG_SINKS", "FLY_PACK_TOOLS_CMAKE",
                 "fly_configure_board(", "fly_link_package_libraries(", "fly_add_target_bin(",
-                "fly_add_firmware_image(", "fly_add_firmware_payload(", "app_configure_actions(")
+                "app_configure_firmware(", "fly_add_firmware_payload(", "app_configure_actions(")
     if any(step in cmake for step in assembly) or (project / "tool/cmake/app-tools.cmake").exists():
         raise RuntimeError(f"{project.name} copied SDK assembly into the application")
     # 只校验当前组合应安装的文件，避免要求所有入口变体同时存在。

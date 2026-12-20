@@ -160,7 +160,7 @@ class ProjectTests(unittest.TestCase):
         self.assertNotIn("CONFIG_PACKAGE_SEGGER_RTT=y", (project / "defconfig").read_text())
         self.assertFalse((project / "app/biz/boot_confirm.c").exists())
         self.assertFalse((project / "tool/jlink-boot.md").exists())
-        guide = (project / "mcuboot/README.md").read_text()
+        guide = (project / "boot/README.md").read_text()
         for command in ("flash-run", "./build.sh log", "--via jlink"):
             self.assertNotIn(command, guide)
         self.assertIn("board_boot_confirm()", (project / "app/main.c").read_text())
@@ -227,8 +227,8 @@ class ProjectTests(unittest.TestCase):
                 self.check_sources(demo, boot=True, shell=True)
                 for path in ("fw_send.py", "app/mid/console.c", "app/biz/boot_confirm.c"):
                     self.assertTrue((demo / path).is_file(), path)
-                self.assertIn("(mcuboot/shell.md)", (demo / "README.md").read_text(encoding="utf-8"))
-                self.assertIn("run python3 fw_send.py", (demo / "mcuboot/shell.md").read_text(encoding="utf-8"))
+                self.assertIn("(boot/shell.md)", (demo / "README.md").read_text(encoding="utf-8"))
+                self.assertIn("run python3 fw_send.py", (demo / "boot/shell.md").read_text(encoding="utf-8"))
                 self.assertFalse((demo / "mcuboot.py").exists())
 
     @unittest.skipUnless(IMGTOOL, "requires imgtool 2.5.0")
@@ -237,7 +237,7 @@ class ProjectTests(unittest.TestCase):
         self.create("mcx", "--mcuboot")
         project = self.root / "mcx"
         private = project / ".fly-dev-keys/private.pem"
-        public = project / "mcuboot/public.pem"
+        public = project / "boot/public.pem"
         verify = runpy.run_path(str(SDK / "package/mcuboot/mcuboot_image.py"))["verify_image"]
         layout = "fly:frdm-mcxn947-core0:offset"
         profile = layout_profile(layout)
@@ -291,18 +291,26 @@ class ProjectTests(unittest.TestCase):
         self.assertIn(BOOT, json.loads((first / "fly.project.json").read_text())["packs"])
         for path in ("mcuboot.py", "fw_send.py", "app/mid/console.c", "mcuboot/console.cmake", "app/biz/update.c"):
             self.assertFalse((first / path).exists(), path)
-        for path in ("mcuboot/project.cmake", "app/Kconfig", "board/include/board/boot.h",
+        for path in ("boot/CMakeLists.txt", "app/Kconfig", "board/include/board/boot.h",
                      "board/include/board/update.h", "board/include/board/fw_types.h",
-                     "app/biz/boot_confirm.c", "mcuboot/public.pem"):
+                     "app/biz/boot_confirm.c", "boot/public.pem"):
             self.assertTrue((first / path).is_file(), path)
         overview = (first / "README.md").read_text(encoding="utf-8")
-        guide = (first / "mcuboot/README.md").read_text(encoding="utf-8")
+        root = (first / "CMakeLists.txt").read_text(encoding="utf-8")
+        declarations = ["add_subdirectory(boot)", "add_subdirectory(app)", "fly_finalize_application()",
+                        "fly_add_mcuboot_image(app_signed", "fly_add_firmware_image(default TARGETS fly_boot app_signed)",
+                        "fly_add_firmware_image(app-only TARGETS app_signed)"]
+        positions = [root.index(item) for item in declarations]
+        self.assertEqual(positions, sorted(positions))
+        self.assertNotIn("app_configure_firmware", root)
+        self.assertFalse((first / "mcuboot").exists())
+        guide = (first / "boot/README.md").read_text(encoding="utf-8")
         self.assertLess(overview.index("Back up board data"), overview.index("./build.sh make-img"))
-        for path in ("mcuboot/README.md", "board/include/board/boot.h", "board/include/board/update.h"):
+        for path in ("boot/README.md", "board/include/board/boot.h", "board/include/board/update.h"):
             self.assertIn(f"({path})", overview)
         self.assertIn("(app/biz/boot_confirm.c)", overview)
         self.assertIn("CONFIG_BOARD_UPDATE", overview)
-        self.assertFalse((first / "mcuboot/shell.md").exists())
+        self.assertFalse((first / "boot/shell.md").exists())
         for text in (overview, guide):
             self.assertNotIn("mcuboot.py", text)
             self.assertNotIn("fw_send.py", text)
@@ -318,7 +326,7 @@ class ProjectTests(unittest.TestCase):
         self.create("first", "--mcuboot", success=False)
         self.env["FLY_MCUBOOT_SIGNING_KEY"] = str(private)
         self.create("other", "--pack", BOOT, template="baremetal-nanosig")
-        self.assertEqual((first / "mcuboot/public.pem").read_text(), (self.root / "other/mcuboot/public.pem").read_text())
+        self.assertEqual((first / "boot/public.pem").read_text(), (self.root / "other/boot/public.pem").read_text())
         self.assertFalse((self.root / "other/.fly-dev-keys").exists())
         self.assertEqual(sha256(private.read_bytes()).digest(), digest)
         self.env["FLY_MCUBOOT_SIGNING_KEY"] = str(self.root / "missing.pem")

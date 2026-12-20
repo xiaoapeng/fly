@@ -20,15 +20,14 @@
   "config_default_overrides": [
     "CONFIG_PACKAGE_FREERTOS_TOTAL_HEAP_SIZE=16384"
   ],
-  "cmake": "mcuboot/project.cmake",
   "files": [
     {
-      "source": "project.cmake",
-      "destination": "mcuboot/project.cmake"
+      "source": "CMakeLists.txt",
+      "destination": "boot/CMakeLists.txt"
     },
     {
       "source": "README.md",
-      "destination": "mcuboot/README.md",
+      "destination": "boot/README.md",
       "before_build": "**The default MCUboot package contains BOOT and a signed APP.** Back up board data and the original signing key. Keep the private key out of version control. Check the flash layout and signing setup before continuing."
     }
   ]

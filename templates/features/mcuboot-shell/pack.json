@@ -25,7 +25,7 @@
     },
     {
       "source": "README.md",
-      "destination": "mcuboot/shell.md",
+      "destination": "boot/shell.md",
       "readme": "Send a signed image with `fw_send.py` over the RTT console."
     },
     {
