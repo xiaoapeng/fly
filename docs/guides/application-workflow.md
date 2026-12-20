@@ -110,6 +110,8 @@ cmake --build build/cmake
 
 在应用根目录运行 `./build.sh make-img` 即可构建并打包模板预设的 `default` 固件包。发布其他包时，把包名作为位置参数传入，例如 `./build.sh make-img app-release`。Windows 使用 `build.bat` 和相同的参数。
 
+普通 MCU 工程在应用根目录的 `CMakeLists.txt` 中设置 `FLY_APP_VERSION`，默认值为 `0.1.0`。修改三段数字后重新执行 `make-img`，核对清单中的 APP 版本。带 MCUboot 的工程见[签名 APP 和 BOOT 版本](mcuboot-workflow.md#同一次发布的交付方式)。
+
 FLY 原样归档每个分区的 BIN，包括供应商提供的文件。打包、导出和加载都使用相同的字节。固件名、分区版本、Git 提交和打包时间保存在 `manifest.json` 中。每个分区的 `bin` 记录文件路径、字节数和 SHA-256，可用来核对交付文件。
 
 要从模板创建能升级的双槽应用，请参阅 [创建带 MCUboot 的应用](mcuboot-workflow.md)。已有 MCUboot 的工程可以[显式签名 APP](../../package/mcuboot/README.md)。先声明签名目标，再用 `FIRMWARE_TARGETS "APP:0x10000:signed_app"` 引用它。这里的 `0x10000` 是示例槽起始地址，ELF 加载地址还要加上镜像头长度。版本与槽容量由签名目标提供。开发、生产和 OTA 均可直接使用归档里的 `APP.signed.bin`。重新导出签名归档时需要 imgtool 2.5.0 验签，无须私钥。普通工程无须配置签名工具。
@@ -213,7 +215,7 @@ fly_add_firmware_image(default
     IMAGE_NAME "${FLY_FIRMWARE_NAME}"
     CHIP "${FLY_BOARD_CHIP}"
     FIRMWARE_TARGETS
-        "APP:${FLY_FIRMWARE_VERSION}:${FLY_FLASH_ADDRESS}:${FLY_FLASH_SIZE}:${FLY_PACK_TARGET}"
+        "APP:${FLY_APP_VERSION}:${FLY_FLASH_ADDRESS}:${FLY_FLASH_SIZE}:${FLY_PACK_TARGET}"
         "BOOT:1.2.3:${BOOT_FLASH_ADDRESS}:${BOOT_FLASH_SIZE}:bootloader"
 )
 ```
@@ -227,7 +229,7 @@ fly_add_firmware_image(app-release
     IMAGE_NAME "${FLY_FIRMWARE_NAME}"
     CHIP "${FLY_BOARD_CHIP}"
     FIRMWARE_TARGETS
-        "APP:${FLY_FIRMWARE_VERSION}:${FLY_FLASH_ADDRESS}:${FLY_FLASH_SIZE}:${FLY_PACK_TARGET}"
+        "APP:${FLY_APP_VERSION}:${FLY_FLASH_ADDRESS}:${FLY_FLASH_SIZE}:${FLY_PACK_TARGET}"
 )
 fly_add_firmware_image(boot-release
     IMAGE_NAME "${FLY_FIRMWARE_NAME}"
@@ -251,7 +253,7 @@ fly_add_firmware_image(default
     IMAGE_NAME "${FLY_FIRMWARE_NAME}"
     CHIP "${FLY_BOARD_CHIP}"
     FIRMWARE_TARGETS
-        "APP:${FLY_FIRMWARE_VERSION}:${FLY_FLASH_ADDRESS}:${FLY_FLASH_SIZE}:${FLY_PACK_TARGET}"
+        "APP:${FLY_APP_VERSION}:${FLY_FLASH_ADDRESS}:${FLY_FLASH_SIZE}:${FLY_PACK_TARGET}"
     FIRMWARE_LIST
         "BOOT:1.2.3:${BOOT_FLASH_ADDRESS}:${BOOT_FLASH_SIZE}:${CMAKE_CURRENT_SOURCE_DIR}/vendor/bootloader.bin"
 )

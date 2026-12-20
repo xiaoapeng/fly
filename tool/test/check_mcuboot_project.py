@@ -201,7 +201,7 @@ def verify_generated_signed_project(root, env, template):
     _, _, app_only = signed_release(project, "app-only", (1, 0, 0, 0), secret, env)
     require(first_image == app_only, "Factory and APP-only archives did not reuse the same signature")
 
-    build(project, dict(env, FLY_MCUBOOT_VERSION="2.3.4+5"), "--no-export")
+    build(project, dict(env, FLY_APP_VERSION="2.3.4+5"), "--no-export")
     newest, _, next_image = signed_release(project, "default", (2, 3, 4, 5), secret, env)
     require(historical != newest and first_image != next_image and historical.read_bytes() == historical_manifest,
             "The new release replaced or reused the previous signed archive")
@@ -210,10 +210,27 @@ def verify_generated_signed_project(root, env, template):
     retained, _, retained_image = signed_release(project, "default", (2, 3, 4, 5), secret, env)
     require((retained, retained_image) == (newest, next_image),
             "Withdrawing the environment override changed the configured release")
-    run(["cmake", "-S", ".", "-B", "build/cmake", "-U", "FLY_MCUBOOT_VERSION"], cwd=project, env=env)
+    run(["cmake", "-S", ".", "-B", "build/cmake", "-U", "FLY_APP_VERSION"], cwd=project, env=env)
     build(project, env, "--no-export")
     signed_release(project, "default", (1, 0, 0, 0), secret, env)
     if template == TEMPLATES[0]:
+        cmake = project / "CMakeLists.txt"
+        original = cmake.read_text(encoding="utf-8")
+        updated = original.replace('set(FLY_APP_VERSION "1.0.0+0")', 'set(FLY_APP_VERSION "1.2.3+4")')
+        cmake.write_text(updated, encoding="utf-8")
+        build(project, env, "--no-export")
+        _, parts, signed = signed_release(project, "default", (1, 2, 3, 4), secret, env)
+        require(parts["BOOT"]["version"] == "v1.0.0", "APP version changed BOOT metadata")
+        cmake.write_text(updated.replace('set(FLY_BOOT_VERSION "1.0.0")', 'set(FLY_BOOT_VERSION "1.0.1")'),
+                         encoding="utf-8")
+        build(project, env, "--no-export")
+        _, parts, again = signed_release(project, "default", (1, 2, 3, 4), secret, env)
+        require(parts["BOOT"]["version"] == "v1.0.1" and signed == again,
+                "BOOT version edit changed the signed APP or failed to update BOOT metadata")
+        build(project, env, "app-only", "--no-export")
+        _, _, app_only = signed_release(project, "app-only", (1, 2, 3, 4), secret, env)
+        require(app_only == signed, "APP-only package ignored project version")
+        cmake.write_text(original, encoding="utf-8")
         verify_layout_overrides(project, env, secret)
 
     # Force historical export to recreate the provider ZIP without the private key.
@@ -301,7 +318,7 @@ def main():
     imgtool = str(Path(args.imgtool).resolve())
     env = dict(os.environ, FLY_GUIDANCE="0", FLY_MCUBOOT_IMGTOOL=imgtool)
     env.pop("FLY_MCUBOOT_SIGNING_KEY", None)
-    env.pop("FLY_MCUBOOT_VERSION", None)
+    env.pop("FLY_APP_VERSION", None)
     os.environ["FLY_MCUBOOT_IMGTOOL"] = imgtool
     with TemporaryDirectory(prefix="fly-mcuboot-project-") as scratch:
         root = Path(scratch).resolve()
