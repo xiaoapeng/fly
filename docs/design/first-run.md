@@ -539,7 +539,7 @@ Write firmware to the connected board using J-Link
 | M5　同 M2，另选 J-Link，无默认值 | 两条互相独立的运行路径，公共日志条件只解释一次 | 分别标注两个 `--via`。仿真后回放与实板后实时读取各指向对应工具 | 没有注明工具的 `flash-run`、擅自优先写实板 |
 | M6　同 M5，仅默认 `log=renode` | 仅日志标为默认 Renode | 运行仍显式选择。用户选择实板后给 `log --via jlink` | 推断运行也默认 Renode |
 | M7　`freertos-nanosig`，仅 Renode | FreeRTOS 应用任务入口、心跳源码和日志条件 | 可运行仿真并定位到实际业务文件 | 裸机主循环说明 |
-| M8　三个宿主目标分别配 `baremetal` | 原生编译，入口 `board/app_main.c`，正常输出 `boot ok` | 先 `build`，然后运行 `build/cmake/fly_app`，Windows 使用 `fly_app.exe` | 交叉工具链、`make-img`、烧录、固件 CRC |
+| M8　三个宿主目标分别配 `baremetal` | 原生编译，入口 `app/main.c`，正常输出 `boot ok` | 先 `build`，然后运行 `build/cmake/fly_app`，Windows 使用 `fly_app.exe` | 交叉工具链、`make-img`、烧录、固件 CRC |
 | M9　仅有运行能力的扩展工具 | 名称、已有动作帮助和查询入口 | 只在运行条件已核实时给出运行建议，无法核实时说明未验证 | 推断该工具拥有调试、回放或导出能力 |
 
 <a name="acceptance"></a>

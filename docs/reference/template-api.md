@@ -4,7 +4,7 @@
 
 ## 应用可调用的接口
 
-内置 MCU 模板从 `app/main.c` 启动。板级头文件位于生成工程的 `board/include/board/`，按职责引入，例如 `#include <board/log.h>`。宿主板卡改用 [`board/app_main.c`](../../templates/boards/host-linux-x64/app_main.c)，直接向终端输出。
+所有内置模板都从生成工程的 `app/main.c` 进入应用。宿主程序直接向终端输出。MCU 板级头文件位于 `board/include/board/`，按职责引入，例如 `#include <board/log.h>`。普通裸机只在选择启动确认能力时生成[试运行确认逻辑](../../templates/apps/baremetal/app/boot_main.c)。
 
 | 头文件 | 接口 | 调用时机和结果 |
 | --- | --- | --- |
@@ -79,7 +79,7 @@ FRDM-MCXN947 Core 0 的 [`storage`](../guides/application-workflow.md#配置应�
 
 | 提供方 | 调用方与时机 | 需要提供的内容 |
 | --- | --- | --- |
-| 板卡包 | 根 CMake 创建目标后加载板级脚本，调用 `fly_configure_board(target)` | MCU 板卡加入板级源码、头文件路径、芯片目标和链接脚本。脚本在根作用域设置 `FLY_FLASH_ADDRESS` 和 `FLY_FLASH_SIZE`，指定默认 APP 分区的起始地址和字节容量。宿主板卡设置 `FLY_BOARD_HOST` 和 `FLY_BOARD_APP_SOURCE`，切换入口并跳过固件打包 |
+| 板卡包 | 根 CMake 创建目标后加载板级脚本，调用 `fly_configure_board(target)` | MCU 板卡加入板级源码、头文件路径、芯片目标和链接脚本。脚本在根作用域设置 `FLY_FLASH_ADDRESS` 和 `FLY_FLASH_SIZE`，指定默认 APP 分区的起始地址和字节容量。宿主板卡校验平台和编译目标，设置 `FLY_BOARD_HOST` 跳过固件打包。应用入口由 APP 包提供 |
 | `board/timebase` 板卡 | 板卡引入 [`timebase.cmake`](../../templates/boards/shared/cortex-m-timebase/timebase.cmake) | 裸机调度器下为固件目标链接静态时基库，要求正整数 `FLY_BOARD_CLOCK_HZ`。引用时间接口时才引入 SysTick 处理函数。FreeRTOS 不公开时间接口，也不编译时基库 |
 | 日志支持包 | 板卡配置之后，根 CMake 按 `log_sink.enabled_by` 选择实现 | `firmware/log-sink` 和 `log_sink` 配套声明。启用一个时链接其目标，启用多个时配置失败。[RTT 示例](../../templates/logging/rtt/pack.json) |
 | APP 包 | 骨架登记入口后加载 APP 可选的 `cmake` 脚本 | 补充业务源码、头文件路径和额外链接目标。随后根 CMake 调用 `fly_link_package_libraries()` 链接[已启用的组件](../contributing/add-sdk-package.md) |

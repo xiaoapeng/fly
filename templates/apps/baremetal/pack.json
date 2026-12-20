@@ -18,7 +18,20 @@
     },
     {
       "source": "app/main.c",
-      "destination": "app/main.c"
+      "destination": "app/main.c",
+      "if_target_kind": "mcu",
+      "unless_provided": "firmware/boot"
+    },
+    {
+      "source": "app/boot_main.c",
+      "destination": "app/main.c",
+      "if_target_kind": "mcu",
+      "if_provided": "firmware/boot"
+    },
+    {
+      "source": "app/host_main.c",
+      "destination": "app/main.c",
+      "if_target_kind": "host"
     }
   ],
   "provides": [

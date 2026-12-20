@@ -152,14 +152,14 @@ def quick_start(composition, host_system, shells):
 
 
 def application(composition, project, host):
-    """入口由 APP 或宿主板卡决定。每个包只为自己安装的文件提供导航。"""
+    """入口归 APP，宿主板卡只提供本机运行说明。"""
     result = ["## Where to make changes"]
-    owner = composition.board if host else composition.app
-    readme = owner.data.get("readme", {})
-    entry = readme.get("entry", "board/app_main.c" if host else "app/main.c")
+    readme = composition.app.data.get("readme", {})
+    entry = readme.get("entry", "app/main.c")
+    description = composition.board.data.get("readme", {}) if host else readme
     paths = []
     if (project / entry).is_file():
-        paths.append(f"{path_link(entry)} — {readme.get('description', 'Application entry point.')}")
+        paths.append(f"{path_link(entry)} — {description.get('description', 'Application entry point.')}")
     if not host and (project / "app/biz").is_dir():
         paths.append(f"{path_link('app/biz/')} — Add business modules here.")
     paths.append(f"{path_link('app/CMakeLists.txt')} — Register new source files with "

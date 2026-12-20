@@ -36,7 +36,10 @@ resolver_spec.loader.exec_module(resolver)
 
 class HostDoctorRegressionTests(unittest.TestCase):
     def test_cmake_version_timeout_preserves_host_build_and_startup_results(self):
-        project = SDK / 'test-host-application'
+        location = tempfile.TemporaryDirectory()
+        self.addCleanup(location.cleanup)
+        project = Path(location.name)
+        (project / 'app').mkdir()
         error = '[UNVERIFIED] CMake: cmake did not respond before its probe deadline'
         executable = project / ('build/cmake/fly_app.exe' if os.name == 'nt' else 'build/cmake/fly_app')
         for build_failed in (False, True):
@@ -48,7 +51,8 @@ class HostDoctorRegressionTests(unittest.TestCase):
                     (2 if build_failed else 0, 'test build output'),
                 ]
                 if not build_failed:
-                    results.append((0, 'boot ok\n'))
+                    (project / 'app/main.c').write_text('puts("boot ok");', encoding='utf-8')
+                    results.extend([(0, 'boot ok\n'), (0, 'test rebuild output'), (0, 'edited app/main.c\n')])
                 completed = [subprocess.CompletedProcess([], status, text) for status, text in results]
                 output = StringIO()
                 with patch.object(standalone.subprocess, 'run', side_effect=completed) as run, \
@@ -63,6 +67,7 @@ class HostDoctorRegressionTests(unittest.TestCase):
                 else:
                     self.assertIn('Debug compile and link PASS', output.getvalue())
                     self.assertIn('native executable startup PASS', output.getvalue())
+                    self.assertIn('incremental app/main.c edit PASS', output.getvalue())
                     self.assertEqual(run.call_args.args[0], [str(executable)])
 
 

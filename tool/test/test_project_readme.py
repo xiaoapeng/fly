@@ -146,7 +146,9 @@ class ProjectReadmeTests(unittest.TestCase):
         for board in ("host-linux-x64", "host-macos-arm64", "host-windows-x64"):
             with self.subTest(board=board):
                 readme = self.generate(board=f"board/{board}")
-                self.assertIn("board/app_main.c", readme)
+                self.assertIn("(app/main.c)", readme)
+                self.assertNotIn("board/app_main.c", readme)
+                self.assertIn("prints to the terminal", readme)
                 self.assertIn("expect `boot ok`", readme)
                 if "windows" in board:
                     self.assertIn(r"build.bat build && build\cmake\fly_app.exe", readme)

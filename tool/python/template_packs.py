@@ -277,7 +277,10 @@ def validate_actions(data, path):
 def validate_readme(data, path):
     readme = data["readme"]
     kind = data["kind"]
-    if kind in ("board", "app"):
+    if kind == "board":
+        fields(readme, path, "readme", ("description",))
+        require(text(readme["description"]), path, "Invalid board readme description")
+    elif kind == "app":
         fields(readme, path, "readme", ("entry", "description"))
         require(valid_relpath(readme["entry"]) and text(readme["description"]),
                 path, "Invalid readme entry or description")
@@ -325,9 +328,13 @@ def read_pack(path):
         owner = {"board": "board", "cpu": "board", "app": "app"}.get(namespace, kind)
         require(owner == kind, path, f"{kind} pack cannot provide {capability!r}")
     for item in array(data["files"], path, "files", lambda value: isinstance(value, dict)):
-        fields(item, path, "file", ("source", "destination"), ("readme", "before_build", "if_provided"))
-        if "if_provided" in item:
-            require(matches(CAPABILITY, item["if_provided"]), path, "Invalid file capability")
+        fields(item, path, "file", ("source", "destination"),
+               ("readme", "before_build", "if_provided", "unless_provided", "if_target_kind"))
+        if "if_target_kind" in item:
+            require(item["if_target_kind"] in ("host", "mcu"), path, "Invalid file target kind")
+        for key in ("if_provided", "unless_provided"):
+            if key in item:
+                require(matches(CAPABILITY, item[key]), path, "Invalid file capability")
         for key in ("source", "destination"):
             require(valid_relpath(item[key]), path, f"Invalid file {key}: {item[key]!r}")
         for key in ("readme", "before_build"):
@@ -460,10 +467,13 @@ def check_file_references(pack):
     return paths
 
 
-def _select_files(pack, available):
+def _select_files(pack, available, target_kind):
     """Resolve optional files once for placement, README links and installed-project checks."""
     files = pack.data["files"]
-    selected = [item for item in files if "if_provided" not in item or item["if_provided"] in available]
+    selected = [item for item in files
+                if item.get("if_target_kind", target_kind) == target_kind
+                and ("if_provided" not in item or item["if_provided"] in available)
+                and item.get("unless_provided") not in available]
     if len(selected) == len(files):
         return pack
     return Pack(pack.path, dict(pack.data, files=selected))
@@ -474,12 +484,14 @@ def compose(get_pack, selection, defaults):
     require(isinstance(defaults, dict), "fly.project.json", "defaults must be an object")
     packs = dependency_order(get_pack, selection)
     available = {capability for pack in packs for capability in pack.data.get("provides", [])}
-    packs = tuple(_select_files(pack, available) for pack in packs)
-    selected = {pack.id: pack for pack in packs}
     by_kind = {kind: [pack for pack in packs if pack.kind == kind] for kind in ("board", "app")}
     require(all(len(items) == 1 and items[0].id in selection for items in by_kind.values()), "fly.project.json",
             "Select exactly one board and one app explicitly")
     board, app = by_kind["board"][0], by_kind["app"][0]
+    target_kind = board.data["board"]["target_kind"]
+    packs = tuple(_select_files(pack, available, target_kind) for pack in packs)
+    selected = {pack.id: pack for pack in packs}
+    board, app = selected[board.id], selected[app.id]
     require(all(selected[pack_id].kind != "support" or selected[pack_id].selectable
                 for pack_id in selection), "fly.project.json",
             "Support packs are selected by dependency")

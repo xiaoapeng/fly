@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from types import SimpleNamespace
 from unittest.mock import patch
 from zipfile import ZipFile
@@ -25,7 +26,7 @@ from arch_registry import discover as discover_architectures, resolve_board
 from build import BuildPaths, get_cmake_cache_value, run_menuconfig
 from firmware_payload import find_payload_zip
 from project_new import project_name_from_path, select_interactively, write_menu
-from template_packs import IncompatiblePacks, discover as discover_packs, from_registry
+from template_packs import IncompatiblePacks, discover as discover_packs, from_registry, load_project
 
 
 FRDM_BOARD = "frdm-mcxn947-core0"
@@ -197,9 +198,8 @@ def generate(sdk, project, name, board, template, *pack_options):
         raise RuntimeError(f"{project.name} coupled the application skeleton to a specific tool")
     if "fly_add_firmware_image(" not in cmake or "fly_add_firmware_payload(" in cmake:
         raise RuntimeError(f"{project.name} must declare its firmware with fly_add_firmware_image()")
-    for item in template_manifest(sdk, template)["files"]:
-        if not (project / item["destination"]).is_file():
-            raise RuntimeError(f"{project.name} is missing {item['destination']}")
+    # 只校验当前组合应安装的文件，避免要求所有入口变体同时存在。
+    load_project(project)
 
     misplaced_headers = sorted(header.name for header in (project / "app").glob("*.h"))
     if misplaced_headers:
@@ -652,9 +652,10 @@ def check_frdm_board_api(project, template, *, rtt):
 
     # 普通裸机也编译时基库，只有调用接口时才链接进固件。
     sources = [(Path(item["directory"]) / item["file"]).resolve() for item in commands]
-    for name, expected in (("reset.c", 1), ("time.c", int(template != "freertos-nanosig"))):
-        if sources.count((project / "board" / name).resolve()) != expected:
-            raise RuntimeError(f"{project.name} expected {expected} compile commands for board/{name}")
+    for name, expected in (("app/main.c", 1), ("board/reset.c", 1),
+                           ("board/time.c", int(template != "freertos-nanosig"))):
+        if sources.count((project / name).resolve()) != expected:
+            raise RuntimeError(f"{project.name} expected {expected} compile commands for {name}")
 
 
 def check_frdm_log_switch(project, build_type):
@@ -783,6 +784,17 @@ def check_generated_config(sdk, workspace, board, template):
     name = f"{board['id']}-{template}"
     project = workspace / name
     generate(sdk, project, project_name_from_path(project), board["id"], template)
+    if template in FRDM_SMOKES:
+        entries = []
+        for folder in ("app", "board"):
+            for path in (project / folder).rglob("*.c"):
+                source = path.read_text(encoding="utf-8")
+                if re.search(r"^\s*int\s+main\s*\([^)]*\)\s*\{", source, re.M):
+                    entries.append(path.relative_to(project).as_posix())
+                if folder == "app" and "board_boot_confirm(" in source:
+                    raise RuntimeError(f"{name} generated trial confirmation in {path} without BOOT")
+        if entries != ["app/main.c"]:
+            raise RuntimeError(f"{name} expected a single entry at app/main.c, got {entries}")
     selected = json.loads((project / "fly.project.json").read_text(encoding="utf-8"))
     if selected["packs"] != [f"board/{board['id']}", f"app/{template}"]:
         raise RuntimeError(f"{name} got tool packs without selecting them")
@@ -1192,19 +1204,30 @@ def check_host_project(sdk, project, template, build_type):
         run(entrypoint(project, "build", "build", build_type, "-j", "2"), project)
         check_build_outputs(sdk, project, host=True)
 
-    def startup():
+    def startup(expected_log):
         executable = project / "build/cmake" / ("fly_app.exe" if os.name == "nt" else "fly_app")
         output = run([str(executable)], project, timeout=15)
-        expected_log = template_manifest(sdk, template)["app"]["expected_log"]
         lines = output.splitlines()
         if any(message not in lines for message in expected_log):
             raise RuntimeError(f"{project.name} did not emit its expected startup log {expected_log!r}:\n{output}")
+
+    def edit_entry():
+        main = project / "app/main.c"
+        marker = "edited app/main.c"
+        # macOS 自带的 Make 只比较整秒时间戳，同一秒内修改源码可能跳过重编。
+        if sys.platform == "darwin":
+            time.sleep(1)
+        main.write_text(main.read_text(encoding="utf-8").replace("boot ok", marker), encoding="utf-8")
+        build()
+        startup([marker])
 
     for directory, launcher in ((sdk, "fly"), (project, "build")):
         check(f"{launcher} doctor help", check_help, directory, launcher)
     check("native doctor", diagnose)
     if check(f"{build_type} compile and link", build):
-        check("native executable startup", startup)
+        check("native executable startup", startup, template_manifest(sdk, template)["app"]["expected_log"])
+        if template == "baremetal":
+            check("incremental app/main.c edit", edit_entry)
     else:
         print(f"{project.name}: native executable startup SKIP (build failed)", flush=True)
     return failures
