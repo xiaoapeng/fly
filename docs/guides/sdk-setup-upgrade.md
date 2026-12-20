@@ -40,7 +40,7 @@ Windows 运行 `build.bat setup` 和 `build.bat build Debug`。`setup` 将锁定
 
 如果应用仍有 `tool/`，升级到使用 `tools/` 的 SDK 时需要同步更新工程副本。先保存自定义文件，用目标 SDK 在临时目录生成相同组合的工程。MCUboot 工程沿用原签名密钥。
 
-1. 将工程的 `tool/` 改为 `tools/`。已有同名目录时逐项合并。对照新工程同步 `build.sh`、`build.bat`、根 `CMakeLists.txt`、`tools/cmake/`、`tools/python/`、`tools/packs/` 及随附工具脚本，保留项目设置。
+1. 将工程的 `tool/` 改为 `tools/`。已有同名目录时逐项合并。对照新工程同步 `build.sh`、`build.bat`、根 `CMakeLists.txt` 和 `Kconfig`、`tools/cmake/`、`tools/python/`、`tools/packs/` 及随附工具脚本。根 `Kconfig` 应加载 `$(FLY_SDK_DIR)/packages/Kconfig`。FRDM-MCXN947 还要同步 `board/board.cmake`，启用 MCUboot Shell 时同步 `fw_send.py`。保留项目设置和私钥忽略规则。
 2. 更新自定义脚本、IDE 和 CI 中的路径。例如把根 CMake 的 `tool/ota.py` 改为 `tools/ota.py`。保留包 ID，安装后的 J-Link 清单路径是 `tools/packs/tool/jlink/pack.json`。离线 ZIP 内的 `tool/jlink/` 继续由导出器管理。
 3. 如有直接引用 SDK 内部路径的脚本，按[目录对照表](../design/template-evolution.md#阶段-7-统一-sdk-与生成工程的目录命名)更新。移开旧构建目录，按上面的升级步骤同步锁定版本并重新配置。运行 `./build.sh doctor` 或 `build.bat doctor`，核对所选工具，再构建并检查发布包中的自定义附件。
 
