@@ -38,12 +38,13 @@ Windows 运行 `build.bat setup` 和 `build.bat build Debug`。`setup` 将锁定
 
 ### 同步 CMake 工程骨架
 
-用目标 SDK 在临时目录生成同板卡、同 APP 模板、同功能和同工具组合的新工程。若原根 `CMakeLists.txt` 仍直接生成 `fly-packs.cmake`，升级到由 SDK 装配的版本时需要一次性迁移。单改 `fly.lock` 会留下旧装配逻辑。
+用目标 SDK 在临时目录生成同板卡、同 APP 模板、同功能和同工具组合的新工程。MCUboot 工程在生成前通过 `FLY_MCUBOOT_SIGNING_KEY` 选择原私钥。若原根 `CMakeLists.txt` 仍直接生成 `fly-packs.cmake`，或由 SDK 在 `fly_finalize_application()` 内自动打包，升级到由 SDK 装配的版本时需要一次性迁移。单改 `fly.lock` 会留下旧装配逻辑。
 
-1. 以新工程的根 `CMakeLists.txt` 为基准，合并原项目名、编译参数、LTO、应用警告、固件名称和版本。保留自己的业务源码、配置和密钥。
-2. 对照新工程的 `app/CMakeLists.txt` 保留业务源码和头文件目录。自定义目标放在引入 `fly-sdk.cmake` 后，按[固件分区示例](application-workflow.md#配置固件分区)迁移自定义发布声明。根目录最后保留一次 `fly_finalize_application()`。
-3. 移除原根目录手写的清单转换、板卡和支持包装配、组件链接、符号处理及工具注册。确认自定义内容已迁出后删除旧 `tool/cmake/app-tools.cmake`，保留解析 SDK 的 `tool/cmake/app-sdk.cmake`。
-4. 更新锁定提交并切换 SDK 后，按[工程装配顺序](../../templates/README.md#工程装配)核对构建和工具动作。MCU 工程重新打包，检查清单中的分区和版本。以后 SDK 内部装配流程的修复随锁定版本更新，应用已复制的板卡和功能包仍需按变更内容单独合并。
+1. 以新工程的根 `CMakeLists.txt` 为基准，合并原项目名、编译参数、LTO、固件名称和版本。将 `APP_WARNING_OPTIONS` 迁入 `PROJECT_WARNING_OPTIONS`，核对自研的板卡和 SDK 代码也能使用这些选项。保留自己的业务源码、配置和密钥。
+2. 对照新工程的 `app/CMakeLists.txt` 保留业务源码和头文件目录。引入 `fly-sdk.cmake` 并添加子目录后调用一次 `fly_finalize_application()`。把旧 `app_configure_firmware()` 内的发布声明移到调用之后，移除函数包装。普通 MCU 可用 `TARGETS fly_app`，自定义地址和外部 BIN 沿用[显式分区声明](application-workflow.md#配置固件分区)。宿主无需添加发布声明。
+3. MCUboot 工程对照[启动与发布目标](mcuboot-workflow.md#查看启动与发布目标)，同步新工程的 `boot/` 和 `tool/packs/support/mcuboot/pack.json`。使用 Shell 时同步 `tool/packs/support/mcuboot-shell/pack.json` 和 `boot/shell.md`，更新 README 中的链接。把旧 `mcuboot/project.cmake` 的自定义构建逻辑迁入 `boot/CMakeLists.txt`，签名和组包保留在根目录。核对 `boot/public.pem` 与旧 `mcuboot/public.pem` 对应同一把密钥，再移除旧入口。更新脚本中的公钥路径，保留原私钥。
+4. 移除原根目录手写的清单转换、板卡和支持包装配、组件链接、符号处理及工具注册。确认自定义内容已迁出后删除旧 `tool/cmake/app-tools.cmake`，保留解析 SDK 的 `tool/cmake/app-sdk.cmake`。
+5. 更新锁定提交并切换 SDK 后，按[工程装配顺序](../../templates/README.md#工程装配)核对构建和工具动作。MCU 工程重新打包，检查清单中的分区和版本。以后 SDK 内部装配流程的修复随锁定版本更新，应用已复制的板卡和功能包仍需按变更内容单独合并。
 
 自定义板卡的 `fly_configure_board()` 现在由 SDK 调用。函数内用 `CMAKE_CURRENT_FUNCTION_LIST_DIR` 定位函数定义文件所在目录，用 `FLY_WORKSPACE_DIR` 定位应用根目录。`CMAKE_CURRENT_LIST_DIR` 会随调用位置变化。
 
@@ -53,7 +54,7 @@ Windows 运行 `build.bat setup` 和 `build.bat build Debug`。`setup` 将锁定
 
 ### 更新固件包声明
 
-**发布版本**　对照新工程同步根 `CMakeLists.txt`。普通 MCU 工程把原 `FLY_FIRMWARE_VERSION` 迁至 `FLY_APP_VERSION`。MCUboot 工程还需同步 `mcuboot/project.cmake`，将原签名版本 `FLY_MCUBOOT_VERSION` 及 CI 中的同名环境变量改为 `FLY_APP_VERSION`，将原 BOOT 分区的发布版本填入 `FLY_BOOT_VERSION`。保留自己的版本号和原签名密钥，重新打包后核对[分区版本和签名](mcuboot-workflow.md#同一次发布的交付方式)。
+**发布版本**　对照新工程同步根 `CMakeLists.txt`。普通 MCU 工程把原 `FLY_FIRMWARE_VERSION` 迁至 `FLY_APP_VERSION`。MCUboot 工程将原签名版本 `FLY_MCUBOOT_VERSION` 及 CI 中的同名环境变量改为 `FLY_APP_VERSION`，将原 BOOT 分区的发布版本填入 `FLY_BOOT_VERSION`。保留自己的版本号和原签名密钥，重新打包后核对[分区版本和签名](mcuboot-workflow.md#同一次发布的交付方式)。
 
 **发布目录**　先保存需要的历史 ZIP，更新自动化脚本中的[清单路径](application-workflow.md#打包固件)。使用 J-Link 的工程还需[同步离线导出脚本](#同步-j-link-离线导出)。重新运行 `make-img`，按输出的清单路径重新绑定调试器。需要固定版本时，绑定独立解压目录中的清单。
 

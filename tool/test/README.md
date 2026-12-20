@@ -26,7 +26,7 @@ python3 tool/test/check_standalone_projects.py --matrix config
 | `--sdk-setup-only` | 验证独立 Git 工程的 SDK 安装、版本更新和应用启动脚本 | 无 |
 | `--image-links-only` | 验证固件包目录的符号链接或 Windows 目录联接 | 无 |
 
-在有 ARM 工具链的环境运行 `python3 tool/test/check_compile_options.py`，核对 STM32F103x6 与 FRDM-MCXN947 的 Debug、Release、MinSizeRel 的优化等级、调试信息、断言宏、LTO 和显式覆盖选项。该检查读取编译数据库，不依赖链接成功。
+在有 ARM 工具链的环境运行 `python3 tool/test/check_compile_options.py`，核对 STM32F103x6 与 FRDM-MCXN947 的 Debug、Release、MinSizeRel 的优化等级、调试信息、断言宏、LTO 和显式覆盖选项。该检查读取编译数据库，不依赖链接成功。核对 `PROJECT_WARNING_OPTIONS` 更改和清空后，业务和板卡源码随设置变化，NanoSig 和 FreeRTOS 内核保留各自的警告设置。
 
 ARM 和 Renode 矩阵先按请求的构建类型执行。仅当 STM32F103x6 的 FreeRTOS + NanoSig 示例在 Debug 或 Release 出现单独的 Flash 容量错误时，报告超限字节数，再独立验证 MinSizeRel。后者通过只代表 MinSizeRel 可用。用户工程的构建命令不会自动重试。
 
@@ -67,10 +67,10 @@ python3 tool/test/check_standalone_projects.py --matrix renode --build-type MinS
 
 ## 固件包验收
 
-改打包或布局时，在新生成的应用中运行 `./build.sh make-img <包名>`。有 `default` 包时可省略包名。按本次输出定位 `manifest.json`，逐项检查第 3 版清单的 `partitions`。
+改打包或布局时，对照[普通 MCU 与自定义分区](../../docs/guides/application-workflow.md#配置固件分区)和 [MCUboot 发布目标](../../docs/guides/mcuboot-workflow.md#查看启动与发布目标)，在新生成的应用中运行 `./build.sh make-img <包名>`。有 `default` 包时可省略包名。按本次输出定位 `manifest.json`，逐项检查第 3 版清单的 `partitions`。
 
 1. **地址与容量**　将 `address`、`capacity` 与[分区声明](../../docs/guides/application-workflow.md#配置固件分区)及链接布局核对。分区互不重叠，`bin.size` 不超过容量。MCUboot 签名 APP 的 ELF 加载地址等于槽起始地址加镜像头长度。
-2. **归档字节**　按 `bin.path` 读取文件，实测长度和 SHA-256 应分别等于 `bin.size` 和 `bin.sha256`。普通分区逐字节对比构建生成的 BIN 或外部原件，签名 APP 对比签名工具的输出。
+2. **归档字节**　普通 MCU 的 `default` 只含 `fly_app`。MCUboot 的 `default` 包含 `fly_boot` 和 `app_signed`，`app-only` 只含 `app_signed`。按 `bin.path` 读取文件，实测长度和 SHA-256 应分别等于 `bin.size` 和 `bin.sha256`。普通分区逐字节对比构建生成的 BIN 或外部原件，签名 APP 对比签名工具的输出。
 3. **发布文件**　核对 ZIP 中的 BIN 和配套符号与归档一致。用 `./build.sh make-img --artifact <清单路径>` 复验该归档。涉及 MCUboot 时，继续检查[签名与无私钥导出](#mcuboot-生成构建和发布包)。
 
 <a name="quick-start"></a>
