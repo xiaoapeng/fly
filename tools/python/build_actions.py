@@ -232,15 +232,13 @@ def execute(paths, args, *, cache, configure, build_target, started=None):
         return
     if args.list:
         if command == 'make-img':
-            with build_tree_lock(paths.project):
-                configure(paths, build_type, query=True)
-                images = sorted(_sdk_packages(paths, cache), key=lambda item: (item != 'default', item))
-                print('Firmware images')
-                if not images:
-                    print('  No firmware images registered.')
-                for image in images:
-                    parts = cache(paths.cmake, f'FLY_FIRMWARE_IMAGE_PARTITIONS_{image}') or ''
-                    print(f'  {image}  {parts.replace(";", " + ")}')
+            images = sorted(_sdk_packages(paths, cache), key=lambda item: (item != 'default', item))
+            print('Firmware images')
+            if not images:
+                print('  No firmware images registered.')
+            for image in images:
+                parts = cache(paths.cmake, f'FLY_FIRMWARE_IMAGE_PARTITIONS_{image}') or ''
+                print(f'  {image}  {parts.replace(";", " + ")}')
             if not args.target and images:
                 target = images[0]
             if target not in images:
