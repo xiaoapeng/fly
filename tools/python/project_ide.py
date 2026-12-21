@@ -209,13 +209,14 @@ def main():
     parser.add_argument('--project', required=True, type=Path)
     parser.add_argument('--build-dir', required=True, type=Path)
     parser.add_argument('--gdb')
+    parser.add_argument('--automatic', action='store_true')
     args = parser.parse_args()
     try:
         write_debug_configs(args.project.resolve(), Path(__file__).resolve().parents[2], args.build_dir,
                             args.gdb)
     except (OSError, ValueError) as error:
         print(f'FLY VS Code: {error}', file=sys.stderr)
-        return 1
+        return 0 if args.automatic else 1
     return 0
 
 

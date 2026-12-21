@@ -94,6 +94,32 @@ class ActionContracts(unittest.TestCase):
         self.assertNotEqual(rules, new_rules)
         self.assertNotEqual(symbols, new_symbols)
 
+    @unittest.skipUnless(shutil.which('cmake'), 'CMake is required')
+    def test_generated_index_uses_actual_elf_path(self):
+        from project_actions import read_build_outputs, write_index
+
+        build = self.root / "build with spaces"
+        build.mkdir()
+        # 清单文本中可能包含生成表达式的字面量，不能交给 CMake 求值。
+        pack = self.root / "tools/packs/tool/dummy/pack.json"
+        metadata = read_json(pack)
+        metadata["actions"][0]["help"] = "Example $<CONFIG>"
+        write_json(pack, metadata)
+        composition = Dispatcher(self.root, self.dispatch.sdk).composition
+        write_index(self.root, build, "Release", "my-app.v2")
+        (self.root / "CMakeLists.txt").write_text("""
+cmake_minimum_required(VERSION 3.21)
+project(fixture NONE)
+add_executable(my-app.v2 IMPORTED)
+set_target_properties(my-app.v2 PROPERTIES
+    IMPORTED_LOCATION "${CMAKE_BINARY_DIR}/custom firmware.elf")
+file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/actions.json" INPUT "${CMAKE_BINARY_DIR}/actions.json.in")
+""", encoding="utf-8")
+        subprocess.run(["cmake", "-S", self.root, "-B", build, "-DCMAKE_BUILD_TYPE=Release"],
+                       check=True, capture_output=True)
+        self.assertEqual(read_build_outputs(composition, build, "Release"),
+                         (build / "custom firmware.elf", build / "my-app.v2.debug"))
+
     def test_action_index_tracks_build_directory_and_configuration(self):
         from build import BuildPaths, action_index_changed
         from project_actions import project_fingerprints, write_index
