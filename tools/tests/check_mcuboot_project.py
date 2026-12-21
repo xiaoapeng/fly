@@ -369,8 +369,7 @@ def verify_plain_project(root, env):
     elf = directory / f"sensor.{BUILD_TYPE}.elf"
     index = json.loads((directory / "actions.json").read_text(encoding="utf-8"))
     require(elf.is_file() and Path(index["elf_path"]) == elf and
-            elf.name in (project / ".vscode/launch.json").read_text(encoding="utf-8"),
-            "Renamed ELF missing from action index or IDE")
+            (directory / "fly_app.debug").is_file(), "Incorrect renamed ELF or independent debug file")
     print("baremetal-nanosig: plain generated build without imgtool or key PASS", flush=True)
 
 

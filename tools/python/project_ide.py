@@ -114,7 +114,7 @@ def write_debug_configs(project, sdk, build_dir, gdb_hint):
     # 多个 CMake 构建目录共享一份 IDE 配置。默认构建已配置时，其他目录只写自己的动作索引。
     default = project / 'build/cmake'
     if build_dir.resolve() != default.resolve() and (default / 'actions.json').is_file():
-        return
+        return True
     vscode = project / '.vscode'
     index = read_json(build_dir / 'actions.json')
     build_type = index['build_type']
@@ -141,6 +141,7 @@ def write_debug_configs(project, sdk, build_dir, gdb_hint):
     except (OSError, ValueError) as error:
         external_address = None
         print(f'FLY: Invalid external debug endpoint: {error}', file=sys.stderr)
+    complete = True
     configs = []
     tasks = []
     used_ports = set()
@@ -166,6 +167,7 @@ def write_debug_configs(project, sdk, build_dir, gdb_hint):
                     input_data = {'kind': 'build', 'elf_path': str(elf), 'debug_file_path': str(build_debug_file)}
                 dispatcher.require_tools(action, target, profile['input'], profile)
             except (ActionError, OSError) as error:
+                complete = False
                 print(f'FLY: Skipped {provider}/{profile["id"]}: {error}', file=sys.stderr)
                 continue
             digest = sha256(f'{project}|{provider}|{profile["id"]}'.encode()).hexdigest()
@@ -187,6 +189,7 @@ def write_debug_configs(project, sdk, build_dir, gdb_hint):
             try:
                 launch, profile_tasks = _configuration(dispatcher, profile, provider, binding, label, address)
             except (OSError, ValueError) as error:
+                complete = False
                 print(f'FLY: Skipped {provider}/{profile["id"]}: {error}', file=sys.stderr)
                 continue
             configs.append(launch)
@@ -199,6 +202,7 @@ def write_debug_configs(project, sdk, build_dir, gdb_hint):
     if configs or (vscode / 'launch.json').is_file():
         write_owned_entries(vscode / 'launch.json', '0.2.0', 'configurations', 'name',
                             configs, owners, 'debug-launch')
+    return complete
 
 
 def main():
@@ -212,10 +216,10 @@ def main():
     parser.add_argument('--stamp', type=Path)
     args = parser.parse_args()
     try:
-        write_debug_configs(args.project.resolve(), Path(__file__).resolve().parents[2], args.build_dir,
-                            args.gdb)
+        complete = write_debug_configs(args.project.resolve(), Path(__file__).resolve().parents[2],
+                                       args.build_dir, args.gdb)
         # 自动刷新失败时保留重试机会，不阻止固件构建。
-        if args.stamp:
+        if args.stamp and complete:
             args.stamp.touch()
     except (OSError, ValueError) as error:
         print(f'FLY VS Code: {error}', file=sys.stderr)
