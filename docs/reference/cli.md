@@ -66,7 +66,11 @@
 ./build.sh make-img
 ```
 
-`components` 和 `make-img --list` 都会重新配置当前构建目录，首次运行可能需要下载依赖。两者均不编译、不生成发布包、不连接设备。查询时显式指定 `make-img --list --build-type Debug` 会让后续省略构建类型的命令沿用 Debug。只想离线查看选包和工具状态时，运行 `capabilities`。
+`components` 和 `make-img --list` 都会运行 CMake 配置，首次运行可能需要下载依赖。两者均不编译、不生成发布包、不连接设备。只想离线查看选包和工具状态时，运行 `capabilities`。
+
+- 已配置的工程默认沿用当前构建类型、缓存选项和发布版本。查询期间的 `FLY_APP_VERSION` 环境变量不会覆盖已保存的版本。
+- 尚未配置工程或查询另一种构建类型时，命令在临时目录里按当前 Kconfig 和工程默认值配置。例如在 Release 工程里运行 `make-img --list --build-type Debug`，不会带入 Release 构建目录中的 `-D` 选项，也不会改变下次构建类型。
+- 工程或 SDK 路径变化时，查询会停止并保留缓存。请先确认 SDK 选择并记下需保留的 `-D` 选项，再显式重新配置或构建。
 
 旧的 `rttlog` 已弃用，请用 `log`。
 

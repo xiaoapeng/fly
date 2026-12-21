@@ -5,12 +5,13 @@ import platform
 import shutil
 import subprocess
 import sys
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
 
-from action_protocol import ActionError
+from action_protocol import ActionError, KEY_PATTERN, string
 from arch_registry import for_board, validate_choice
 from build_environment import configure_cli_output, prepare_python
 from build_actions import MissingPackageTarget, add_commands, execute as execute_action
@@ -33,6 +34,7 @@ BOOTSTRAP_SECONDS = '_FLY_BOOTSTRAP_SECONDS'
 class BuildPaths:
     sdk: Path
     project: Path
+    query_dir: Path = None
 
     @property
     def output(self):
@@ -40,7 +42,7 @@ class BuildPaths:
 
     @property
     def cmake(self):
-        return self.output / 'cmake'
+        return self.query_dir or self.output / 'cmake'
 
     @property
     def generated(self):
@@ -233,7 +235,7 @@ def require_cmake():
         raise ValueError('cmake not installed. Please install cmake first.')
 
 
-def run_cmake(paths, command, *, output=None, guided=False, receipt=None, defer_vscode=False, quiet=False):
+def run_cmake(paths, command, *, output=None, guided=False, receipt=None, defer_vscode=False, query=False):
     # Reconfigure and build with the SDK that launched this command, without
     # persisting an explicit CMake override.
     sdk = paths.sdk.as_posix()
@@ -248,7 +250,11 @@ def run_cmake(paths, command, *, output=None, guided=False, receipt=None, defer_
         env[PACKAGE_RECEIPT] = str(receipt)
     if guided:
         env['FLY_INTERACTIVE_BUILD'] = '1'
-    if quiet:
+    if query:
+        # 查询沿用之前保存的发布版本，不把当前终端的临时覆盖写入缓存。
+        version_key = get_cmake_cache_value(paths.cmake, 'FLY_RELEASE_VERSION_ENV')
+        if version_key:
+            env.pop(version_key, None)
         # 查询只展示结果和警告，配置失败时保留完整的标准输出。
         result = subprocess.run(command, cwd=paths.project, env=env, stdout=subprocess.PIPE,
                                 text=True, errors='replace')
@@ -328,12 +334,13 @@ def configure_project(paths, build_type=None, *, force=False, guided=False, defe
     if configure:
         # 首次配置就记录自定义目标，避免首次打包重新求值应用的环境变量。
         request_package_targets(paths.cmake)
-        command = [
-            'cmake', '-S', str(paths.project), '-B', str(paths.cmake),
-            f'-DCMAKE_BUILD_TYPE:STRING={build_type}',
-            '-DCMAKE_EXPORT_COMPILE_COMMANDS:BOOL=TRUE',
-            f'-DPython3_EXECUTABLE:FILEPATH={sys.executable}',
-        ]
+        command = ['cmake', '-S', str(paths.project), '-B', str(paths.cmake)]
+        if not query or paths.query_dir:
+            command.extend([
+                f'-DCMAKE_BUILD_TYPE:STRING={build_type}',
+                '-DCMAKE_EXPORT_COMPILE_COMMANDS:BOOL=TRUE',
+                f'-DPython3_EXECUTABLE:FILEPATH={sys.executable}',
+            ])
         if retained_override:
             command.append(f'-DFLY_SDK_DIR:PATH={retained_override}')
         if not build_tool and not os.environ.get('CMAKE_GENERATOR') and (
@@ -346,7 +353,7 @@ def configure_project(paths, build_type=None, *, force=False, guided=False, defe
                 raise ValueError('No build tool found. Please install ninja or make.')
         if guided:
             emit(f'Configure · {build_type}')
-        run_cmake(paths, command, guided=guided, defer_vscode=defer_vscode or query, quiet=query)
+        run_cmake(paths, command, guided=guided, defer_vscode=defer_vscode or query, query=query)
     return configure
 
 
@@ -403,16 +410,21 @@ def run_build(paths, build_type=None, jobs=None, tool_paths=(), *, started=None)
         built(paths, composition, output, get_cmake_cache_value, started)
 
 
-def run_target(paths, target, *, output=None, guided=False, receipt=None):
-    require_cmake()
+def check_build_tree(paths):
     if not (paths.cmake / 'CMakeCache.txt').is_file():
         raise ValueError('Build directory is not configured. Run build first.')
     configured_sdk = configured_sdk_path(paths.cmake)
     configured_project = get_cmake_cache_value(paths.cmake, 'CMAKE_HOME_DIRECTORY')
     if not configured_sdk or Path(configured_sdk).resolve() != paths.sdk:
-        raise ValueError('The FLY SDK location changed. Run build first.')
+        raise ValueError('The FLY SDK location changed. Check your SDK selection and save any -D options '
+                         'before reconfiguring or rebuilding.')
     if not configured_project or Path(configured_project).resolve() != paths.project:
         raise ValueError('The project location changed. Run build first.')
+
+
+def run_target(paths, target, *, output=None, guided=False, receipt=None):
+    require_cmake()
+    check_build_tree(paths)
     run_cmake(paths, ['cmake', '--build', str(paths.cmake), '--target', target],
               output=output, guided=guided, receipt=receipt)
 
@@ -647,6 +659,10 @@ def run_command(paths, args, tool_paths, *, started=None):
         refresh_config(paths)
         print(Path(sys.executable).as_posix())
         return
+    if args.command == 'components' or (args.command == 'make-img' and args.list):
+        with build_tree_lock(paths.project):
+            run_query(paths, args)
+        return
     if args.command == 'make-img':
         run_project_action(paths, args, started=started)
         return
@@ -654,16 +670,32 @@ def run_command(paths, args, tool_paths, *, started=None):
         run_build_command(paths, args, tool_paths, started=started)
 
 
-def run_build_command(paths, args, tool_paths, *, started=None):
-    if args.command == 'components':
-        configure_project(paths, query=True)
+def run_query(paths, args):
+    current = get_cmake_cache_value(paths.cmake, 'CMAKE_BUILD_TYPE')
+    if (paths.cmake / 'CMakeCache.txt').is_file():
+        check_build_tree(paths)
+    requested = getattr(args, 'build_type', None)
+    build_type = string(requested or current or 'Release', 'build type', pattern=KEY_PATTERN)
+    # 首次查询和跨类型查询都不能改变下一次构建的默认类型。
+    if current and current != build_type:
+        print(f'Querying {build_type} with project defaults, without {current} cache overrides.', file=sys.stderr)
+    with (TemporaryDirectory(prefix='fly-query-') if current != build_type else nullcontext()) as temp:
+        if temp:
+            paths = BuildPaths(paths.sdk, paths.project, Path(temp).resolve())
+        configure_project(paths, build_type, query=True)
+        if args.command == 'make-img':
+            run_project_action(paths, args)
+            return
         components = get_cmake_cache_value(paths.cmake, 'FLY_COMPONENTS')
         if not components:
             raise ValueError('CMake did not register any FLY components.')
         print('Available components')
         for component in sorted(components.split(';')):
             print(f'  {component}')
-    elif args.command == 'menuconfig':
+
+
+def run_build_command(paths, args, tool_paths, *, started=None):
+    if args.command == 'menuconfig':
         run_menuconfig(paths)
     elif args.command == 'saveconfig':
         run_saveconfig(paths, args.savefile_name)
