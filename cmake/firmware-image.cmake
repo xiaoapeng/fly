@@ -1,5 +1,8 @@
 include_guard(GLOBAL)
 
+foreach(_fly_image IN LISTS FLY_FIRMWARE_IMAGE_TARGETS)
+    unset("FLY_FIRMWARE_IMAGE_PARTITIONS_${_fly_image}" CACHE)
+endforeach()
 set(FLY_FIRMWARE_IMAGE_TARGETS "" CACHE INTERNAL "Firmware image targets")
 
 function(_fly_connect_firmware_outputs)
@@ -168,6 +171,10 @@ function(fly_add_firmware_image target)
         list(APPEND args --external-symbols "${partition}" "${elf}" "${debug_file}")
     endwhile()
 
+    # 查询直接复用打包参数里的分区名，无需生成或读取固件归档。
+    set(partitions ${parts})
+    list(TRANSFORM partitions REPLACE ":.*$" "")
+    set("FLY_FIRMWARE_IMAGE_PARTITIONS_${target}" "${partitions}" CACHE INTERNAL "Firmware partitions")
     list(APPEND FLY_FIRMWARE_IMAGE_TARGETS "${target}")
     set(FLY_FIRMWARE_IMAGE_TARGETS "${FLY_FIRMWARE_IMAGE_TARGETS}" CACHE INTERNAL "Firmware image targets")
     set(package "${target}_make_img")

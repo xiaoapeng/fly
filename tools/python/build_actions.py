@@ -51,7 +51,7 @@ def add_commands(subparsers):
         ('rttlog', 'Deprecated alias for log.'),
     ):
         command = subparsers.add_parser(name, help=help_text, description=help_text)
-        target_help = ('Firmware package name (builds NAME_make_img, default: default)'
+        target_help = ('Firmware package name (default: default)'
                        if name == 'make-img' else 'Named image target (default: default)')
         command.add_argument('target', nargs='?', help=target_help)
         provider = command
@@ -60,7 +60,9 @@ def add_commands(subparsers):
             provider.add_argument('--no-export', action='store_true',
                                   help='Publish only the common firmware archive')
         provider.add_argument('--via', metavar='PROVIDER', help='Choose an enabled provider')
-        command.add_argument('--list', action='store_true', help='List providers and tool status')
+        list_help = ('List configured firmware images, export providers and tool status'
+                     if name == 'make-img' else 'List providers and tool status')
+        command.add_argument('--list', action='store_true', help=list_help)
         command.add_argument('--artifact', type=Path, help='Use this firmware manifest.json')
         command.add_argument('--build-type', help='Select the build configuration')
         command.add_argument('--tool', action='append', type=_tool, default=[], metavar='ID=PATH',
@@ -229,6 +231,21 @@ def execute(paths, args, *, cache, configure, build_target, started=None):
             dispatcher.print_actions(catalogue['actions'], target, address)
         return
     if args.list:
+        if command == 'make-img':
+            with build_tree_lock(paths.project):
+                configure(paths, build_type, query=True)
+                images = sorted(_sdk_packages(paths, cache), key=lambda item: (item != 'default', item))
+                print('Firmware images')
+                if not images:
+                    print('  No firmware images registered.')
+                for image in images:
+                    parts = cache(paths.cmake, f'FLY_FIRMWARE_IMAGE_PARTITIONS_{image}') or ''
+                    print(f'  {image}  {parts.replace(";", " + ")}')
+            if not args.target and images:
+                target = images[0]
+            if target not in images:
+                target = None
+            print('Export tools')
         dispatcher.list(name, target, gdb_hint=cache(paths.cmake, 'CMAKE_GDB'),
                         address=getattr(args, 'endpoint', None))
         return
