@@ -50,7 +50,7 @@ Windows 运行 `build.bat setup` 和 `build.bat build Debug`。`setup` 将锁定
 
 ### 同步 CMake 工程骨架
 
-用目标 SDK 在临时目录生成同板卡、同 APP 模板、同功能和同工具组合的新工程。MCUboot 工程在生成前通过 `FLY_MCUBOOT_SIGNING_KEY` 选择原私钥。已用 `fly_target_partition()` 的工程先同步 `tools/cmake/app-sdk.cmake`，新版 `app_add_sdk_check()` 由 SDK 在根目录调用一次。若 `boot/CMakeLists.txt` 还传入 `APP_TARGET`，移除该参数及其值，在 APP 的 `target_link_libraries()` 中加上 `fly::mcuboot-app`。同时合并 `board/board.cmake` 和 `board/mcuboot/port.cmake` 的布局及接口变更，保留原有分区、业务代码和密钥。重新配置后分别构建 BOOT、APP，再核对签名包中的版本和分区。
+用目标 SDK 在临时目录生成同板卡、同 APP 模板、同功能和同工具组合的新工程。MCUboot 工程在生成前通过 `FLY_MCUBOOT_SIGNING_KEY` 选择原私钥。已用 `fly_target_partition()` 的工程先同步 `tools/cmake/app-sdk.cmake`，新版 `app_add_sdk_check()` 由 SDK 在根目录调用一次。若 `boot/CMakeLists.txt` 还传入 `APP_TARGET`，移除该参数及其值，在 APP 的 `target_link_libraries()` 中加上 `fly::mcuboot-app`。同时合并 `board/board.cmake` 的布局变更，端口脚本由 SDK 提供，保留原有分区、业务代码和密钥。重新配置后分别构建 BOOT、APP，再核对签名包中的版本和分区。
 
 旧工程如果仍依赖 `FLY_PACK_TARGET`、`fly_finalize_application()` 或自行生成 `fly-packs.cmake`，升级时需要同步下列文件。
 

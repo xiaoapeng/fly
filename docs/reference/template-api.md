@@ -84,7 +84,7 @@ target_link_libraries(sensor_app PRIVATE fly::board fly::packages)
 fly_configure_application(sensor_app)
 ```
 
-`sensor_app` 是编译目标，`APP` 是布局中的分区。改名时同步更新[根目录](../../templates/scaffold/CMakeLists.txt)中引用该目标的打包或签名声明。MCUboot 工程还要同步修改 `boot/CMakeLists.txt` 中的 `APP` 参数值。重新配置后在 `build/cmake/actions.json` 核对 `target` 与 `elf_path`，命令行调试和 VS Code 从这里定位构建符号。
+`sensor_app` 是编译目标，`APP` 是布局中的分区。改名时同步更新[根目录](../../templates/scaffold/CMakeLists.txt)中引用该目标的打包或签名声明。重新配置后在 `build/cmake/actions.json` 核对 `target` 与 `elf_path`，命令行调试和 VS Code 从这里定位构建符号。
 
 | 提供方 | 调用方与时机 | 需要提供的内容 |
 | --- | --- | --- |
