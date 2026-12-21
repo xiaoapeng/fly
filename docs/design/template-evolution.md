@@ -17,7 +17,7 @@
 | 5 | 8 普通固件版本与签名版本混淆 | 修改一次应用发布版本，就能从产物确认结果 | 已实施 |
 | 6 | 5 SDK 装配流程复制进应用 | APP 和 BOOT 各自定义目标、分区和版本，根工程声明签名与打包 | 已实施，见 [PR #55](https://github.com/xiaoapeng/fly/pull/55) 和 [完整回归](https://github.com/xiaoapeng/fly/actions/runs/50615876932) |
 | 7 | 集合目录和工具链命名不统一 | SDK 与生成工程同步迁移，命令和工具包 ID 保持不变 | 已实施，见 [PR #56](https://github.com/xiaoapeng/fly/pull/56) 和 [跨平台回归](https://github.com/xiaoapeng/fly/actions/runs/50637647284) |
-| 8 | 工程定制方法不易发现 | 按当前配置提供运行命令、组件查询和发布说明 | 8.3 已实施。8.2 见 [PR #57](https://github.com/xiaoapeng/fly/pull/57) 和 [跨平台回归](https://github.com/xiaoapeng/fly/actions/runs/50654265584) |
+| 8 | 工程定制方法不易发现 | 按当前配置提供运行命令、组件查询和发布说明 | 8.1–8.3 已实施，见下表 |
 | 9 | 复核工程与 SDK 的职责边界 | 明确升级时哪些文件由用户维护，哪些行为随 SDK 更新 | 计划中 |
 
 ## 目标目录与职责
@@ -177,8 +177,8 @@ SDK 集合目录统一命名，生成工程使用 `tools/`。目录迁移一次�
 
 | 步骤 | 问题 | 改动与验收 |
 | --- | --- | --- |
-| 8.2 | 03、04 | 打包后只推荐能运行该固件的工具。普通工程只生成存储区配置，MCUboot 保留启动区、槽和存储区。 |
-| 8.3 | 05、11、13 | `./build.sh components` 查询 CMake 实际注册的可链接组件。`make-img --list` 同时列出固件包目标和导出工具。帮助显示当前平台的公开启动命令、setup 和 doctor，隐藏内部调度参数。 |
+| [8.2](https://github.com/xiaoapeng/fly/pull/57) · [回归](https://github.com/xiaoapeng/fly/actions/runs/50654265584) | 03、04 | 打包后只推荐能运行该固件的工具。普通工程只生成存储区配置，MCUboot 保留启动区、槽和存储区。 |
+| [8.3](https://github.com/xiaoapeng/fly/pull/58) · [回归](https://github.com/xiaoapeng/fly/actions/runs/50709803809) | 05、11、13 | `./build.sh components` 查询 CMake 实际注册的可链接组件。`make-img --list` 同时列出固件包目标和导出工具。帮助显示当前平台的公开启动命令、setup 和 doctor，隐藏内部调度参数。 |
 | 8.4 | 10 | 固件包文件名保留所有现有字段，在版本后、短哈希前加入本地时间 `YYYYMMDD-HHMMSS`。复用通用包首次生成的 UTC `created_at`，核对缓存命中、离线重导出和同秒不同内容。 |
 | 8.5 | 07、09、15 | 根工程、APP 和 BOOT 的 CMake 用简短中文注释说明职责。生成的中文 README 以约 100～130 行介绍完整工程，列出常用修改入口和各产物用途。专项说明按需放入工程 `docs/`，精简工程只展示适用内容。 |
 | 8.6 | 全部 | 从生成的文档出发，验证三类工程的配置、组件链接、固件发布、调试、OTA 和故障恢复。运行跨平台回归及实板验收。 |
