@@ -1046,8 +1046,11 @@ config FIXTURE_REQUIRED
     readme = (project / "README.md").read_text(encoding="utf-8")
     if ("fixture says hello" in readme) != bool(build_type):
         raise RuntimeError("The generated README did not match the fixture's actual logging support")
-    if "flash-run --via fixture-flash" not in readme:
-        raise RuntimeError("The generated README did not describe the run-only fixture action")
+    if "(docs/tools.md)" not in readme:
+        raise RuntimeError("The generated README did not link to tool operations")
+    guide = (project / "docs/tools.md").read_text(encoding="utf-8")
+    if "`flash-run --via fixture-flash`" not in guide or "Fixture flash-run" not in guide:
+        raise RuntimeError("The generated tool guide did not describe the run-only fixture action")
     run(entrypoint(project, "build", "loadconfig", "defconfig"), project)
     config_path = project / "build/config/.config"
     config = config_path.read_text(encoding="utf-8")
