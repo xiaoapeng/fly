@@ -17,7 +17,7 @@
 | 5 | 8 普通固件版本与签名版本混淆 | 修改一次应用发布版本，就能从产物确认结果 | 已实施 |
 | 6 | 5 SDK 装配流程复制进应用 | APP 和 BOOT 各自定义目标、分区和版本，根工程声明签名与打包 | 已实施，见 [PR #55](https://github.com/xiaoapeng/fly/pull/55) 和 [完整回归](https://github.com/xiaoapeng/fly/actions/runs/50615876932) |
 | 7 | 集合目录和工具链命名不统一 | SDK 与生成工程同步迁移，命令和工具包 ID 保持不变 | 已实施，见 [PR #56](https://github.com/xiaoapeng/fly/pull/56) 和 [跨平台回归](https://github.com/xiaoapeng/fly/actions/runs/50637647284) |
-| 8 | 工程定制方法不易发现 | 按当前配置提供运行命令、组件查询和发布说明 | 8.1–8.3 已实施，见下表 |
+| 8 | 工程定制方法不易发现 | 按当前配置提供运行命令、组件查询和发布说明 | 8.1–8.6 已实施，见[阶段 8 验收记录](#阶段-8-验收记录) |
 | 9 | 复核工程与 SDK 的职责边界 | 明确升级时哪些文件由用户维护，哪些行为随 SDK 更新 | 计划中 |
 
 ## 目标目录与职责
@@ -184,6 +184,12 @@ SDK 集合目录统一命名，生成工程使用 `tools/`。目录迁移一次�
 | 8.6 | 全部 | 从生成的文档出发，验证三类工程的配置、组件链接、固件发布、调试、OTA 和故障恢复。运行跨平台回归及实板验收。 |
 
 保留版本覆盖缓存、构建类型目录隔离和资源配置归属（01、02、08）。本轮不调整目标改名方式、分享提示和业务目录（06、12、14）。
+
+#### 阶段 8 验收记录
+
+8.4–8.6 见 [PR #59](https://github.com/xiaoapeng/fly/pull/59) 和[跨平台回归](https://github.com/xiaoapeng/fly/actions/runs/50712028961)。通用 ZIP 和 J-Link ZIP 取同一份清单的创建时间，按导出时的本地时区显示。[命名规则与示例](../guides/application-workflow.md#zip-文件名)
+
+从新生成的裸机、FreeRTOS + NanoSig、FreeRTOS + NanoSig + MCUboot Shell 三份工程的 README 出发，逐项运行环境检查、组件与固件查询、打包和 Renode 启动。验证了分区配置错误恢复、修改心跳周期、重复发布、离线重导出及 APP 单包的启动限制。FRDM-MCXN947 Core 0 实板用 MinSizeRel 和 LTO 验证烧录、RTT、GDB、升级确认和未确认回滚。测试后读回整片 Flash，与原始备份一致。
 
 #### 8.2 验收场景
 
