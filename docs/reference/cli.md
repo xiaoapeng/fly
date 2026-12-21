@@ -38,6 +38,7 @@
 | `doctor [--action flash-run [--via PROVIDER]]` | 离线检查当前应用的构建前置条件，或单独检查选定运行方式的本机条件。 |
 | `setup` | 按 `fly.lock` 安装或更新 SDK。若使用本地 SDK 覆盖，检查所选版本。 |
 | `build [type] [-j N]` | 配置并编译应用，`-j` 或 `--jobs` 指定并行作业数。 |
+| `components` | 重新配置 CMake，列出可直接传给 `target_link_libraries` 的 `fly::` 目标，包括板卡、组件集合和已注册的单个组件。 |
 | `partitions` | 在支持分区配置的应用中校验根目录的 `partitions.json`，显示 Flash 分区地址和容量。无需编译或连接开发板。 |
 | `menuconfig` | 打开终端 Kconfig 菜单。Windows 的 Python 环境需要 `windows-curses`。 |
 | `loadconfig <file>` | 加载配置文件并重新生成 `build/config/`。 |
@@ -57,12 +58,17 @@
 直接运行 `./build.sh` 等同于省略构建类型的 `./build.sh build`，沿用上次配置的构建类型，首次默认 `Release`。可以直接运行 `./build.sh -j 8` 指定作业数。
 
 ```sh
+./build.sh --help
+./build.sh components
 ./build.sh build Debug -j 8
 ./build.sh capabilities --json
+./build.sh make-img --list
 ./build.sh make-img
 ```
 
-CMake 配置过程用 `prepare` 生成 Kconfig 输出并获取构建使用的 Python 路径。旧的 `rttlog` 已弃用，请用 `log`。
+`components` 和 `make-img --list` 都会重新配置当前构建目录，首次运行可能需要下载依赖。两者均不编译、不生成发布包、不连接设备。查询时显式指定 `make-img --list --build-type Debug` 会让后续省略构建类型的命令沿用 Debug。只想离线查看选包和工具状态时，运行 `capabilities`。
+
+旧的 `rttlog` 已弃用，请用 `log`。
 
 ### MCUboot 示例命令
 
@@ -86,7 +92,7 @@ CMake 配置过程用 `prepare` 生成 Kconfig 输出并获取构建使用的 Py
 
 ## 固件动作参数
 
-- `make-img --list` 查询已启用的导出提供者及工具状态。`flash-run`、`log` 和 `debug` 的 `--list` 查询各自动作的提供者。省略 `--via` 时使用已配置的默认提供者，或在仅有一个候选时自动选择。
+- `make-img --list` 按 `fly_add_firmware_image` 的声明列出固件包名和包含的分区，再列出导出工具及状态。没有导出工具时仍可查看固件包。`flash-run`、`log` 和 `debug` 的 `--list` 查询各自动作的提供者。省略 `--via` 时使用已配置的默认提供者，或在仅有一个候选时自动选择。
 - 固件包名由 `fly_add_firmware_image()` 的第一个参数决定。把包名作为位置参数传给 `make-img`，例如 `./build.sh make-img app-release` 或 `build.bat make-img boot-release`。确认包名不存在时，交互终端会列出 SDK 已登记的发布包及对应命令。应用自定义的打包目标仍可用明确包名调用。多个分区可共用一份包，也可独立发布。 [打包声明与示例](../guides/application-workflow.md#配置固件分区)
 - 固件动作省略包名时使用 `default`。用 `--build-type TYPE` 指定构建类型，省略时读取当前 CMake 配置，首次默认 `Release`。
 - `--artifact PATH` 选取已有固件包的 `manifest.json`。例如 `make-img --via jlink --artifact PATH` 可导出已有固件。只接受 `schema_version` 为 `3` 的清单。旧版归档须从原工程[重新打包](../guides/sdk-setup-upgrade.md#更新固件包声明)。校验时会核对归档芯片型号与当前应用是否一致。所选工具包仍使用当前应用的板卡、核心和工具设置运行。

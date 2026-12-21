@@ -587,7 +587,7 @@ def main():
         if args.command == 'rttlog':
             print('rttlog is deprecated. Use ./build.sh log instead.', file=sys.stderr)
         if (args.command in ('capabilities', 'flash-run', 'log', 'debug', 'rttlog')
-                or args.command == 'make-img' and (args.list or args.artifact is not None)):
+                or args.command == 'make-img' and not args.list and args.artifact is not None):
             run_project_action(paths, args, started=started)
             return 0
 

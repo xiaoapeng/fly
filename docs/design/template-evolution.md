@@ -17,7 +17,7 @@
 | 5 | 8 普通固件版本与签名版本混淆 | 修改一次应用发布版本，就能从产物确认结果 | 已实施 |
 | 6 | 5 SDK 装配流程复制进应用 | APP 和 BOOT 各自定义目标、分区和版本，根工程声明签名与打包 | 已实施，见 [PR #55](https://github.com/xiaoapeng/fly/pull/55) 和 [完整回归](https://github.com/xiaoapeng/fly/actions/runs/50615876932) |
 | 7 | 集合目录和工具链命名不统一 | SDK 与生成工程同步迁移，命令和工具包 ID 保持不变 | 已实施，见 [PR #56](https://github.com/xiaoapeng/fly/pull/56) 和 [跨平台回归](https://github.com/xiaoapeng/fly/actions/runs/50637647284) |
-| 8 | 工程定制方法不易发现 | 按当前配置提供运行命令、组件查询和发布说明 | 8.1 已完成，8.2 已实施，见 [PR #57](https://github.com/xiaoapeng/fly/pull/57) 和 [跨平台回归](https://github.com/xiaoapeng/fly/actions/runs/50654265584) |
+| 8 | 工程定制方法不易发现 | 按当前配置提供运行命令、组件查询和发布说明 | 8.3 已实施。8.2 见 [PR #57](https://github.com/xiaoapeng/fly/pull/57) 和 [跨平台回归](https://github.com/xiaoapeng/fly/actions/runs/50654265584) |
 | 9 | 复核工程与 SDK 的职责边界 | 明确升级时哪些文件由用户维护，哪些行为随 SDK 更新 | 计划中 |
 
 ## 目标目录与职责
