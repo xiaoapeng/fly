@@ -12,10 +12,29 @@ def main():
         project = Path(directory) / "component-test"
         run(entrypoint(sdk, "fly", "new", project.name, "--board", FRDM_BOARD, "--output", str(project),
                        "--template", "freertos-nanosig", "--pack", "support/mcuboot-shell", "--pack", "tool/jlink"), sdk)
+        def components():
+            output = run(entrypoint(project, "build", "components"), project)
+            return {line.strip() for line in output.splitlines() if line.strip().startswith("fly::")}
+
+        expected = {"fly::board", "fly::packages", "fly::freertos", "fly::nanosig",
+                    "fly::rtt", "fly::nsshell", "fly::mcuboot-shell"}
+        registered = components()
+        if not expected <= registered or (project / "image/Release/manifest.json").exists():
+            raise RuntimeError(f"Unexpected component query result: {registered}")
+
         cmake = project / "app/CMakeLists.txt"
         original = cmake.read_text(encoding="utf-8")
         if original.count("fly::packages") != 1:
             raise RuntimeError("Expected an explicit component selection in app/CMakeLists.txt")
+
+        # 在同一构建目录增删用户注册的组件，查询不能沿用上一次配置的结果。
+        cmake.write_text(original + "\nadd_library(extra INTERFACE)\nfly_register_package_library(extra)\n",
+                         encoding="utf-8")
+        if components() != registered | {"fly::extra"}:
+            raise RuntimeError("Missing application component")
+        cmake.write_text(original, encoding="utf-8")
+        if components() != registered:
+            raise RuntimeError("Stale application component")
 
         # 固定 Kconfig，仅改变 APP 链接的组件。fw 命令通过注册段生效，业务源码不直接引用它。
         for selection, expect_fw in (

@@ -90,6 +90,8 @@ int add_int(int a, int b)
 cd ../fly-project/test-add-demo
 ```
 
+在应用目录运行 `./build.sh components`（Windows 用 `build.bat components`），检查列表中是否出现 `fly::test-add`。列表展示可链接的目标，应用实际链接哪些组件由 `app/CMakeLists.txt` 决定。
+
 默认模板通过 `fly::packages` 链接已启用组件。本例保留此行，以便在同一目录切换配置。
 
 若要逐项选择，在 `app/CMakeLists.txt` 中将原来的链接语句改为如下形式，保留板卡目标。用条件判断保护可选组件，避免关闭后引用不存在的目标。

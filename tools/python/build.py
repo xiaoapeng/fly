@@ -233,7 +233,7 @@ def require_cmake():
         raise ValueError('cmake not installed. Please install cmake first.')
 
 
-def run_cmake(paths, command, *, output=None, guided=False, receipt=None, defer_vscode=False):
+def run_cmake(paths, command, *, output=None, guided=False, receipt=None, defer_vscode=False, quiet=False):
     # Reconfigure and build with the SDK that launched this command, without
     # persisting an explicit CMake override.
     sdk = paths.sdk.as_posix()
@@ -248,6 +248,14 @@ def run_cmake(paths, command, *, output=None, guided=False, receipt=None, defer_
         env[PACKAGE_RECEIPT] = str(receipt)
     if guided:
         env['FLY_INTERACTIVE_BUILD'] = '1'
+    if quiet:
+        # 查询只展示结果和警告，配置失败时保留完整的标准输出。
+        result = subprocess.run(command, cwd=paths.project, env=env, stdout=subprocess.PIPE,
+                                text=True, errors='replace')
+        if result.returncode:
+            print(result.stdout, end='', file=sys.stderr)
+            result.check_returncode()
+        return
     if output is None:
         subprocess.run(command, cwd=paths.project, env=env, check=True)
         return
@@ -281,7 +289,7 @@ def action_index_changed(paths, build_type):
         return True
 
 
-def configure_project(paths, build_type=None, *, force=False, guided=False, defer_vscode=False):
+def configure_project(paths, build_type=None, *, force=False, guided=False, defer_vscode=False, query=False):
     require_cmake()
     _prefetch_vendor_archive(paths, refresh_config(paths), guided=guided)
 
@@ -309,7 +317,7 @@ def configure_project(paths, build_type=None, *, force=False, guided=False, defe
     configure = (
         (version_key and version_key in os.environ
          and os.environ[version_key] != get_cmake_cache_value(paths.cmake, version_key))
-        or force or not build_tool or previous_type != build_type
+        or query or force or not build_tool or previous_type != build_type
         or (build_program == 'ninja' and not (paths.cmake / 'build.ninja').is_file())
         or (build_program in ('make', 'gmake') and not (paths.cmake / 'Makefile').is_file())
         or not (paths.cmake / 'compile_commands.json').is_file()
@@ -338,7 +346,7 @@ def configure_project(paths, build_type=None, *, force=False, guided=False, defe
                 raise ValueError('No build tool found. Please install ninja or make.')
         if guided:
             emit(f'Configure · {build_type}')
-        run_cmake(paths, command, guided=guided, defer_vscode=defer_vscode)
+        run_cmake(paths, command, guided=guided, defer_vscode=defer_vscode or query, quiet=query)
     return configure
 
 
@@ -484,6 +492,8 @@ def main():
     subparsers = parser.add_subparsers(dest='command', title='commands', metavar='[COMMAND]')
     # CMake 单独调用 prepare，应用启动器无需展示它。
     subparsers.add_parser('prepare')
+    components_help = 'Configure the project and list linkable fly:: targets without compiling.'
+    subparsers.add_parser('components', help=components_help, description=components_help)
     partitions_help = 'Validate partitions.json and show the Flash layout without building.'
     subparsers.add_parser('partitions', help=partitions_help, description=partitions_help)
 
@@ -645,7 +655,15 @@ def run_command(paths, args, tool_paths, *, started=None):
 
 
 def run_build_command(paths, args, tool_paths, *, started=None):
-    if args.command == 'menuconfig':
+    if args.command == 'components':
+        configure_project(paths, query=True)
+        components = get_cmake_cache_value(paths.cmake, 'FLY_COMPONENTS')
+        if not components:
+            raise ValueError('CMake did not register any FLY components.')
+        print('Available components')
+        for component in sorted(components.split(';')):
+            print(f'  {component}')
+    elif args.command == 'menuconfig':
         run_menuconfig(paths)
     elif args.command == 'saveconfig':
         run_saveconfig(paths, args.savefile_name)

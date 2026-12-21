@@ -9,7 +9,7 @@ include("${CMAKE_CURRENT_BINARY_DIR}/fly-packs.cmake")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${FLY_WORKSPACE_DIR}/fly.project.json")
 
 add_library(fly_board INTERFACE)
-add_library(fly::board ALIAS fly_board)
+_fly_add_component_alias(board fly_board)
 include("${FLY_WORKSPACE_DIR}/${FLY_PACK_BOARD_CMAKE}")
 fly_configure_board(fly_board)
 if(NOT FLY_BOARD_HOST AND NOT DEFINED FLY_PARTITION_APP_ADDRESS)

@@ -1,7 +1,15 @@
 include_guard(GLOBAL)
 
+# 每次配置都从当前创建的公开别名重新收集，移除的组件不会留在查询结果中。
+set(FLY_COMPONENTS "" CACHE INTERNAL "Linkable FLY targets")
+function(_fly_add_component_alias name target)
+    add_library(fly::${name} ALIAS ${target})
+    list(APPEND FLY_COMPONENTS "fly::${name}")
+    set(FLY_COMPONENTS "${FLY_COMPONENTS}" CACHE INTERNAL "Linkable FLY targets")
+endfunction()
+
 add_library(fly_packages INTERFACE)
-add_library(fly::packages ALIAS fly_packages)
+_fly_add_component_alias(packages fly_packages)
 
 function(_fly_link_interface target)
     foreach(library IN LISTS ARGN)
@@ -24,7 +32,7 @@ function(fly_register_package_library name)
     endif()
     set(component "fly_package_${name}")
     add_library(${component} INTERFACE)
-    add_library(fly::${name} ALIAS ${component})
+    _fly_add_component_alias(${name} ${component})
     _fly_link_interface(${component} ${libraries})
     target_link_libraries(fly_packages INTERFACE ${component})
 endfunction()
