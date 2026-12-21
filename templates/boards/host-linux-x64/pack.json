@@ -4,7 +4,7 @@
   "kind": "board",
   "label": "Linux host (x86-64)",
   "readme": {
-    "description": "The host program enters at `main` and prints to the terminal."
+    "description": "宿主程序从 `main` 进入，向终端输出日志。"
   },
   "files": [
     {

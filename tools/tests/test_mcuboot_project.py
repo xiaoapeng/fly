@@ -314,7 +314,7 @@ class ProjectTests(unittest.TestCase):
         self.assertNotIn("app_configure_firmware", root)
         self.assertFalse((first / "mcuboot").exists())
         guide = (first / "boot/README.md").read_text(encoding="utf-8")
-        self.assertLess(overview.index("Back up board data"), overview.index("./build.sh make-img"))
+        self.assertLess(overview.index("先备份板上数据"), overview.index("./build.sh make-img"))
         for path in ("boot/README.md", "board/include/board/boot.h", "board/include/board/update.h"):
             self.assertIn(f"({path})", overview)
         self.assertIn("(app/biz/boot_confirm.c)", overview)

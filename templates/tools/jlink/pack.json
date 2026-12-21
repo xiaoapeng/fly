@@ -16,29 +16,29 @@
   },
   "readme": {
     "name": "J-Link",
-    "prerequisites": "Install the SEGGER J-Link Software and Documentation Pack or use the SDK's bundled tools. Fetch the SDK's Git LFS assets for bundled tools and offline ZIP export. Before writing, connect the probe and check that you selected the powered target board.",
+    "prerequisites": "安装 SEGGER J-Link 软件包或使用 SDK 自带工具。使用内置工具和导出离线 ZIP 需要先拉取 SDK 的 Git LFS 资源。写入前连接探针，确认目标板和供电。",
     "examples": [
       {
         "action": "log",
         "provider": "jlink",
-        "description": "Read live RTT from the connected board with the J-Link RTT tools. Press Ctrl+C to stop reading."
+        "description": "用 J-Link 读取实板的实时 RTT 日志，按 Ctrl+C 结束。"
       },
       {
         "action": "debug",
         "provider": "jlink",
         "args": ["--profile", "attach"],
-        "description": "With the J-Link GDB Server and target GDB installed, attach to the existing firmware using symbols from the current build. Quit GDB to end the session."
+        "description": "安装 J-Link GDB Server 和目标架构的 GDB 后，使用当前构建的符号连接已运行的固件。退出 GDB 结束调试。"
       },
       {
         "action": "debug",
         "provider": "jlink",
         "args": ["--profile", "flash-and-attach"],
-        "description": "Flash-and-attach writes the packaged firmware to the connected board before attaching GDB."
+        "description": "先将固件包写入实板，再连接 GDB。"
       },
       {
         "action": "export",
         "provider": "jlink",
-        "description": "Create a J-Link offline ZIP from the packaged firmware and SDK assets. The command reports the ZIP path beside the common firmware ZIP."
+        "description": "用固件包和 SDK 资源导出 J-Link 离线包 `*_jlink.zip`。命令会显示路径，与通用 ZIP 位于同一目录。"
       }
     ]
   },
@@ -50,7 +50,7 @@
       "source": "boot.md",
       "destination": "tools/jlink-boot.md",
       "if_provided": "firmware/boot",
-      "readme": "Flash a signed release, inspect BOOT logs or export a verified archive."
+      "readme": "烧录签名固件、检查 BOOT 日志或导出已验证的归档。"
     },
     {
       "source": "flash_actions.py",
@@ -106,7 +106,7 @@
     {
       "name": "flash-run",
       "provider": "jlink",
-      "run_hint": {"label": "Write firmware to the connected board using J-Link"},
+      "run_hint": {"label": "使用 J-Link 将固件写入实板"},
       "handler": "tools/packs/tool/jlink/flash_actions.py",
       "inputs": [
         "artifact"

@@ -28,13 +28,13 @@
       "source": "partitions.json",
       "destination": "partitions.json",
       "unless_provided": "firmware/boot",
-      "before_build": "Run `./build.sh partitions` (Windows `build.bat partitions`) to check the Flash layout. List storage entries from the end of Flash, for example `\"storage\": [{\"name\": \"params\", \"size\": \"64K\"}]`. Back up data before changing the layout."
+      "before_build": "用 `./build.sh partitions`（Windows 用 `build.bat partitions`）查看 Flash 布局。存储区从 Flash 尾部依次分配，例如 `\"storage\": [{\"name\": \"params\", \"size\": \"64K\"}]`。调整前先备份数据。"
     },
     {
       "source": "mcuboot/partitions.json",
       "destination": "partitions.json",
       "if_provided": "firmware/boot",
-      "before_build": "Check BOOT, slot and storage sizes with `./build.sh partitions` (Windows `build.bat partitions`). Back up data before changing the layout."
+      "before_build": "用 `./build.sh partitions`（Windows 用 `build.bat partitions`）核对 BOOT、槽和存储区大小。调整前先备份数据。"
     },
     {
       "source": "flash.c",

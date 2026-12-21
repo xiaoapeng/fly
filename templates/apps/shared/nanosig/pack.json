@@ -6,7 +6,7 @@
   "readme": {
     "example_source": "app/biz/heartbeat.c",
     "example_log": "heartbeat",
-    "example_description": "Expect `heartbeat` about once a second. If it is missing, check the log reader and set nanosig's output level to System (SYS), Info or Debug in `menuconfig`. To test a change, set `heartbeat_period_us` to `500000u` in {source}, repeat `make-img` and run the new package. Expect one heartbeat every half second."
+    "example_description": "默认每秒输出一次 `heartbeat`。若没有输出，检查日志工具，并在 `menuconfig` 中将 nanosig 日志级别设为 System (SYS)、Info 或 Debug。将 {source} 中的 `heartbeat_period_us` 改为 `500000u`，重新打包运行后应每半秒输出一次。"
   },
   "config_requires": [
     "CONFIG_PACKAGE_NANOSIG"
@@ -16,7 +16,7 @@
       "source": "app/biz/boot_confirm.c",
       "destination": "app/biz/boot_confirm.c",
       "if_provided": "firmware/boot",
-      "readme": "Review when the event loop confirms a trial after its self-test.",
+      "readme": "调整事件环自检通过后确认试运行的时机。",
       "app_source": "required"
     },
     {

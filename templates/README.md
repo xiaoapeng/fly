@@ -35,7 +35,7 @@
 
 ### 生成应用 README
 
-[生成器](../tools/python/project_readme.py)只在创建时写入应用的 `README.md`。首次构建命令旁给出可观察的结果，接着列出源码入口和所选工具。克隆后安装 SDK、修改配置和升级的步骤放在后面。查看当前可用动作时，在应用目录运行 `./build.sh capabilities`。
+[生成器](../tools/python/project_readme.py)只在创建时写入应用的中文 `README.md`。首次构建命令旁给出可观察的结果，随后列出常用修改入口、查询命令、固件交付与 SDK 恢复步骤。宿主工程省略固件内容。仅当工程注册了工具动作时，生成器才写入 `docs/tools.md`，集中说明默认工具、运行条件、命令示例和模型限制。两个文件中的命令都在应用根目录执行。
 
 改章节顺序看[骨架](scaffold/README.md)。改某种组合的说明，编辑所属包的 `pack.json`。
 

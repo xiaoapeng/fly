@@ -26,7 +26,7 @@
     {
       "source": "README.md",
       "destination": "boot/shell.md",
-      "readme": "Send a signed image with `fw_send.py` over the RTT console."
+      "readme": "通过 RTT 控制台用 `fw_send.py` 发送签名镜像。"
     },
     {
       "source": "console.c",
