@@ -19,6 +19,7 @@ from uuid import uuid4
 
 from action_protocol import (ActionError, endpoint, read_json, validate_request,
                              validate_result, validate_session, write_json)
+from user_guidance import build_command
 from file_lock import LockBusy, file_lock as lock_file
 from template_packs import load_project, local_path, project_pack_path, read_pack
 
@@ -147,7 +148,7 @@ def verify_build_symbols(project, build_type, elf, debug_file):
                     'fingerprint': project_fingerprints(project)[1]}:
             raise ValueError('The available ELF is from a different configuration')
     except (OSError, ValueError) as error:
-        raise ActionError('SYMBOLS_UNAVAILABLE', f'{error} — run ./build.sh build {build_type} first.') from error
+        raise ActionError('SYMBOLS_UNAVAILABLE', f'{error} — run {build_command("build", build_type)} first.') from error
 
 
 @contextmanager
@@ -256,7 +257,7 @@ class Dispatcher:
         if selected and (name, selected) in actions:
             return actions[name, selected]
         command = action_command(name)
-        examples = ', '.join(f'./build.sh {command} --via {item["provider"]}' for item in candidates)
+        examples = ', '.join(build_command(command, "--via", item["provider"]) for item in candidates)
         if candidates and not selected:
             raise ActionError('AMBIGUOUS_PROVIDER', f'Choose a provider: {examples}', exit_code=2)
         raise ActionError('PROVIDER_NOT_FOUND', f'No {command} provider '
@@ -435,7 +436,8 @@ class Dispatcher:
         }
 
     def list(self, name, target, *, gdb_hint=None, address=None):
-        entries = list(self._action_catalog(name, target, gdb_hint, address))
+        # 没有可用固件目标时仍检查工具，但不能给出虚构目标的导出命令。
+        entries = list(self._action_catalog(name, target or 'default', gdb_hint, address))
         if not entries:
             print(f'No provider enabled for {name}. Choose an appropriate template package when generating.')
         self.print_actions(entries, target, address, include_name=False)
@@ -454,7 +456,10 @@ class Dispatcher:
                     args += f' --endpoint {_endpoint_text(address) if address else "HOST:PORT"}'
                 status = profile or action
                 missing = '; '.join(item['message'] for item in status['missing'])
-                print(f'  ./build.sh {action_command(name)} {target} --via {provider}{args}{suffix}'
+                if target is None:
+                    print(f'  {missing or "tools available"}')
+                    continue
+                print(f'  {build_command(action_command(name), target, "--via", provider)}{args}{suffix}'
                       f' — {missing or "tools available"}')
 
     def artifact(self, path, *, target=None, build_type=None):

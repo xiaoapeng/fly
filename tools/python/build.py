@@ -17,7 +17,7 @@ from build_actions import MissingPackageTarget, add_commands, execute as execute
 from build_reporting import built, header
 from cmake_package_targets import request as request_package_targets
 from firmware_payload import PACKAGE_RECEIPT
-from user_guidance import BuildOutput, describe_failure, emit, enabled, enter_application
+from user_guidance import BuildOutput, build_command, describe_failure, emit, enabled, enter_application
 from project_actions import build_tree_lock, cmake_value, parse_endpoint, project_fingerprints, read_build_outputs
 from project_ide import DEFER_VSCODE
 from template_packs import load_project
@@ -472,13 +472,18 @@ def main():
         pass
     configure_cli_output()
     parser = argparse.ArgumentParser(
-        description='Build a FLY application.',
-        epilog='Use the application launcher with doctor to check prerequisites offline.',
+        prog=build_command(),
+        description='Build a FLY application. With no command, run build.',
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=('Launcher commands:\n'
+                '  %(prog)s setup    Install or check the SDK specified by fly.lock.\n'
+                '  %(prog)s doctor   Check local prerequisites offline.'),
     )
-    parser.add_argument('--project-dir', type=Path, required=True, help='Path to the application repository.')
-    
-    subparsers = parser.add_subparsers(dest='command', help='Command to execute.', required=False)
-    subparsers.add_parser('prepare', help='Generate Kconfig output and report the build interpreter.')
+    parser.add_argument('--project-dir', type=Path, required=True, help=argparse.SUPPRESS)
+
+    subparsers = parser.add_subparsers(dest='command', title='commands', metavar='[COMMAND]')
+    # CMake 单独调用 prepare，应用启动器无需展示它。
+    subparsers.add_parser('prepare')
     partitions_help = 'Validate partitions.json and show the Flash layout without building.'
     subparsers.add_parser('partitions', help=partitions_help, description=partitions_help)
 
