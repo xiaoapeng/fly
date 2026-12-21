@@ -305,6 +305,9 @@ class ProjectTests(unittest.TestCase):
         self.assertIn('fly_target_partition(fly_app APP VERSION "1.0.0+0")', app)
         self.assertIn('fly_target_partition(fly_boot BOOT VERSION "1.0.0")', boot)
         self.assertIn("add_executable(fly_boot main.c)", boot)
+        self.assertIn("fly::mcuboot-app", app)
+        self.assertNotIn("APP_TARGET", boot)
+        self.assertNotIn("fly_app", boot)
         self.assertIn("board_boot_run();", (first / "boot/main.c").read_text(encoding="utf-8"))
         declarations = ["add_subdirectory(app .app)", "add_subdirectory(boot)",
                         "fly_add_mcuboot_image(app_signed", "fly_add_firmware_image(default TARGETS fly_boot app_signed)",

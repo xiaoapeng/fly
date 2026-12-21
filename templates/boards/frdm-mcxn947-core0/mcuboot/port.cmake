@@ -1,4 +1,4 @@
-function(fly_configure_mcuboot_port name engine app)
+function(fly_configure_mcuboot_port name engine app_interface)
     fly_link_mcxn947_flash(${engine} PUBLIC)
     set(dir "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
     set(output "${CMAKE_CURRENT_BINARY_DIR}/mcuboot")
@@ -27,9 +27,5 @@ function(fly_configure_mcuboot_port name engine app)
     set_property(TARGET ${name} PROPERTY FLY_MCUBOOT_LAYOUT "${FLY_MCUBOOT_LAYOUT}")
     set_property(TARGET ${name} PROPERTY FLY_MCUBOOT_LAYOUT_PROFILE "${CMAKE_BINARY_DIR}/mcuboot/layout.json")
 
-    target_sources(${app} PRIVATE "${dir}/app_port.c")
-    target_link_options(${app} BEFORE PRIVATE
-        "-Wl,--defsym=__app_origin__=${FLY_MCUBOOT_APP_ADDRESS}"
-        "-Wl,--defsym=__app_size__=${FLY_MCUBOOT_APP_SIZE}"
-        "-Wl,--defsym=__app_stack_size__=0x2000")
+    target_sources(${app_interface} INTERFACE "${dir}/app_port.c")
 endfunction()

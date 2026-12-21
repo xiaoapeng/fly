@@ -94,7 +94,7 @@ fly_configure_application(sensor_app)
 | APP 包 | 生成时由[文件清单](../../templates/README.md)选出附加源码，构建时加载 `app/CMakeLists.txt` | 链接 `fly::board`。用 `fly::packages` 链接全部已注册组件，或改为按需链接[可用组件](../contributing/add-sdk-package.md)。末尾调用 `fly_configure_application(target)` 配置构建输出和工具动作。宿主跳过分区绑定 |
 | 固件功能包 | 子目录定义目标后，根目录声明签名和发布目标 | 用 `fly_add_firmware_image()` 的 `TARGETS` 组合目标或用 `FIRMWARE_TARGETS` 指定显式分区。用 [FILES 附带自定义 OTA 文件](../guides/application-workflow.md#附带自定义-ota-文件)。[分区约束](../guides/application-workflow.md#配置固件分区) |
 
-[MCUboot 功能包](../../templates/features/mcuboot/pack.json)要求板卡声明 `board/mcuboot`，在 `fly_board` 上设置 `FLY_BOARD_MCUBOOT_PORT`。APP 绑定 `APP` 分区并设置签名版本，例如 `1.0.0+0`。[启动目标](../../templates/features/mcuboot/CMakeLists.txt)绑定 `BOOT` 分区和独立版本，再用 `fly_configure_mcuboot(fly_boot APP_TARGET fly_app PUBLIC_KEY ...)` 接入适配脚本。[启动入口](../../templates/features/mcuboot/main.c)可在 `board_boot_run()` 前添加自定义逻辑。
+[MCUboot 功能包](../../templates/features/mcuboot/pack.json)要求板卡声明 `board/mcuboot`，在 `fly_board` 上设置 `FLY_BOARD_MCUBOOT_PORT`。APP 绑定 `APP` 分区并设置签名版本，例如 `1.0.0+0`。同工程构建 BOOT 时，APP 还要直接链接 `fly::mcuboot-app`，即使用了 `fly::packages` 也要保留。[启动目标](../../templates/features/mcuboot/CMakeLists.txt)绑定 `BOOT` 分区和独立版本，再用 `fly_configure_mcuboot(fly_boot PUBLIC_KEY ...)` 接入适配脚本。[启动入口](../../templates/features/mcuboot/main.c)可在 `board_boot_run()` 前添加自定义逻辑。
 
 **装配内部变量**　[清单转换脚本](../../tools/python/project_actions.py)生成 `fly-packs.cmake`。SDK 按装配阶段加载 `FLY_PACK_*_CMAKE` 中的脚本，使用 `FLY_PACK_LOG_SINKS` 和 `FLY_PACK_ACTION_TARGETS` 连接日志与工具。扩展时修改所属包的清单和脚本，让 SDK 重新生成这些变量。
 

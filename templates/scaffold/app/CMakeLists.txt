@@ -7,6 +7,6 @@ target_sources(fly_app PRIVATE
 target_include_directories(fly_app PRIVATE "include")
 
 # 保留 fly::board。需要按需链接时，将组件集合替换为选定的组件目标。
-target_link_libraries(fly_app PRIVATE fly::board fly::packages)
+target_link_libraries(fly_app PRIVATE fly::board fly::packages@APP_BOOT_LINK@)
 
 fly_configure_application(fly_app)

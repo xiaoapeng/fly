@@ -41,7 +41,7 @@
 
 **板级接口的边界**　应用入口、nanosig 日志适配和 [APP 确认模块](../../templates/apps/shared/nanosig/app/biz/boot_confirm.c)都要输出日志。将字节输出放在 `<board/log.h>` 后，调用方只依赖板级契约，具体后端可以随选包变化。事件循环的所有权仍在应用入口，直接调用 `ns_*` 能看清谁启动、谁回滚。迁移旧工程需要同时更新头文件、实现和调用方。引入新接口前，先确认它代表板卡能力还是组件自身的操作。
 
-**工程装配**　[生成工程](../../templates/scaffold/CMakeLists.txt)保留 SDK 引导、编译参数、目标组合和发布声明。APP 和 BOOT 子目录分别创建可执行目标并绑定分区与版本。目标改名需要同步修改引用它的 CMake 调用，调试工具从 CMake 写出的 `actions.json` 取实际目标和 ELF 路径，避免另行维护一份清单名称。当前只有一份主应用调试索引。若需同时调试多个独立 APP，再评估按目标索引。旧工程需[一次性同步骨架](../guides/sdk-setup-upgrade.md#同步-cmake-工程骨架)。
+**工程装配**　[生成工程](../../templates/scaffold/CMakeLists.txt)保留 SDK 引导、编译参数、目标组合和发布声明。APP 和 BOOT 子目录分别创建可执行目标并绑定分区与版本。分区目标和宿主共用一次 SDK 校验。MCUboot 由 BOOT 配置共享引擎及公钥，APP 显式链接 `fly::mcuboot-app` 取得运行支持。板卡在加载链接脚本前设置 APP 地址与容量，根目录负责组合签名。若将来多个 BOOT 使用不同信任配置，再评估按实例划分引擎。目标改名需要同步修改引用它的 CMake 调用，调试工具从 CMake 写出的 `actions.json` 取实际目标和 ELF 路径，避免另行维护一份清单名称。当前只有一份主应用调试索引。若需同时调试多个独立 APP，再评估按目标索引。旧工程需[一次性同步骨架](../guides/sdk-setup-upgrade.md#同步-cmake-工程骨架)。
 
 **组件链接**　Kconfig 选择可用组件，应用用 `target_link_libraries()` 链接 `fly::packages` 或单个[组件目标](../contributing/add-sdk-package.md)。CMake 的接口库间接依赖 OBJECT 库时只传递使用要求，[组件注册](../../cmake/package.cmake)还会转发对象文件，以保留启动代码和注册段。板卡通过 `fly::board` 提供硬件依赖。组件如果改为静态库，需重新验证未被显式引用的注册项是否保留。
 

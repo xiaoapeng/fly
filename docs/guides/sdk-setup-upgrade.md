@@ -50,7 +50,9 @@ Windows 运行 `build.bat setup` 和 `build.bat build Debug`。`setup` 将锁定
 
 ### 同步 CMake 工程骨架
 
-用目标 SDK 在临时目录生成同板卡、同 APP 模板、同功能和同工具组合的新工程。MCUboot 工程在生成前通过 `FLY_MCUBOOT_SIGNING_KEY` 选择原私钥。旧工程如果仍依赖 `FLY_PACK_TARGET`、`fly_finalize_application()` 或自行生成 `fly-packs.cmake`，升级时需要同步下列文件。
+用目标 SDK 在临时目录生成同板卡、同 APP 模板、同功能和同工具组合的新工程。MCUboot 工程在生成前通过 `FLY_MCUBOOT_SIGNING_KEY` 选择原私钥。已用 `fly_target_partition()` 的工程先同步 `tools/cmake/app-sdk.cmake`，新版 `app_add_sdk_check()` 由 SDK 在根目录调用一次。若 `boot/CMakeLists.txt` 还传入 `APP_TARGET`，移除该参数及其值，在 APP 的 `target_link_libraries()` 中加上 `fly::mcuboot-app`。同时合并 `board/board.cmake` 和 `board/mcuboot/port.cmake` 的布局及接口变更，保留原有分区、业务代码和密钥。重新配置后分别构建 BOOT、APP，再核对签名包中的版本和分区。
+
+旧工程如果仍依赖 `FLY_PACK_TARGET`、`fly_finalize_application()` 或自行生成 `fly-packs.cmake`，升级时需要同步下列文件。
 
 1. 对照新工程的根 `CMakeLists.txt` 合并项目名、编译参数、LTO 和固件名。将 `APP_WARNING_OPTIONS` 迁入 `PROJECT_WARNING_OPTIONS`。保留应用源码、配置和密钥。
 2. 从 `tools/packs/app/<模板>/pack.json` 移除 `app.firmware_target`，将原目标名写进 `app/CMakeLists.txt` 的 `add_executable()`。按[模板接口](../reference/template-api.md#cmake-扩展点)合并源码、分区、版本及链接依赖。在该子目录调用 `fly_configure_application()`，移除根目录的 `fly_finalize_application()`。根目录先添加 `app`，再按需添加 `boot`，最后声明签名和打包目标。宿主跳过分区绑定与发布。
