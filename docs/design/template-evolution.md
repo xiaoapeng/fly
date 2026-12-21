@@ -18,7 +18,7 @@
 | 6 | 5 SDK 装配流程复制进应用 | APP 和 BOOT 各自定义目标、分区和版本，根工程声明签名与打包 | 已实施，见 [PR #55](https://github.com/xiaoapeng/fly/pull/55) 和 [完整回归](https://github.com/xiaoapeng/fly/actions/runs/50615876932) |
 | 7 | 集合目录和工具链命名不统一 | SDK 与生成工程同步迁移，命令和工具包 ID 保持不变 | 已实施，见 [PR #56](https://github.com/xiaoapeng/fly/pull/56) 和 [跨平台回归](https://github.com/xiaoapeng/fly/actions/runs/50637647284) |
 | 8 | 工程定制方法不易发现 | 按当前配置提供运行命令、组件查询和发布说明 | 8.1–8.6 已实施，见[阶段 8 验收记录](#阶段-8-验收记录) |
-| 9 | 复核工程与 SDK 的职责边界 | 明确升级时哪些文件由用户维护，哪些行为随 SDK 更新 | 计划中 |
+| 9 | 复核工程与 SDK 的职责边界 | 明确升级时哪些文件由用户维护，哪些行为随 SDK 更新 | 01–04 已实施，见[阶段 9 验收记录](#阶段-9-验收记录) |
 
 ## 目标目录与职责
 
@@ -201,6 +201,15 @@ SDK 集合目录统一命名，生成工程使用 `tools/`。目录迁移一次�
 - **本轮范围**　01 查询保留已有构建配置，02 单独构建 BOOT 校验 SDK，03 调试索引跟随 CMake 实际输出路径，04 APP 显式链接 MCUboot 运行支持。保留 05 直接写目标名和 06 板卡引用 SDK 内部路径的做法。
 - **任务**　对比新生成和已定制的工程，检查重复复制的逻辑、隐式依赖、固定目标名称及 SDK 升级时必须手工修改的文件。
 - **验收**　用实际升级或改名操作验证影响，按用户影响和修改成本排序。先交付评审结论，只有可复现的问题才进入后续改动计划。
+
+#### 阶段 9 验收记录
+
+[PR #60](https://github.com/xiaoapeng/fly/pull/60) 记录完整矩阵、首次失败与复测结果。[跨平台回归](https://github.com/xiaoapeng/fly/actions/runs/50861262209) 覆盖 Windows、Linux、macOS、ARM 和 RV32。
+
+- 查询组件、跨类型列包后重新打包，签名版本仍为 `2.3.4+5`。错误 SDK 下独立构建 BOOT 被拒绝，恢复后可单独构建。
+- 同时改名 APP、BOOT 和签名目标，设置 ELF 输出名 `sensor.v2`。核对动作索引、VS Code、工厂包和 APP 单包，Renode 启动并连接 GDB。无调试提供者的工程只验索引、ELF 和独立符号，另用 J-Link 工程验证 IDE 写入失败后自动重试。
+- FRDM-MCXN947 Core0 使用 MinSizeRel 和 LTO，验证通用包与 J-Link 包、烧录、RTT、GDB、v1 升级确认 v2 和未确认 v3 回滚 v2。恢复后整片 2 MiB Flash 与备份一致。
+- STM32F103x6 的 FreeRTOS + NanoSig 在本机 Debug、Release 分别超出 9,144 和 5,384 字节。单独验证 MinSizeRel，保留用户的优化选择。
 
 ## 每阶段如何收尾
 
