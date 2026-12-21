@@ -209,14 +209,17 @@ def main():
     parser.add_argument('--project', required=True, type=Path)
     parser.add_argument('--build-dir', required=True, type=Path)
     parser.add_argument('--gdb')
-    parser.add_argument('--automatic', action='store_true')
+    parser.add_argument('--stamp', type=Path)
     args = parser.parse_args()
     try:
         write_debug_configs(args.project.resolve(), Path(__file__).resolve().parents[2], args.build_dir,
                             args.gdb)
+        # 自动刷新失败时保留重试机会，不阻止固件构建。
+        if args.stamp:
+            args.stamp.touch()
     except (OSError, ValueError) as error:
         print(f'FLY VS Code: {error}', file=sys.stderr)
-        return 0 if args.automatic else 1
+        return 0 if args.stamp else 1
     return 0
 
 
