@@ -128,8 +128,7 @@ function(_fly_configure_actions firmware_target)
     add_custom_command(OUTPUT "${ide_stamp}"
         COMMAND "${Python3_EXECUTABLE}" -B "${FLY_SDK_DIR}/tools/python/project_ide.py"
             --project "${FLY_WORKSPACE_DIR}" --build-dir "${CMAKE_BINARY_DIR}"
-            "--gdb=${CMAKE_GDB}" --automatic
-        COMMAND "${CMAKE_COMMAND}" -E touch "${ide_stamp}"
+            "--gdb=${CMAKE_GDB}" --stamp "${ide_stamp}"
         DEPENDS "${index}" "${FLY_SDK_DIR}/tools/python/project_ide.py"
         VERBATIM
     )

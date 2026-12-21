@@ -362,6 +362,15 @@ def verify_plain_project(root, env):
             "A plain generated project unexpectedly requires MCUboot")
     require(payload.manifest_file(path, app["bin"]).read_bytes() ==
             (project / "build/cmake/fly_app.bin").read_bytes(), "Plain packaging modified the application BIN")
+    with (project / "app/CMakeLists.txt").open("a", encoding="utf-8") as app_file:
+        app_file.write('\nset_target_properties(fly_app PROPERTIES OUTPUT_NAME "sensor.$<CONFIG>" SUFFIX ".elf")\n')
+    build(project, env, "--no-export")
+    directory = project / "build/cmake"
+    elf = directory / f"sensor.{BUILD_TYPE}.elf"
+    index = json.loads((directory / "actions.json").read_text(encoding="utf-8"))
+    require(elf.is_file() and Path(index["elf_path"]) == elf and
+            elf.name in (project / ".vscode/launch.json").read_text(encoding="utf-8"),
+            "Renamed ELF missing from action index or IDE")
     print("baremetal-nanosig: plain generated build without imgtool or key PASS", flush=True)
 
 
