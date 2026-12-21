@@ -61,7 +61,7 @@
 1. **定位与配置**　应用的 `tools/cmake/app-sdk.cmake` 解析锁定的 SDK。根目录声明编译参数、LTO 和自研源码警告。[fly-configure.cmake](../cmake/fly-configure.cmake) 在 `project()` 前准备工具链和 Kconfig。检查应用 `build/config/` 下的 `.config`、`.config.cmake` 和 `autoconf.h`。
 2. **加载 SDK**　`project()` 之后加载 [fly-sdk.cmake](../cmake/fly-sdk.cmake)。SDK 读取清单，加载板卡、组件和支持包，检查日志后端并提供 `fly::board` 和 `fly::packages`。
 3. **创建 APP**　根目录用 `add_subdirectory(app .app)` 引入 [应用目标](scaffold/app/CMakeLists.txt)。MCU 工程用 `fly_target_partition()` 在此绑定分区和版本。链接板卡和[所需组件](../docs/contributing/add-sdk-package.md)后调用 `fly_configure_application(fly_app)` 配置产物和工具动作。宿主工程到此结束。
-4. **创建 BOOT**　仅 MCUboot 工程调用 `add_subdirectory(boot)`。在 [启动目录](features/mcuboot/CMakeLists.txt)定义独立目标、版本和分区，指定所服务的 APP 和公钥。参见[模板接口](../docs/reference/template-api.md#cmake-扩展点)。
+4. **创建 BOOT**　仅 MCUboot 工程调用 `add_subdirectory(boot)`。在 [启动目录](features/mcuboot/CMakeLists.txt)定义独立目标、版本和分区，配置公钥和共享引擎。APP 通过 `fly::mcuboot-app` 链接运行支持。参见[模板接口](../docs/reference/template-api.md#cmake-扩展点)。
 5. **声明发布包**　普通 MCU 在根目录用 `fly_add_firmware_image(default TARGETS fly_app)` 声明 APP 包。MCUboot 工程先声明签名目标，再组合[工厂包与 app-only 包](../docs/guides/mcuboot-workflow.md#查看启动与发布目标)。外部 BIN 和显式地址见[配置固件分区](../docs/guides/application-workflow.md#配置固件分区)。
 
 ## 工具与动作
