@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stdout
+from datetime import datetime
 from hashlib import sha256
 import importlib.util
 import io
@@ -79,7 +80,8 @@ class JLinkExportTests(unittest.TestCase):
     def test_export_name_uses_the_selected_manifest_and_has_all_entries(self):
         result = self.export()
         archive = self.assert_archive(result)
-        prefix = f"quick-demo_Release_APP-v1.2.3_BOOT-v1.0.0_{self.manifest['artifact_id'][:8]}"
+        created = datetime.fromisoformat(self.manifest["created_at"].replace("Z", "+00:00"))
+        prefix = f"quick-demo_Release_APP-v1.2.3_BOOT-v1.0.0_{created.astimezone():%Y%m%d-%H%M%S}_{self.manifest['artifact_id'][:8]}"
         self.assertEqual(archive, self.manifest_path.with_name(f"{prefix}_jlink.zip"))
         self.assertTrue(self.manifest_path.with_name(f"{prefix}_firmware.zip").is_file())
 

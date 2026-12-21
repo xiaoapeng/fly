@@ -1,5 +1,6 @@
 """Portable names for ZIP exports of an immutable firmware archive."""
 
+from datetime import datetime
 import errno
 from hashlib import sha256
 import os
@@ -23,6 +24,8 @@ def _component(value, limit, *, allow_plus=False):
     if clean == value and len(clean) <= limit:
         return clean
     suffix = sha256(value.encode("utf-8")).hexdigest()[:8]
+    if limit <= len(suffix) + 1:
+        return suffix[:limit]
     prefix = clean[:limit - len(suffix) - 1].rstrip("._-")
     return f"{prefix}-{suffix}"
 
@@ -37,9 +40,13 @@ def zip_name_candidates(manifest, purpose, *, export_id=None):
                         for part in sorted(manifest["partitions"], key=lambda part: part["name"]))
     allow_plus = "+" in versions
     fields = (manifest["firmware_name"], manifest["build_type"], manifest["target"], versions)
+    # 缓存命中和离线导出都沿用清单的创建时间，只在命名时转换为本地时间。
+    created = datetime.fromisoformat(manifest["created_at"].replace("Z", "+00:00"))
+    stamp = created.astimezone().strftime("%Y%m%d-%H%M%S")
     for width in _ID_LENGTHS:
         suffixes = [artifact_id[:width]] if width == 8 else [identity[:width] for identity in identities]
-        # Reserve separators, the extension and the variable identity suffixes.
+        suffixes.insert(0, stamp)
+        # Reserve separators, the extension, the timestamp and the variable identity suffixes.
         budget = ZIP_NAME_LIMIT - len(purpose) - sum(map(len, suffixes)) - len(fields) - len(suffixes) - 4
         tokens = [_component(field, limit, allow_plus=allow_plus) for field, limit in zip(fields, _COMPONENT_LIMITS)]
         if sum(map(len, tokens)) > budget:
