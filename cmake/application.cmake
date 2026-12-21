@@ -94,7 +94,6 @@ elseif(sink_count EQUAL 1)
 endif()
 
 function(_fly_configure_actions firmware_target)
-    set(firmware_elf "${CMAKE_BINARY_DIR}/${firmware_target}${CMAKE_EXECUTABLE_SUFFIX}")
     foreach(entry IN LISTS FLY_PACK_ACTION_TARGETS)
         string(REPLACE ":" ";" fields "${entry}")
         list(GET fields 0 action)
@@ -109,24 +108,28 @@ function(_fly_configure_actions firmware_target)
             VERBATIM
         )
     endforeach()
+    # OUTPUT_NAME、后缀和按配置选择的文件名由 CMake 在生成阶段统一求值。
+    set(index "${CMAKE_BINARY_DIR}/actions.json")
     execute_process(
         COMMAND "${Python3_EXECUTABLE}" -B "${fly_project_actions}" index
             --project "${FLY_WORKSPACE_DIR}" --build-dir "${CMAKE_BINARY_DIR}"
-            "--build-type=${CMAKE_BUILD_TYPE}" --target "${firmware_target}" --elf "${firmware_elf}"
+            "--build-type=${CMAKE_BUILD_TYPE}" --target "${firmware_target}"
         COMMAND_ERROR_IS_FATAL ANY
     )
-    # 显式 vscode 命令在配置完成后生成 IDE 文件，直接报告失败。
-    if(NOT "$ENV{_FLY_DEFER_VSCODE}" STREQUAL "1")
-        execute_process(
-            COMMAND "${Python3_EXECUTABLE}" -B "${FLY_SDK_DIR}/tools/python/project_ide.py"
-                --project "${FLY_WORKSPACE_DIR}" --build-dir "${CMAKE_BINARY_DIR}"
-                "--gdb=${CMAKE_GDB}"
-            RESULT_VARIABLE ide_status
-        )
-        if(NOT ide_status EQUAL 0)
-            message(WARNING "FLY could not generate debug configurations. See the diagnostic above.")
-        endif()
-    endif()
+    file(GENERATE OUTPUT "${index}" INPUT "${index}.in")
+
+    # 生成阶段后才能读取索引。显式 vscode 命令仍在 cmake -S 返回后立即刷新。
+    set(ide_stamp "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/fly-ide.stamp")
+    add_custom_command(OUTPUT "${ide_stamp}"
+        COMMAND "${Python3_EXECUTABLE}" -B "${FLY_SDK_DIR}/tools/python/project_ide.py"
+            --project "${FLY_WORKSPACE_DIR}" --build-dir "${CMAKE_BINARY_DIR}"
+            "--gdb=${CMAKE_GDB}" --automatic
+        COMMAND "${CMAKE_COMMAND}" -E touch "${ide_stamp}"
+        DEPENDS "${index}" "${FLY_SDK_DIR}/tools/python/project_ide.py"
+        VERBATIM
+    )
+    add_custom_target(fly_update_ide DEPENDS "${ide_stamp}")
+    add_dependencies("${firmware_target}" fly_update_ide)
 endfunction()
 
 # 由应用明确选择构建、调试和运行命令的主目标。

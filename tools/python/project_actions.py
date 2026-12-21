@@ -97,24 +97,36 @@ def write_cmake(project, output):
         output.write_text(content, encoding='utf-8')
 
 
-def write_index(project, build_dir, build_type, target, elf):
+def write_index(project, build_dir, build_type, target, elf=None):
     composition = load_project(project)
     index = {
         'schema_version': 1, 'build_type': build_type,
-        'build_dir': str(build_dir), 'target': target, 'elf_path': str(elf),
+        'build_dir': str(build_dir), 'target': target,
         'actions': list(composition.actions.values()),
         'defaults': composition.defaults,
     }
+    if elf is None:
+        if not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.+-]*', target):
+            raise ValueError('Unexpected configured target name')
+        # 清单中的工具帮助和项目路径是普通文本，不允许 CMake 把它们当作生成表达式。
+        content = json.dumps(index, indent=2, ensure_ascii=False).replace('$', r'\u0024')
+        content = (content[:-2] + f',\n  "elf_path": "$<TARGET_FILE:{target}>",'
+                   f'\n  "outputs": {{"{target}": "$<TARGET_FILE_NAME:{target}>"}}\n}}\n')
+        (build_dir / 'actions.json.in').write_text(content, encoding='utf-8')
+        return
+    index.update(elf_path=str(elf), outputs={target: elf.name})
     build_output_paths(index, build_dir)
     write_json(build_dir / 'actions.json', index)
 
 
 def build_output_paths(index, build_dir):
-    # 目标名由 CMake 确定，不能根据 ELF 后缀猜测，目标名本身也可能包含点。
+    # 实际 ELF 名可以独立于目标名，objcopy 的独立符号文件始终以目标命名。
     elf = Path(index['elf_path'])
     name = index['target']
     if (not isinstance(name, str) or not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.+-]*', name)
-            or elf.parent != build_dir or elf.name not in (name, f'{name}.elf', f'{name}.exe')):
+            or index.get('outputs') != {name: elf.name}
+            or elf.parent != build_dir or elf.name in ('', '..', f'{name}.debug')
+            or elf.is_symlink() or (build_dir / f'{name}.debug').is_symlink()):
         raise ValueError('Unexpected configured ELF path')
     return elf, build_dir / f'{name}.debug'
 

@@ -89,7 +89,9 @@ add_library(sensor STATIC biz/sensor.c)
 target_link_libraries(fly_app PRIVATE sensor)
 ```
 
-根目录负责工程参数、子目录、签名和打包。`app/CMakeLists.txt` 创建可执行目标，并用 `fly_configure_application(fly_app)` 选定命令行和 IDE 使用的主应用。给目标改名时，同步修改子目录和根目录中引用该目标的地方，包含 MCUboot 工程的 `boot/CMakeLists.txt` 中的 `APP_TARGET`。重新构建后，检查 `build/cmake/actions.json` 的 `target` 和 `elf_path`，以及 VS Code 调试配置。分区名仍然是 `APP`。
+根目录负责工程参数、子目录、签名和打包。`app/CMakeLists.txt` 创建可执行目标，并用 `fly_configure_application(fly_app)` 选定命令行和 IDE 使用的主应用。给目标改名时，同步修改应用目录中的目标引用和根目录的签名、打包声明。重新构建后，检查 `build/cmake/actions.json` 的 `target` 和 `elf_path`，以及 VS Code 调试配置。分区名仍然是 `APP`。
+
+仅修改可执行文件名时，可在 `app/CMakeLists.txt` 中设置 `set_target_properties(fly_app PROPERTIES OUTPUT_NAME "sensor-$<CONFIG>" SUFFIX ".elf")`。例如 Release 构建会生成 `sensor-Release.elf`，独立符号文件仍按目标名生成 `fly_app.debug`。CMake 在生成阶段将实际路径写入 `actions.json`。构建主目标时会根据新索引刷新 VS Code 调试配置。只运行了 `cmake -S` 时，可执行 `./build.sh vscode Release` 立即刷新默认构建目录的调试配置。
 
 默认的 `fly::board` 提供板级实现、启动文件、链接脚本和已选择的板级日志输出。`fly::packages` 链接 Kconfig 已启用的组件。若仅需其中几项，用具体组件替换 `fly::packages`。例如在启用了这些组件的 FreeRTOS + NanoSig 工程中使用下面的声明。
 
