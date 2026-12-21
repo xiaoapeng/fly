@@ -18,12 +18,12 @@
     {
       "source": "include/board/boot.h",
       "destination": "board/include/board/boot.h",
-      "readme": "Read the running version and boot state, or override `board_boot_self_test()`."
+      "readme": "读取当前版本和启动状态，可重写 `board_boot_self_test()`。"
     },
     {
       "source": "include/board/update.h",
       "destination": "board/include/board/update.h",
-      "readme": "Enable `CONFIG_BOARD_UPDATE` to receive a signed image and request a trial."
+      "readme": "启用 `CONFIG_BOARD_UPDATE` 后接收签名镜像并请求试运行。"
     }
   ],
   "provides": [

@@ -23,18 +23,19 @@
   "files": [
     {
       "source": "CMakeLists.txt",
-      "destination": "boot/CMakeLists.txt"
+      "destination": "boot/CMakeLists.txt",
+      "readme": "设置 BOOT 的 `VERSION` 和验签公钥路径。"
     },
     {
       "source": "main.c",
       "destination": "boot/main.c",
-      "readme": "BOOT entry point. Add startup logic before board_boot_run()."
+      "readme": "BOOT 入口，在 `board_boot_run()` 前添加启动逻辑。"
     },
     {
       "source": "README.md",
       "destination": "boot/README.md",
-      "readme": "Set release versions, [attach a custom OTA file](boot/README.md#attach-a-custom-ota-file) or confirm a trial.",
-      "before_build": "**The default MCUboot package contains BOOT and a signed APP.** Back up board data and the original signing key. Keep the private key out of version control. Check the flash layout and signing setup before continuing."
+      "readme": "设置发布版本、[附加自定义 OTA 文件](boot/README.md#attach-a-custom-ota-file)或确认试运行。",
+      "before_build": "**MCUboot 默认包包含 BOOT 和签名 APP。** 先备份板上数据和原签名私钥，私钥不得提交。烧录前核对分区和签名配置。"
     }
   ]
 }

@@ -7,12 +7,12 @@
     {
       "source": "include/board/board.h",
       "destination": "board/include/board/board.h",
-      "readme": "Initialize the board, wait for an interrupt or request a reset."
+      "readme": "初始化板卡、等待中断或请求复位。"
     },
     {
       "source": "include/board/log.h",
       "destination": "board/include/board/log.h",
-      "readme": "Write bytes or strings. Both calls return the accepted byte count, or zero without a log backend."
+      "readme": "写入字节或字符串，返回实际接收的字节数。没有日志后端时返回零。"
     },
     {
       "source": "log.c",

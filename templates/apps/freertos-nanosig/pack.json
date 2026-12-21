@@ -5,7 +5,7 @@
   "label": "FreeRTOS + nanosig",
   "readme": {
     "entry": "app/main.c",
-    "description": "The FreeRTOS application task `run_app` starts the nanosig event loop. FreeRTOS owns SysTick. Edit `FLY_APP_STACK_WORDS` (in `StackType_t` words), the `xTaskCreate` priority and `config.queue_byte_capacity` (bytes) here. Use `menuconfig` for `Total heap size (bytes)` and `FreeRTOS broker task stack (bytes)`."
+    "description": "FreeRTOS 任务 `run_app` 启动 nanosig 事件环，SysTick 由内核使用。在此调整 `FLY_APP_STACK_WORDS`（以 `StackType_t` 为单位）、`xTaskCreate` 优先级和 `config.queue_byte_capacity`（字节）。用 `menuconfig` 修改 `Total heap size (bytes)` 和 `FreeRTOS broker task stack (bytes)`。"
   },
   "files": [
     {

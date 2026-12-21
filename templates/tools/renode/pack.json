@@ -14,23 +14,23 @@
   },
   "readme": {
     "name": "Renode",
-    "prerequisites": "Install Renode 1.17.0 and make the `renode` executable available on PATH.",
+    "prerequisites": "安装 Renode 1.17.0，确保能从 PATH 找到 `renode`。",
     "examples": [
       {
         "action": "flash-run",
         "provider": "renode",
-        "description": "Start a continuous simulation. Press Ctrl+C to stop it."
+        "description": "持续运行仿真，按 Ctrl+C 结束。"
       },
       {
         "action": "log",
         "provider": "renode",
-        "description": "Follow the active run for the current package or replay its latest saved log. RTT records are written under `image/logs/renode/` by package and run. An explicit `--artifact` selects records for that archive."
+        "description": "跟踪当前固件的运行日志，或回放最近一次记录。RTT 日志按固件和运行批次保存在 `image/logs/renode/`，用 `--artifact` 指定归档。"
       },
       {
         "action": "debug",
         "provider": "renode",
         "args": ["--profile", "archive"],
-        "description": "With the target's GDB installed, start a paused simulation and use the packaged ELF. Quit GDB to stop the owned simulation."
+        "description": "安装目标架构的 GDB 后，用归档中的 ELF 调试暂停的仿真。退出 GDB 时结束本次仿真。"
       }
     ]
   },
@@ -598,7 +598,7 @@
     {
       "name": "flash-run",
       "provider": "renode",
-      "run_hint": {"label": "Simulate in Renode", "duration_ms": 6000},
+      "run_hint": {"label": "使用 Renode 仿真", "duration_ms": 6000},
       "handler": "tools/packs/tool/renode/actions.py",
       "inputs": [
         "artifact"

@@ -440,15 +440,15 @@ def generate(sdk_dir, destination, name, composition, selection, defaults, copie
         cmake_file = destination / "CMakeLists.txt"
         firmware = boot = release = partition = ""
         if composition.board.data["board"]["target_kind"] != "host":
-            firmware = 'set(FLY_FIRMWARE_NAME "${PROJECT_NAME}")\n\n'
+            firmware = '# 发布包默认使用工程名。\nset(FLY_FIRMWARE_NAME "${PROJECT_NAME}")\n\n'
             if mcuboot_selected(composition):
                 boot = "add_subdirectory(boot)\n"
                 release = (sdk_dir / "templates/features/mcuboot/release.cmake").read_text(encoding="utf-8")
                 version = "1.0.0+0"
             else:
                 version = "0.1.0"
-                release = "fly_add_firmware_image(default TARGETS fly_app)\n"
-            partition = f'fly_target_partition(fly_app APP VERSION "{version}")\n'
+                release = "# 将 APP 发布为默认固件包。\nfly_add_firmware_image(default TARGETS fly_app)\n"
+            partition = f'# 在此设置 APP 分区和发布版本。\nfly_target_partition(fly_app APP VERSION "{version}")\n'
         content = cmake_file.read_text(encoding="utf-8").replace("@PROJECT_NAME@", name)
         content = content.replace("@FIRMWARE_SETTINGS@\n", firmware).replace("@BOOT_DIRECTORY@\n", boot)
         cmake_file.write_text(content.replace("@FIRMWARE_RELEASE@\n", "\n" + release if release else ""),
@@ -468,8 +468,14 @@ def generate(sdk_dir, destination, name, composition, selection, defaults, copie
         host_system = None
         if board.data["board"]["target_kind"] == "host":
             host_system = for_board(sdk_dir / "arch", board.id, board.data["board"]).host_system
-        content = render(readme.read_text(encoding="utf-8"), destination, name, composition, host_system, lock)
+        content, guide = render(readme.read_text(encoding="utf-8"), destination, name, composition,
+                                host_system, lock, mcuboot_selected(composition))
         readme.write_text(content, encoding="utf-8")
+        if guide:
+            tools_guide = destination / "docs/tools.md"
+            tools_guide.parent.mkdir(exist_ok=True)
+            with tools_guide.open("x", encoding="utf-8") as output:
+                output.write(guide + "\n")
 
         if mcuboot_selected(composition):
             sys.path.insert(0, str(sdk_dir / "packages/mcuboot"))

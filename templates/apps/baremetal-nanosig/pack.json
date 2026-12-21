@@ -5,7 +5,7 @@
   "label": "Bare metal + nanosig",
   "readme": {
     "entry": "app/main.c",
-    "description": "The bare-metal main loop polls nanosig and idles the board between events. [`board/time.h`](board/include/board/time.h) provides the SysTick clock. To change the event queue size, set `config.queue_byte_capacity` (bytes) after `NS_LOOP_CONFIG_DEFAULT()`."
+    "description": "裸机主循环轮询 nanosig，事件间隙进入空闲状态。[`board/time.h`](board/include/board/time.h) 提供 SysTick 时基。在 `NS_LOOP_CONFIG_DEFAULT()` 后设置 `config.queue_byte_capacity`（字节）调整队列容量。"
   },
   "files": [
     {

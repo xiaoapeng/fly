@@ -11,7 +11,7 @@ from shlex import quote
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.parse import unquote
 
 SDK = Path(__file__).resolve().parents[2]
@@ -52,26 +52,44 @@ class ProjectReadmeTests(unittest.TestCase):
             project_new.generate(SDK, destination, name, composition, selection, defaults, copies, config)
         readme = (destination / "README.md").read_text(encoding="utf-8")
         self.assertTrue(readme.startswith(f"# {name}\n"))
-        self.assertIn("Configuration at creation", readme)
+        self.assertIn("创建时配置", readme)
         self.assertNotIn(str(SDK), readme)
         self.assertNotIn(str(destination), readme)
         self.assertNotRegex(readme, r"@[A-Z_]+@|\{source\}")
-        headings = {line.lower().replace(" ", "-") for line in re.findall(r"^## (.+)$", readme, re.M)}
-        for path in re.findall(r"\]\((?!https?://)([^)]+)\)", readme):
-            if path.startswith("#"):
-                self.assertIn(path[1:], headings)
-            else:
-                self.assertTrue((destination / unquote(path)).exists(), path)
-        self.assertLess(readme.index("## Build"), readme.index("## Where to make changes"))
-        self.assertLess(readme.index("## Where to make changes"), readme.index("## Set up a fresh clone"))
-        return readme
+        guide = destination / "docs/tools.md"
+        self.assertEqual(guide.is_file(), bool(composition.actions))
+        self.assertEqual("(docs/tools.md)" in readme, guide.is_file())
+        self.overview = readme
+        for file in [destination / "README.md"] + ([guide] if guide.exists() else []):
+            content = file.read_text(encoding="utf-8")
+            for path in re.findall(r"\]\((?!https?://)([^)]+)\)", content):
+                target, _, anchor = unquote(path).partition("#")
+                linked = file.parent / target if target else file
+                self.assertTrue(linked.exists(), path)
+                if anchor:
+                    headings = re.findall(r"^#+ (.+)$", linked.read_text(encoding="utf-8"), re.M)
+                    self.assertIn(anchor, {h.lower().replace(" ", "-") for h in headings})
+        self.assertLess(readme.index("## 编译与"), readme.index("## 常用修改入口"))
+        self.assertLess(readme.index("## 常用修改入口"), readme.index("## 克隆与恢复"))
+        return readme + (guide.read_text(encoding="utf-8") if guide.exists() else "")
+
+    def test_full_guide_keeps_release_and_editing_in_overview(self):
+        # README 渲染不依赖私钥，生成测试无需安装 imgtool。
+        with patch.dict(sys.modules, keygen=Mock()):
+            self.generate(app="freertos-nanosig", tools=("support/mcuboot-shell", JLINK, RENODE))
+        self.assertIn(len(self.overview.splitlines()), range(100, 131))
+        for item in ("./build.sh components", "build.bat make-img --list", "boot/CMakeLists.txt",
+                     "APP.signed.bin", "BOOT.bin", "manifest.json", "symbols/", "*_firmware.zip",
+                     "YYYYMMDD-HHMMSS", "created_at", "make-img app-only --no-export"):
+            self.assertIn(item, self.overview)
+        self.assertNotIn("debug --via", self.overview)
 
     def test_firmware_without_tools_is_only_built_and_packaged(self):
         readme = self.generate()
         self.assertIn("./build.sh partitions", readme)
         self.assertIn("application-workflow.md#配置应用存储分区", readme)
-        self.assertNotIn("To change the firmware layout, start in", readme)
-        for expected in ("./build.sh make-img", "build.bat make-img", "final BIN", "No run tool", "app/main.c"):
+        self.assertNotIn("调整固件布局请参见", readme)
+        for expected in ("./build.sh make-img", "build.bat make-img", "APP.bin", "未选择运行工具", "app/main.c"):
             self.assertIn(expected, readme)
         for expected in ("board/include/board/board.h", "board/include/board/log.h", 'target_sources(fly_app'):
             self.assertIn(expected, readme)
@@ -89,27 +107,27 @@ class ProjectReadmeTests(unittest.TestCase):
         with patch.dict(os.environ, PATH=path):
             self.assertEqual(available, self.generate(app="baremetal-nanosig", tools=(RENODE,)))
         for expected in (
-            "Install Renode 1.17.0", "automatic selection", "--duration-ms 6000", "image/logs/renode/",
+            "安装 Renode 1.17.0", "自动选择唯一工具", "--duration-ms 6000", "image/logs/renode/",
             "heartbeat_period_us", "500000u", "app/biz/heartbeat.c", "log --via renode", "System (SYS)",
         ):
             self.assertIn(expected, available)
-        self.assertNotIn("With firmware logging and a compatible reader enabled, expect `heartbeat`.", available)
+        self.assertNotIn("启用固件日志和对应的读取工具后，应看到 `heartbeat`。", available)
         self.assertIn("board/include/board/time.h", available)
         self.assertLess(available.index("./build.sh make-img"), available.index("heartbeat_period_us"))
-        self.assertLess(available.index("heartbeat_period_us"), available.index("## Where to make changes"))
+        self.assertLess(available.index("heartbeat_period_us"), available.index("## 常用修改入口"))
         self.assertNotIn("boot ok", available)
-        for excluded in ("J-Link", "connected board", "offline ZIP", "tools available"):
+        for excluded in ("J-Link", "connected board", "离线 ZIP", "tools available"):
             self.assertNotIn(excluded, available)
 
     def test_jlink_operations_distinguish_live_log_attach_and_write(self):
         readme = self.generate(tools=(JLINK,))
         for expected in (
-            "Write firmware to the connected board", "boot ok", "flash-run --via jlink",
-            "log --via jlink", "live RTT", "debug --via jlink --profile attach",
-            "flash-and-attach", "offline ZIP", "make-img --via jlink",
+            "将固件写入实板", "boot ok", "flash-run --via jlink",
+            "log --via jlink", "实时 RTT", "debug --via jlink --profile attach",
+            "flash-and-attach", "离线 ZIP", "make-img --via jlink",
         ):
             self.assertIn(expected, readme)
-        for excluded in ("simulation", "--duration-ms", "replay", "heartbeat.c"):
+        for excluded in ("仿真", "--duration-ms", "回放", "heartbeat.c"):
             self.assertNotIn(excluded, readme)
         self.assertLess(readme.index("flash-run --via jlink"), readme.index("log --via jlink"))
         self.assertLess(readme.index("log --via jlink"), readme.index("boot ok"))
@@ -118,8 +136,8 @@ class ProjectReadmeTests(unittest.TestCase):
         for tools, defaults in (((JLINK,), {}), ((RENODE, JLINK), {}), ((RENODE, JLINK), {"export": "jlink"})):
             with self.subTest(tools=tools, defaults=defaults):
                 readme = self.generate(tools=tools, defaults=defaults)
-                self.assertIn("publishes the common firmware package.", readme)
-                self.assertIn("`make-img` also exports the offline package via `jlink`.", readme)
+                self.assertIn("发布通用固件包。", readme)
+                self.assertIn("`make-img` 同时通过 `jlink` 导出离线包。", readme)
                 self.assertIn("`make-img --no-export`", readme)
                 self.assertNotIn("- `make-img` —", readme)
 
@@ -128,7 +146,7 @@ class ProjectReadmeTests(unittest.TestCase):
             with self.subTest(defaults=defaults):
                 readme = self.generate(app="baremetal-nanosig", tools=(RENODE, JLINK), defaults=defaults)
                 for action in ("log", "flash-run"):
-                    state = f"explicit default `{defaults[action]}`" if action in defaults else "no default"
+                    state = f"指定默认工具 `{defaults[action]}`" if action in defaults else "无默认工具"
                     self.assertIn(f"`{action}` — {state}", readme)
                 self.assertEqual(readme.count("CONFIG_PACKAGE_SEGGER_RTT=y"), 1)
                 self.assertIn("./build.sh flash-run --via jlink\n", readme)
@@ -137,9 +155,9 @@ class ProjectReadmeTests(unittest.TestCase):
 
     def test_freertos_has_task_and_heartbeat_source(self):
         readme = self.generate(app="freertos-nanosig", tools=(RENODE,))
-        self.assertIn("FreeRTOS application task `run_app`", readme)
+        self.assertIn("FreeRTOS 任务 `run_app`", readme)
         self.assertIn("app/biz/heartbeat.c", readme)
-        self.assertNotIn("bare-metal main loop", readme)
+        self.assertNotIn("裸机主循环", readme)
         self.assertNotIn("board/time.h", readme)
 
     def test_resource_guidance_matches_the_selected_scheduler(self):
@@ -157,8 +175,8 @@ class ProjectReadmeTests(unittest.TestCase):
                 readme = self.generate(board=f"board/{board}")
                 self.assertIn("(app/main.c)", readme)
                 self.assertNotIn("board/app_main.c", readme)
-                self.assertIn("prints to the terminal", readme)
-                self.assertIn("expect `boot ok`", readme)
+                self.assertIn("向终端输出日志", readme)
+                self.assertIn("终端应输出 `boot ok`", readme)
                 if "windows" in board:
                     self.assertIn(r"build.bat build && build\cmake\fly_app.exe", readme)
                     self.assertNotIn("./build.sh", readme)
@@ -187,7 +205,7 @@ class ProjectReadmeTests(unittest.TestCase):
             readme = self.generate(tools=("tool/fixture",))
         for expected in ("Fixture runner", "Run with the fixture adapter.", "flash-run --list", "--via fixture"):
             self.assertIn(expected, readme)
-        for excluded in ("debug --", "Ctrl+C", "replay", "offline ZIP", "RTT"):
+        for excluded in ("debug --", "Ctrl+C", "回放", "离线 ZIP", "RTT"):
             self.assertNotIn(excluded, readme)
 
     def test_pack_controls_file_guidance_and_preflight_order(self):
@@ -220,18 +238,18 @@ class ProjectReadmeTests(unittest.TestCase):
         self.assertNotIn("build.bat flash-run --via fixture --artifact images/100%", readme)
         self.assertNotIn("build.bat flash-run --via fixture --artifact images/current!", readme)
         self.assertIn(f'build.bat flash-run --via fixture --artifact "{paths[2]}"', readme)
-        self.assertEqual(readme.count("Use `build.bat flash-run --list` to check this action."), 2)
+        self.assertEqual(readme.count("用 `build.bat flash-run --list` 查询该动作。"), 2)
         self.assertEqual(readme.count("Run with the fixture adapter."), 1)
 
     def test_sdk_lock_instructions_include_local_install_and_recovery(self):
         readme = self.generate()
-        self.assertIn("Just created here with a matching SDK", readme)
+        self.assertIn("本机新建工程", readme)
         self.assertIn("./build.sh setup", readme)
-        self.assertIn("commit cannot be fetched", readme)
+        self.assertIn("无法获取指定提交", readme)
         for lock in ({"url": None, "commit": LOCK["commit"]}, {"url": LOCK["url"], "commit": None}):
             readme = self.generate(lock=lock)
-            self.assertIn("without a repository URL or full commit", readme)
-            self.assertIn("ask the maintainer", readme)
+            self.assertIn("缺少仓库地址或完整提交号", readme)
+            self.assertIn("向维护者索取", readme)
             self.assertNotIn("./build.sh setup", readme)
 
     def assert_project_name(self, project, name, *, host=False):

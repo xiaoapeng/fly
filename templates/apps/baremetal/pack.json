@@ -5,7 +5,7 @@
   "label": "Bare metal",
   "readme": {
     "entry": "app/main.c",
-    "description": "The application initializes the board, reports startup and enters the bare-metal idle loop."
+    "description": "初始化板卡，报告启动状态，然后进入裸机空闲循环。"
   },
   "files": [
     {
