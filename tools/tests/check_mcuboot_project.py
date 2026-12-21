@@ -328,6 +328,17 @@ def verify_renode_boot(root, env, renode):
 
 def verify_standalone_boot(root, env):
     project = generate(root, env, "baremetal", enabled=True, no_tools=True)
+    run(["cmake", "-S", ".", "-B", "build/cmake", f"-DPython3_EXECUTABLE={sys.executable}"],
+        cwd=project, env=env)
+    # 直接构建 BOOT 不能绕过 SDK 锁定，也不应连带构建 APP。
+    for target in ("fly_boot", "fly_app"):
+        command = ["cmake", "--build", "build/cmake", "--target", target]
+        output = run(command, cwd=project, env=dict(env, FLY_ROOT=str(root / "missing-sdk")),
+                     expected_failure=True)
+        require("missing-sdk" in output, f"{target} did not reject the changed SDK")
+        run(command, cwd=project, env=env)
+        if target == "fly_boot":
+            require(not (project / "build/cmake/fly_app").exists(), "BOOT unexpectedly built APP")
     build(project, env)
     secret = (project / ".fly-dev-keys/private.pem").read_bytes()
     signed_release(project, "default", (1, 0, 0, 0), secret, env)

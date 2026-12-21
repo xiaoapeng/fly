@@ -29,7 +29,7 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/fly.lock")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/fly.lock")
 endif()
 
-function(app_add_sdk_check firmware_target)
+function(app_add_sdk_check)
     # Trigger SDK resolution again if the configured interpreter is removed.
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${Python3_EXECUTABLE}")
     add_custom_target(fly_check_sdk
@@ -37,5 +37,4 @@ function(app_add_sdk_check firmware_target)
             "--sdk-dir=${app_sdk_input}" "--configured-sdk-dir=${FLY_SDK_DIR}"
         VERBATIM
     )
-    add_dependencies("${firmware_target}" fly_check_sdk)
 endfunction()
