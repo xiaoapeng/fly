@@ -8,6 +8,8 @@ execute_process(
 include("${CMAKE_CURRENT_BINARY_DIR}/fly-packs.cmake")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${FLY_WORKSPACE_DIR}/fly.project.json")
 
+# 各分区可独立构建，共用同一个 SDK 校验目标。
+app_add_sdk_check()
 add_library(fly_board INTERFACE)
 _fly_add_component_alias(board fly_board)
 include("${FLY_WORKSPACE_DIR}/${FLY_PACK_BOARD_CMAKE}")
@@ -31,6 +33,7 @@ function(fly_target_partition target partition)
        NOT args_VERSION MATCHES "^[0-9]+[.][0-9]+[.][0-9]+$")
         message(FATAL_ERROR "${target}: VERSION must be major.minor.patch.")
     endif()
+    add_dependencies("${target}" fly_check_sdk)
     set_target_properties("${target}" PROPERTIES
         FLY_FIRMWARE_PARTITION "${partition}" FLY_FIRMWARE_VERSION "${args_VERSION}"
         FLY_FIRMWARE_ADDRESS "${FLY_PARTITION_${partition}_ADDRESS}"
@@ -128,7 +131,9 @@ endfunction()
 
 # 由应用明确选择构建、调试和运行命令的主目标。
 function(fly_configure_application target)
-    app_add_sdk_check("${target}")
+    if(FLY_BOARD_HOST)
+        add_dependencies("${target}" fly_check_sdk)
+    endif()
     set_target_properties("${target}" PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
     _fly_apply_project_warnings("${target}")
     fly_add_target_map("${target}")

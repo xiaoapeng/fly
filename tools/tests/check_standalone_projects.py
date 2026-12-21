@@ -415,6 +415,10 @@ app_add_sdk_check(app_target)
     run(build, app, env_a)
     shutil.rmtree(venv)
     app_sdk.write_bytes(current_scaffold)
+    rules = app / "CMakeLists.txt"
+    rules.write_text(rules.read_text(encoding="utf-8").replace(
+        "app_add_sdk_check(app_target)", "app_add_sdk_check()\nadd_dependencies(app_target fly_check_sdk)"),
+        encoding="utf-8")
     run(["cmake", "-S", str(app), "-B", str(reused)], app, env_a)
     run(build, app, env_a)
     print("Upgraded CMake scaffold recovers an existing build after SDK venv removal: PASS", flush=True)
