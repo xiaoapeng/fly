@@ -180,7 +180,8 @@ class PayloadTests(unittest.TestCase):
         self.assertTrue({"board_id", "core_id"}.isdisjoint(manifest))
         zip_path = self.archive(created)
         prefix = created["artifact_id"][:8]
-        self.assertEqual(zip_path.name, f"test_Release_APP-v0.1.0_BOOT-v0.1.0_{prefix}_firmware.zip")
+        stamp = datetime.fromisoformat(manifest["created_at"].replace("Z", "+00:00")).astimezone()
+        self.assertEqual(zip_path.name, f"test_Release_APP-v0.1.0_BOOT-v0.1.0_{stamp:%Y%m%d-%H%M%S}_{prefix}_firmware.zip")
         self.assertEqual(self.package(self.part("BOOT", "0x2000"), self.part()), created)
         with ZipFile(zip_path) as archive:
             extracted = self.project / "published archive"
@@ -272,7 +273,9 @@ class PayloadTests(unittest.TestCase):
         self.assertEqual({path for path in archive.parent.iterdir() if path.is_dir()}, initial_dirs)
         self.assertEqual(payload.find_artifact(self.project, "default", "Release"), Path(original["manifest_path"]))
 
-    def test_same_name_and_versions_keep_different_firmware_zip_files(self):
+    @patch.object(payload, "datetime", wraps=datetime)
+    def test_same_second_and_versions_keep_different_firmware_zip_files(self, clock):
+        clock.now.return_value = datetime(2026, 1, 1, tzinfo=timezone.utc)
         first = self.package()
         first_archive = self.archive(first)
         first_contents = first_archive.read_bytes()
@@ -281,6 +284,7 @@ class PayloadTests(unittest.TestCase):
         second_archive = self.archive(second)
         self.assertNotEqual(second["artifact_id"], first["artifact_id"])
         self.assertNotEqual(second_archive, first_archive)
+        self.assertEqual(second_archive.name.rsplit("_", 2)[0], first_archive.name.rsplit("_", 2)[0])
         self.assertTrue(second_archive.name.startswith("test_Release_APP-v0.1.0_"))
         self.assertEqual(first_archive.read_bytes(), first_contents)
         self.assertEqual(self.package(), second)

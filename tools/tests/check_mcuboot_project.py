@@ -270,6 +270,7 @@ def verify_generated_signed_project(root, env, template):
     output = build(project, env, "--via", "jlink", "--artifact", historical)
     result = json.loads(output.strip().splitlines()[-1])
     require(result["artifact_id"] == automatic["artifact_id"], "Provider exported a different release")
+    require(Path(result["archive_path"]).name == auto_zip.name, "Historical export changed the original ZIP name")
     verify_offline_archive(Path(result["archive_path"]), historical, historical_parts, secret)
 
     corrupt = root / (template + "-corrupt")

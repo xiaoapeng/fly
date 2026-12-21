@@ -151,15 +151,17 @@ FLY 原样归档每个分区的 BIN，包括供应商提供的文件。打包、
 
 ### ZIP 文件名
 
-文件名依次包含固件名、构建类型、自定义包名（省略 `default`）、按名称排序的分区及版本、工件 ID 前 8 位和打包方式。模板默认固件名与工程名相同。若应用显式设置了 `IMAGE_NAME`，文件名使用该值。离线脚本或工具变化导致重名时，延长工件 ID 并附加导出内容 ID。
+文件名依次包含固件名、构建类型、自定义包名（省略 `default`）、按名称排序的分区及版本、本地时间、工件 ID 前 8 位和打包方式。模板默认固件名与工程名相同。若应用显式设置了 `IMAGE_NAME`，文件名使用该值。离线脚本或工具变化导致重名时，延长工件 ID 并附加导出内容 ID。
 
 ```text
-quick-demo_Release_APP-v1.2.3_499fe714_firmware.zip
-quick-demo_Release_APP-v1.2.3_499fe714_jlink.zip
-quick-demo_Release_app-only_APP-v1.0.0+0_bfe2419a_firmware.zip
+quick-demo_Release_APP-v1.2.3_20261221-100004_499fe714_firmware.zip
+quick-demo_Release_APP-v1.2.3_20261221-100004_499fe714_jlink.zip
+quick-demo_Release_app-only_APP-v1.0.0+0_20261221-100008_bfe2419a_firmware.zip
 ```
 
-文件名最多 200 个 ASCII 字符，含 `.zip`。超长字段保留可读前缀和固定摘要，例如发布包名 `production-release-with-remote-telemetry` 缩短为 `production-release-eb475945`。名称冲突时会延长 ID。Windows 下若项目根目录本身很长，可把工程放到更短的路径。
+时间字段 `YYYYMMDD-HHMMSS` 取自首次生成通用包时写入 `manifest.json` 的 UTC 时间 `created_at`，按导出机器的本地时区显示。缓存命中或离线重导出时沿用原时间。同一秒生成的不同内容由工件 ID 区分。跨时区传递时请按清单中的 ID 核对归档。
+
+文件名最多 200 个 ASCII 字符，含 `.zip`。超长字段按剩余空间保留前缀和摘要，空间不足时仅保留摘要。例如，发布包名 `production-release-with-remote-telemetry` 缩短为 `production-release-eb475945`。名称冲突时会延长 ID。Windows 下若项目根目录本身很长，可把工程放到更短的路径。
 
 发布时，文件系统需要支持硬链接或排他重命名。若当前目录不支持，请把工程放到支持其中一种操作的本地文件系统后重试。
 
