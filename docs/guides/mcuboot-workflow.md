@@ -51,6 +51,8 @@ fly_add_firmware_image(default TARGETS fly_boot app_signed)
 fly_add_firmware_image(app-only TARGETS app_signed)
 ```
 
+在 `app/CMakeLists.txt` 中，`target_link_libraries(fly_app PRIVATE fly::board fly::packages fly::mcuboot-app)` 显式引入启动确认和板级适配。启用升级时还会编入升级接口。按需链接组件时只替换 `fly::packages`。
+
 [boot/CMakeLists.txt](../../templates/features/mcuboot/CMakeLists.txt) 创建 `fly_boot`，通过 `fly_configure_mcuboot()` 配置板卡适配和信任公钥 `boot/public.pem`。`app_signed` 读取 `fly_app` 的分区和版本以及 `fly_boot` 的布局和信任配置。`default` 和 `app-only` 复用这份签名镜像。
 
 在 [boot/main.c](../../templates/features/mcuboot/main.c) 的 `board_boot_run()` 前添加启动逻辑。新增源码可在 `boot/CMakeLists.txt` 中用 `target_sources(fly_boot PRIVATE product.c)` 加入。进入 `main()` 时已完成 BOOT 的数据段初始化和日志准备，尚未执行 APP 的板卡初始化或启动调度器。保留末尾的 `board_boot_run()`，由它处理升级、回滚、镜像校验和跳转。若 `main()` 返回，BOOT 停机。更改 BOOT 代码后重新生成并安装完整包，再用匹配该 BOOT 的 APP 单包。

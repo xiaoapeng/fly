@@ -40,6 +40,13 @@ function(fly_configure_board target)
         target_compile_definitions(${target} INTERFACE CONFIG_BOARD_FLASH=1)
         target_link_options(${target} BEFORE INTERFACE "-Wl,--defsym=__flash_capacity__=${FLY_FLASH_SIZE}")
     endif()
+    # ld 读取链接脚本时就要知道 APP 的实际可用范围。
+    if(CONFIG_BOARD_BOOT)
+        target_link_options(${target} INTERFACE
+            "-Wl,--defsym=__app_origin__=${FLY_MCUBOOT_APP_ADDRESS}"
+            "-Wl,--defsym=__app_size__=${FLY_MCUBOOT_APP_SIZE}"
+            "-Wl,--defsym=__app_stack_size__=0x2000")
+    endif()
     set(linker_script "${FLY_BOARD_DIR}/MCXN947_cm33_core0_flash.ld")
     target_link_options(${target} INTERFACE
         "-T${linker_script}"

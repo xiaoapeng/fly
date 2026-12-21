@@ -438,10 +438,11 @@ def generate(sdk_dir, destination, name, composition, selection, defaults, copie
         write_vscode_scaffold(destination)
         (destination / "defconfig").write_text(config, encoding="utf-8")
         cmake_file = destination / "CMakeLists.txt"
-        firmware = boot = release = partition = ""
+        firmware = boot = release = partition = boot_link = ""
         if composition.board.data["board"]["target_kind"] != "host":
             firmware = '# 发布包默认使用工程名。\nset(FLY_FIRMWARE_NAME "${PROJECT_NAME}")\n\n'
             if mcuboot_selected(composition):
+                boot_link = " fly::mcuboot-app"
                 boot = "add_subdirectory(boot)\n"
                 release = (sdk_dir / "templates/features/mcuboot/release.cmake").read_text(encoding="utf-8")
                 version = "1.0.0+0"
@@ -459,6 +460,7 @@ def generate(sdk_dir, destination, name, composition, selection, defaults, copie
         sources = "".join(f'\n    "{item["destination"].partition("/")[2]}"'
                           for pack in composition.packs for item in pack.data["files"] if item.get("app_source"))
         content = app_cmake.read_text(encoding="utf-8").replace("@APP_SOURCES@", sources)
+        content = content.replace("@APP_BOOT_LINK@", boot_link)
         if composition.app.data.get("cmake"):
             content += 'include("${FLY_WORKSPACE_DIR}/${FLY_PACK_APP_CMAKE}")\n'
         app_cmake.write_text(content.replace("@APP_PARTITION@", partition), encoding="utf-8")

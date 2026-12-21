@@ -17,7 +17,7 @@ def main():
             return {line.strip() for line in output.splitlines() if line.strip().startswith("fly::")}
 
         expected = {"fly::board", "fly::packages", "fly::freertos", "fly::nanosig",
-                    "fly::rtt", "fly::nsshell", "fly::mcuboot-shell"}
+                    "fly::rtt", "fly::nsshell", "fly::mcuboot-shell", "fly::mcuboot-app"}
         registered = components()
         if not expected <= registered or (project / "image/Release/manifest.json").exists():
             raise RuntimeError(f"Unexpected component query result: {registered}")
@@ -27,7 +27,16 @@ def main():
         if original.count("fly::packages") != 1:
             raise RuntimeError("Expected an explicit component selection in app/CMakeLists.txt")
 
-        # 在同一构建目录增删用户注册的组件，查询不能沿用上一次配置的结果。
+        cmake.write_text(original.replace("fly::mcuboot-app", ""), encoding="utf-8")
+        try:
+            components()
+        except RuntimeError as error:
+            if "link fly::mcuboot-app" not in str(error):
+                raise
+        else:
+            raise RuntimeError("Missing MCUboot APP dependency was accepted")
+
+        # 增删用户注册的组件，查询不能沿用上一次配置的结果。
         cmake.write_text(original + "\nadd_library(extra INTERFACE)\nfly_register_package_library(extra)\n",
                          encoding="utf-8")
         if components() != registered | {"fly::extra"}:
