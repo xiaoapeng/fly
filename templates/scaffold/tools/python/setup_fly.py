@@ -349,7 +349,8 @@ def setup(project, sdk):
 
 
 def main(arguments=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(prog="build.bat setup" if os.name == "nt" else "./build.sh setup",
+                                     description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help=argparse.SUPPRESS)
     mode.add_argument("--resolve", action="store_true", help=argparse.SUPPRESS)
