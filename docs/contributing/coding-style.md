@@ -4,9 +4,9 @@ FLY 自有的 SDK 代码和工程模板采用中文注释。新文件按本页�
 
 ## 编码与命名
 
-- 源码、构建脚本和 Markdown 使用 UTF-8，新文件不带 BOM。批量修改后检查差异中的中文、路径和换行。
-- C 函数和变量用 `snake_case`，宏用 `UPPERCASE`。对外符号带模块前缀，原生 API 沿用所属库的命名。名称描述功能，阶段编号留在计划中。
-- 名称或注释写清单位。例如 [FreeRTOS 应用](../../templates/apps/freertos-nanosig/app/main.c)的 `FLY_APP_STACK_WORDS` 按 `StackType_t` 元素计数，[nanosig](../../packages/nanosig/Kconfig) 的 `PACKAGE_NANOSIG_FREERTOS_BROKER_STACK_BYTES` 按字节计数。
+SDK 与生成工程共用 [C 编码规范](../../templates/scaffold/AGENTS.md)，涵盖文件组织、排版、初始化、布局断言、宏、接口及资源清理。`./fly.sh new` 将该文件复制到工程根目录。已有工程需要同步时，先比对本地 `AGENTS.md`，保留项目自己的约定。
+
+注意不同组件的计量单位。例如 [FreeRTOS 应用](../../templates/apps/freertos-nanosig/app/main.c)的 `FLY_APP_STACK_WORDS` 按 `StackType_t` 元素计数，[nanosig](../../packages/nanosig/Kconfig) 的 `PACKAGE_NANOSIG_FREERTOS_BROKER_STACK_BYTES` 按字节计数。
 
 ### 板级接口
 
@@ -16,19 +16,6 @@ MCU 模板把公开板级头文件放在生成工程的 `board/include/board/`�
 - **单位与结果**　时间接口在名称中标明单位，在注释中区分单位和分辨率。字节写入和字符串写入都返回实际接受的字节数，说明短写、空输入、结束符和换行的处理方式。
 - **职责**　板卡实现硬件相关操作，复用代码放入共享包，日志后端由日志包提供。所属包在 `pack.json` 登记文件和能力，CMake 负责选取实现。应用直接使用原生 `ns_*` 接口管理事件循环和模块。修改公开接口时同步迁移调用方和示例，不加转发函数或兼容别名。
 - **可选功能**　声明、调用、实现和链接使用同一配置条件。例如 `CONFIG_BOARD_UPDATE` 控制固件接收，关闭后仍可通过 `<board/boot.h>` 确认试运行。切换配置后分别检查编译和链接。
-
-## C 文件组织与排版
-
-- 实现文件先包含对应的接口头，再按标准库与系统、第三方库、项目公共组件、板级接口、业务私有头分组，组间空一行。平台要求先加载的配置头优先。
-- 按依赖安排常量、私有类型、静态对象、必要的前置声明、辅助函数和公共实现。仅本文件使用的函数和对象用 `static`。变量靠近首次使用处声明。
-- 缩进用四个空格，行宽以 100 列为宜。函数左大括号换行，控制语句写作 `if (ready) {`，单行分支也加大括号。指针写作 `const char *name`，空指针显式比较 `NULL`，布尔值直接判断。按逻辑分段，减少手工对齐。
-
-## 初始化、布局与宏
-
-- C99 起优先用指定初始化器，例如 `button_config_t cfg = { .debounce_ms = 50u, .active_low = true };`。多行初始化器保留末尾逗号，整数后缀匹配运算类型。纯零初始化用 `{0}`。有非零默认值时，优先使用已有默认初始化器，只覆盖差异。只读表用 `static const`。
-- 注册和注销同一张表时，在数组定义可见处用已有数组长度宏或 `sizeof table / sizeof table[0]` 推导元素数。函数形参中的数组已退化为指针，传递时显式带上长度。
-- 代码依赖固定大小、偏移或对齐时，在类型定义旁用静态断言验证。例如 C11 中用 `_Static_assert(offsetof(packet_t, payload) == 8u, "unexpected payload offset");` 校验载荷起始偏移。共享头兼顾目标 C 和 C++ 标准。
-- 固定类型操作优先用函数或 `static inline`。需要类型检查、字符串化或链接段注册时用宏。同一操作的包装宏共用底层实现，表达式宏的参数和整体加括号，运行时实参最多求值一次。多语句宏用 `do { ... } while (0)`，控制流留在调用方。
 
 ## C 文件与公开接口
 
@@ -43,11 +30,7 @@ MCU 模板把公开板级头文件放在生成工程的 `board/include/board/`�
  */
 ```
 
-新接口把操作对象放在最前，输入在输出之前。缓冲区与长度、回调与上下文分别相邻。只读输入指向 `const` 数据。判断返回 `bool`，可失败的操作沿用模块状态码，按需用输出参数返回结果。部分成功时说明哪些操作已经生效以及重试条件。
-
-公开 C 头文件使用包含保护，直接包含声明所需的依赖。在 `#ifdef __cplusplus` 条件下用 `extern "C"` 包住对外函数声明，C++ 模板放在块外。修改公开头后，用只包含该头的最小源文件独立编译，支持 C++ 时再用 C++ 编译。
-
-公开函数、类型、字段、枚举值和宏使用中文 Doxygen 注释。简单声明用一句话说明用途，复杂接口按需选择标签。以[日志写入接口](../../templates/boards/shared/board-api/include/board/log.h)为例。
+以[日志写入接口](../../templates/boards/shared/board-api/include/board/log.h)为例，调用方需要知道短写和未启用后端时的返回值。
 
 ```c
 #include <stddef.h>
@@ -91,11 +74,7 @@ size_t board_log_write(const void *data, size_t size);
 
 ## 多阶段资源清理
 
-C 函数分阶段获取资源时，默认把清理代码放在函数末尾，用 `goto` 汇合失败路径。简单校验可直接返回。[纯裸机入口](../../templates/apps/baremetal/app/main.c)没有需要回收的资源，保持顺序执行即可。
-
-- `goto` 只向下跳到清理标签。标签按清理动作命名，放在对应操作前。每个失败分支跳到第一个需要执行的清理动作，跳过尚未取得或已回滚的资源。
-- 正常退出和失败退出共用清理代码，按获取的逆序逐项释放。若后续清理依赖前一步成功，先检查结果，失败时停止相关清理。保留原始错误，并按模块约定报告清理错误。
-- 逐条核对正常退出和新增失败分支，验证每项已取得的资源只释放一次。成功时转交调用方的资源由接收方释放。
+按[共用清理规则](../../templates/scaffold/AGENTS.md#多阶段资源清理)核对每条退出路径。[纯裸机入口](../../templates/apps/baremetal/app/main.c)没有需要回收的资源，保持顺序执行即可。
 
 以[裸机 nanosig](../../templates/apps/baremetal-nanosig/app/main.c) 和 [FreeRTOS nanosig](../../templates/apps/freertos-nanosig/app/main.c) 入口为例。
 
