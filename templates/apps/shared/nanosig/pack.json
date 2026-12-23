@@ -13,6 +13,11 @@
   ],
   "files": [
     {
+      "source": "nanosig.md",
+      "destination": "docs/nanosig.md",
+      "readme": "新增业务模块、选用容器、周期采集或通知其他模块前先读 NanoSig 开发规范，优先复用原生能力。"
+    },
+    {
       "source": "app/biz/boot_confirm.c",
       "destination": "app/biz/boot_confirm.c",
       "if_provided": "firmware/boot",

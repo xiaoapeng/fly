@@ -34,7 +34,7 @@
     {
       "source": "README.md",
       "destination": "boot/README.md",
-      "readme": "设置发布版本、[附加自定义 OTA 文件](boot/README.md#attach-a-custom-ota-file)或确认试运行。",
+      "readme": "修改 MCUboot 启动、分区或签名，设置发布版本、[附加自定义 OTA 文件](boot/README.md#attach-a-custom-ota-file)或确认试运行。",
       "before_build": "**MCUboot 默认包包含 BOOT 和签名 APP。** 先备份板上数据和原签名私钥，私钥不得提交。烧录前核对分区和签名配置。"
     }
   ]

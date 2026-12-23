@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 from arch_registry import for_board
 from build_environment import configure_cli_output, prepare_python
-from project_readme import render, tool_name
+from project_readme import render, render_agents, tool_name
 from template_packs import (
     ACTIONS, DEFCONFIG_TOKEN, WINDOWS_RESERVED, AvailablePacks, assignment, board_values,
     dependency_order, discover, from_registry, local_path, project_pack_path, require,
@@ -478,6 +478,10 @@ def generate(sdk_dir, destination, name, composition, selection, defaults, copie
             tools_guide.parent.mkdir(exist_ok=True)
             with tools_guide.open("x", encoding="utf-8") as output:
                 output.write(guide + "\n")
+
+        agents = destination / "AGENTS.md"
+        instructions = render_agents(agents.read_text(encoding="utf-8"), destination, composition, host_system)
+        agents.write_text(instructions, encoding="utf-8")
 
         if mcuboot_selected(composition):
             sys.path.insert(0, str(sdk_dir / "packages/mcuboot"))

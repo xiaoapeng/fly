@@ -60,7 +60,20 @@ class ProjectReadmeTests(unittest.TestCase):
         self.assertEqual(guide.is_file(), bool(composition.actions))
         self.assertEqual("(docs/tools.md)" in readme, guide.is_file())
         self.overview = readme
-        for file in [destination / "README.md"] + ([guide] if guide.exists() else []):
+        rules = destination / "AGENTS.md"
+        instructions = rules.read_text(encoding="utf-8")
+        self.assertNotRegex(instructions, r"@[A-Z_]+@")
+        self.assertIn(composition.app.label, instructions)
+        self.assertIn(composition.board.label, instructions)
+        self.assertIn("(docs/c-style.md)", instructions)
+        for path in ("docs/nanosig.md", "boot/README.md", "docs/tools.md", "boot/shell.md", "tools/jlink-boot.md"):
+            self.assertEqual(f"({path})" in instructions, (destination / path).is_file(), path)
+        if app == "baremetal" and not tools:
+            for word in ("nanosig", "freertos", "mcuboot", "renode", "j-link"):
+                self.assertNotIn(word, instructions.lower())
+        self.assertEqual((destination / "docs/nanosig.md").is_file(),
+                         any(pack.id == "support/nanosig-app" for pack in composition.packs))
+        for file in [destination / "README.md", rules, *(destination / "docs").glob("*.md")]:
             content = file.read_text(encoding="utf-8")
             for path in re.findall(r"\]\((?!https?://)([^)]+)\)", content):
                 target, _, anchor = unquote(path).partition("#")

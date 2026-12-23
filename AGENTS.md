@@ -23,7 +23,7 @@ FLY 用 C 编写固件，用 Python 3 调度 CMake 和 Kconfig。**在 SDK 根�
 
 ### 公共接口与资源清理
 
-- 编写、重构或评审 C 源码、公共头文件和示例时，遵循[与生成工程共用的 C 编码规范](templates/scaffold/AGENTS.md)。SDK 的板级约定和注释示例见[编码与注释规范](docs/contributing/coding-style.md)。
+- 编写、重构或评审 C 源码、公共头文件和示例时，遵循[与生成工程共用的 C 编码规范](templates/scaffold/docs/c-style.md)。SDK 的板级约定和注释示例见[编码与注释规范](docs/contributing/coding-style.md)。
 - [MCU 板级接口](docs/contributing/coding-style.md#板级接口)按职责拆分为 `<board/...>`，函数用 `board_*`，类型用 `board_*_t`，枚举值用 `BOARD_<模块>_*`。状态和详情查询分别用 `get_state`、`get_info`。标明时间单位和实际写入量。
 - 板卡和所属包提供实现并声明能力，应用直接调用板级接口和原生 `ns_*` 接口。禁止给原生接口套壳或为旧名称添加兼容别名。可选功能用同一开关控制声明、调用、实现和链接。
 - C 函数[分阶段获取资源](docs/contributing/coding-style.md#多阶段资源清理)时，默认用 `goto` 向下跳到清理标签，逆序释放已取得的资源。跳过已回滚的步骤，清理失败时停止后续依赖该步骤的操作。简单函数可直接返回。
