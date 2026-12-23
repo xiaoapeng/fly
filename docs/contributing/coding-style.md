@@ -4,7 +4,7 @@ FLY 自有的 SDK 代码和工程模板采用中文注释。新文件按本页�
 
 ## 编码与命名
 
-SDK 与生成工程共用 [C 编码规范](../../templates/scaffold/AGENTS.md)，涵盖文件组织、排版、初始化、布局断言、宏、接口及资源清理。`./fly.sh new` 将该文件复制到工程根目录。已有工程需要同步时，先比对本地 `AGENTS.md`，保留项目自己的约定。
+SDK 与生成工程共用 [C 编码规范](../../templates/scaffold/docs/c-style.md)，涵盖文件组织、排版、初始化、布局断言、宏、接口及资源清理。`./fly.sh new` 将该文件复制到工程根目录。已有工程需要同步时，先比对本地 `AGENTS.md`，保留项目自己的约定。
 
 注意不同组件的计量单位。例如 [FreeRTOS 应用](../../templates/apps/freertos-nanosig/app/main.c)的 `FLY_APP_STACK_WORDS` 按 `StackType_t` 元素计数，[nanosig](../../packages/nanosig/Kconfig) 的 `PACKAGE_NANOSIG_FREERTOS_BROKER_STACK_BYTES` 按字节计数。
 
@@ -74,7 +74,7 @@ size_t board_log_write(const void *data, size_t size);
 
 ## 多阶段资源清理
 
-按[共用清理规则](../../templates/scaffold/AGENTS.md#多阶段资源清理)核对每条退出路径。[纯裸机入口](../../templates/apps/baremetal/app/main.c)没有需要回收的资源，保持顺序执行即可。
+按[共用清理规则](../../templates/scaffold/docs/c-style.md#多阶段资源清理)核对每条退出路径。[纯裸机入口](../../templates/apps/baremetal/app/main.c)没有需要回收的资源，保持顺序执行即可。
 
 以[裸机 nanosig](../../templates/apps/baremetal-nanosig/app/main.c) 和 [FreeRTOS nanosig](../../templates/apps/freertos-nanosig/app/main.c) 入口为例。
 

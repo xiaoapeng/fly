@@ -293,6 +293,22 @@ def maintenance(composition, host, shells):
     return result
 
 
+def render_agents(template, project, composition, host_system):
+    """从工程实际安装的 Markdown 文件复用各包的任务指引。"""
+    context = f"创建时选用 {composition.board.label} · {composition.app.label}"
+    guides = []
+    for pack in composition.packs:
+        for item in pack.data["files"]:
+            path = item["destination"]
+            if path.endswith(".md") and "readme" in item and (project / path).is_file():
+                guides.append(f"- {path_link(path)} — {item['readme']}")
+    if (project / "docs/tools.md").is_file():
+        guides.append("- 运行、日志与调试先查[工具操作](docs/tools.md)，按当前工程支持的动作验证。")
+    if not host_system:
+        guides.append("- 发布固件时核对清单中的分区、版本和文件摘要。分开报告构建、打包、仿真与实板结果。")
+    return template.replace("@TASK_GUIDES@", "\n".join(guides)).replace("@PROJECT_CONTEXT@", context)
+
+
 def render(template, project, name, composition, host_system, lock, mcuboot):
     """将骨架中的占位行替换为本工程适用的段落，省略空章节。"""
     shells = ("bat",) if host_system == "Windows" else ("sh",) if host_system else ("sh", "bat")

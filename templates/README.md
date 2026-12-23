@@ -37,6 +37,8 @@
 
 [生成器](../tools/python/project_readme.py)只在创建时写入应用的中文 `README.md`。首次构建命令旁给出可观察的结果，随后列出常用修改入口、查询命令、固件交付与 SDK 恢复步骤。宿主工程省略固件内容。仅当工程注册了工具动作时，生成器才写入 `docs/tools.md`，集中说明默认工具、运行条件、命令示例和模型限制。两个文件中的命令都在应用根目录执行。
 
+[工程协作入口](scaffold/AGENTS.md)按任务指向[通用 C 规范](scaffold/docs/c-style.md)和已安装的专题文档。包通过 `files[].readme` 说明何时查阅对应的 Markdown，生成器复用这段说明。例如[共享 NanoSig 支持包](apps/shared/nanosig/pack.json)为两个调度模型提供[应用开发规范](apps/shared/nanosig/nanosig.md)。已有工程升级 SDK 时保留本地文档，需更新指引时与同组合的新工程比对。
+
 改章节顺序看[骨架](scaffold/README.md)。改某种组合的说明，编辑所属包的 `pack.json`。
 
 - **文件导航**　在 `files[]` 的文件项用 `readme` 写一句用途，生成器按 `destination` 链接实际安装的文件。可选接口标明启用条件。见[板级头文件](boards/shared/board-api/pack.json)和 [Shell 教程](features/mcuboot-shell/pack.json)。
