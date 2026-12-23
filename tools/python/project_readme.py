@@ -274,6 +274,7 @@ def maintenance(composition, host, shells):
     """只显示当前工程支持的命令与配置。"""
     result = ["## 配置与查询",
               "用 `menuconfig` 调整配置，执行 `saveconfig` 写回 [`defconfig`](defconfig)。"
+              "若直接编辑了默认配置，先核对本地差异，再用 `loadconfig defconfig` 替换当前配置。"
               "在 [`fly.project.json`](fly.project.json) 查看选包和默认工具。"]
     queries = ["$build doctor", "$build components", "$build capabilities"]
     if not host:
