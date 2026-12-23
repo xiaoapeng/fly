@@ -11,7 +11,7 @@
 
 - 业务逻辑放在 `app/`，硬件适配从 `board/board.cmake` 追到板级实现。
 - 增删源码和组件时，在 `app/CMakeLists.txt` 对已有目标使用 `target_sources` 和 `target_link_libraries`。目标私有选项用 `PRIVATE`，公共编译参数和目标组合由根 CMake 管理。
-- 应用配置项放在 `app/Kconfig`，写明依赖、单位和范围。用 `menuconfig` 调整，需共享的值用 `saveconfig` 保存并核对 `defconfig` 差异。
+- 应用配置项放在 `app/Kconfig`，写明依赖、单位和范围。按 README 的“配置与查询” 保存或加载配置，核对 `build/config/.config` 中的生效值。
 - 从源码或配置修改行为，保留 SDK 和第三方依赖。自有脚本说明输入、输出和文件副作用，失败返回非零退出码。
 
 ## 验证
