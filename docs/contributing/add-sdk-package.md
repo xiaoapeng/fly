@@ -1,6 +1,6 @@
 # 新增 SDK 组件
 
-可在 SDK 的 `packages/` 下添加由 Kconfig 开关控制的组件。下面以一个求和函数为例，在生成的 FRDM-MCXN947 裸机应用中验证组件的编译和链接。模板包的清单、源文件和能力声明见[新增板卡或模板](../../templates/README.md#新增板卡或模板)。
+先按[组件准入与维护](package-policy.md)判断是否放入 SDK 的 `packages/`。下面用一个求和函数演示 Kconfig 开关、组件注册和链接，在生成的 FRDM-MCXN947 裸机应用中验证。模板包的清单、源文件和能力声明见[新增板卡或模板](../../templates/README.md#新增板卡或模板)。
 
 ## 定义组件
 

@@ -24,6 +24,7 @@
 | 改动 | 对应说明 |
 | --- | --- |
 | 排查跨包问题、调整职责或兼容性 | [从现象定位职责](design/architecture.md#从现象定位职责) · [记录取舍与复议条件](design/architecture.md#记录取舍与复议条件) |
+| 判断能力归属、引入或移除组件 | [项目设计原则](design/principles.md) · [组件准入与维护](contributing/package-policy.md) |
 | 编写源码、公开接口与注释 | [编码与注释规范](contributing/coding-style.md) · [模板接口](reference/template-api.md) |
 | 板卡、模板和生成器 | [新增板卡或模板](../templates/README.md#新增板卡或模板) · [工具与动作](../templates/README.md#工具与动作) · [生成应用 README](../templates/README.md#生成应用-readme) |
 | 组件、配置和依赖 | [新增 SDK 组件](contributing/add-sdk-package.md) · [Kconfig 规则](reference/kconfig-rules.md) · [调度器选择](reference/rtos-choice.md) · [Git 源码与补丁](../templates/README.md#git-源码与补丁) |
