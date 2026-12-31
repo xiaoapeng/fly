@@ -15,6 +15,8 @@ FLY 用 C 编写固件，用 Python 3 调度 CMake 和 Kconfig。**在 SDK 根�
 | 外部源码与补丁 | [Git 源码与补丁](templates/README.md#git-源码与补丁) | 使用 `fly_fetch_git_project()` 返回的源码目录。把定制写成补丁，保持共享缓存 `dl/` 原样。 |
 | 分区、打包、签名 | [固件分区](docs/guides/application-workflow.md#配置固件分区)、[MCUboot 工程](docs/guides/mcuboot-workflow.md)、[已有 BOOT 的 APP 签名](packages/mcuboot/README.md) | 应用声明发布包，`tools/python/firmware_payload.py` 生成并校验通用归档。烧录、仿真、导出复用同一份清单和文件。 |
 
+决定能力归属或引入新抽象时，先看[项目设计原则](docs/design/principles.md)。新增、升级、替换或移除 `packages/` 下的组件时，按[组件准入与维护](docs/contributing/package-policy.md)评估并验证。
+
 通用 Python 和 CMake 通过清单字段、目标属性和显式参数读取差异。沿用已有能力时，只在所属包维护数据和源码。
 
 **跨包改动**先按[基础组件与组合层的职责](docs/design/architecture.md#基础组件与组合层的职责)判断依赖应放在哪一层，再[核对调用方和验证路径](docs/design/architecture.md#核对跨包改动)。变更公开契约时，同步更新接口参考、示例和受影响的迁移指南。职责转移或兼容性取舍要[记录依据和复议条件](docs/design/architecture.md#记录取舍与复议条件)。
