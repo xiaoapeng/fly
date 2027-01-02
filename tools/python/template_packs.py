@@ -13,6 +13,8 @@ from arch_registry import discover as discover_architectures, resolve_board
 
 
 PHASE = {"board": 0, "support": 1, "app": 2, "tool": 3}
+APP_VERSION = re.compile(r"[0-9]+[.][0-9]+[.][0-9]+(?:[+][0-9]+)?")
+APP_LINK = re.compile(r"fly::[a-z0-9][a-z0-9-]*")
 NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 SYMBOL = re.compile(r"CONFIG_[A-Z0-9_]+")
@@ -305,7 +307,7 @@ def read_pack(path):
     category = {
         "board": (("board",), ()),
         "app": (("app",), ()),
-        "support": ((), ("config_defaults", "config_default_overrides", "log_sink", "settings", "selectable")),
+        "support": ((), ("config_defaults", "config_default_overrides", "log_sink", "settings", "selectable", "firmware")),
         "tool": ((), ("models", "settings", "discovery")),
     }
     kind = data.get("kind") if isinstance(data, dict) else None
@@ -319,6 +321,13 @@ def read_pack(path):
             path, "Pack ID namespace must match its kind")
     require(valid_relpath(data["id"]), path, "Pack ID must use a portable path")
     require(text(data["label"]), path, "Pack label must be nonempty")
+    if "firmware" in data:
+        firmware = data["firmware"]
+        fields(firmware, path, "firmware", ("app_version", "app_link", "release"))
+        require(matches(APP_VERSION, firmware["app_version"]),
+                path, "Invalid firmware.app_version")
+        require(matches(APP_LINK, firmware["app_link"]), path, "Invalid firmware.app_link")
+        require(valid_relpath(firmware["release"]), path, "Invalid firmware.release")
     for key, pattern in (("requires", CAPABILITY), ("provides", CAPABILITY), ("dependencies", PACKAGE_ID),
                          ("conflicts", PACKAGE_ID), ("config_requires", SYMBOL)):
         array(data.get(key, []), path, key, lambda value: matches(pattern, value), unique=True)
@@ -492,6 +501,9 @@ def compose(get_pack, selection, defaults):
             "Select exactly one board and one app explicitly")
     board, app = by_kind["board"][0], by_kind["app"][0]
     target_kind = board.data["board"]["target_kind"]
+    providers = [pack.id for pack in packs if "firmware" in pack.data]
+    require(len(providers) <= 1, "fly.project.json", f"Conflicting firmware providers: {providers}")
+    require(not providers or target_kind == "mcu", "fly.project.json", "Firmware requires an MCU board")
     packs = tuple(_select_files(pack, available, target_kind) for pack in packs)
     selected = {pack.id: pack for pack in packs}
     board, app = selected[board.id], selected[app.id]

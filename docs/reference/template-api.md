@@ -69,6 +69,8 @@ FRDM-MCXN947 Core 0 的 [`storage`](../guides/application-workflow.md#配置应�
 | 生成工程 | [生成器](../../tools/python/project_new.py)复制骨架、包文件及清单，把配置初值和必需项写入 `defconfig` | 源文件缺失、覆盖骨架、板卡字段不符合 `app.board_bindings` 或初值与必需项冲突时失败 |
 | 配置工程 | [构建器](../../tools/python/build.py)按 `fly.project.json` 从应用的 `tools/packs/` 重读清单，校验依赖和 Kconfig 的最终值 | 安装文件缺失、显式关闭必需项或 `config_requires` 中的符号未解析为 `y` 时失败 |
 
+MCU 工程最多选一个声明 `firmware` 的支持包。参见 [MCUboot 清单](../../templates/features/mcuboot/pack.json)。生成器把 `app_version`（`x.y.z` 或签名版本 `x.y.z+n`）和 `app_link`（单个 `fly::` 目标）写入 `app/CMakeLists.txt`，把包内相对路径 `release` 指定的 CMake 内容插入根工程的 APP 子目录声明之后。未选择时仅发布普通 APP。生成后直接编辑工程的 CMake 文件，重新构建不会重新读取发布片段。
+
 [FreeRTOS + nanosig](../../templates/apps/freertos-nanosig/pack.json) 要求板卡提供 `board/freertos-clock` 和 `board/log-hook`。前者配合 `clock_hz` 生成 SysTick 频率初值，后者只表明有日志写入接口，能否看到输出还取决于日志后端和读取工具。
 
 该模板要求选择 FreeRTOS，依赖的[共享包](../../templates/apps/shared/nanosig/pack.json)要求启用 nanosig。堆和 broker 栈大小可调。[清单字段](../../templates/README.md#包清单与生成结果) · [初始配置和必需配置](kconfig-rules.md#r5-区分初始配置和必需配置)

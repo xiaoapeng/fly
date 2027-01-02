@@ -4,6 +4,11 @@
   "kind": "support",
   "selectable": true,
   "label": "MCUboot (BOOT + signed APP)",
+  "firmware": {
+    "app_version": "1.0.0+0",
+    "app_link": "fly::mcuboot-app",
+    "release": "release.cmake"
+  },
   "compatibility": {
     "apps": [
       "app/baremetal",

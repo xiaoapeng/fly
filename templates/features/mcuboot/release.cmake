@@ -1,3 +1,5 @@
+add_subdirectory(boot)
+
 # 签名一次，两个发布包共用同一份 APP。
 fly_add_mcuboot_image(app_signed
     TARGET fly_app

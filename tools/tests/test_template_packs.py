@@ -61,6 +61,37 @@ class TemplateCompositionTests(unittest.TestCase):
             self.assertEqual(bool(composition.app.data["files"]), bool(extra))
             self.assertEqual(len(app.data["files"]), 1)
 
+    def test_firmware_requires_one_mcu_provider_and_local_release(self):
+        spec = {"app_link": "fly::custom", "app_version": "2.3.4", "release": "custom.cmake"}
+        for key, value in (("app_link", "fly::x y"), ("app_version", "1.2"), ("release", "../file")):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "firmware"):
+                self.make_pack("support/custom", firmware={**spec, key: value})
+        self.make_pack("support/custom", firmware=spec, selectable=True)
+        with self.assertRaisesRegex(ValueError, "MCU board"):
+            from_registry(self.registry, self.selection + ["support/custom"], {})
+
+        registry = discover(SDK / "templates")
+        registry["support/custom"] = self.registry["support/custom"]
+        selection = ["board/frdm-mcxn947-core0", "app/baremetal", "support/custom"]
+        with self.assertRaisesRegex(ValueError, "Conflicting firmware"):
+            from_registry(registry, selection + ["support/mcuboot"], {})
+        project = from_registry(registry, selection, {})
+        with self.assertRaisesRegex(ValueError, "Missing firmware.release"):
+            project_inputs(SCAFFOLD, project)
+
+        script = registry["support/custom"].path.parent / "custom.cmake"
+        script.write_text("# custom release\n", encoding="utf-8")
+        output = self.root / "custom"
+        args = Namespace(name="custom", board="frdm-mcxn947-core0", template="baremetal",
+                         pack=["support/custom"], no_tools=True, default=[], output=output)
+        with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+            self.assertEqual(run(SDK, registry, args), 0)
+        self.assertIn("# custom release", (output / "CMakeLists.txt").read_text(encoding="utf-8"))
+        app = (output / "app/CMakeLists.txt").read_text(encoding="utf-8")
+        self.assertIn('APP VERSION "2.3.4"', app)
+        self.assertIn("fly::custom", app)
+        self.assertNotIn("mcuboot", app)
+
     def test_app_source_only_accepts_additional_application_paths(self):
         self.make_pack("support/fixture", ["app/biz/sensor.c"])
         pack = self.registry["support/fixture"]

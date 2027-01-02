@@ -25,5 +25,4 @@ project("@PROJECT_NAME@" LANGUAGES C CXX ASM)
 include("${FLY_SDK_DIR}/cmake/fly-sdk.cmake")
 
 add_subdirectory(app .app)
-@BOOT_DIRECTORY@
 @FIRMWARE_RELEASE@
