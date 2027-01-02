@@ -31,6 +31,8 @@
 
 在 `support` 包中声明 `selectable: true`，用户即可在创建菜单中勾选，或用 `--pack support/<名称>` 选入。其他支持包只能通过依赖引入。
 
+要定制 MCU 工程的发布方式，在支持包中声明 [`firmware` 字段](../docs/reference/template-api.md#包的选择与配置)。[MCUboot 发布片段](features/mcuboot/release.cmake)同时负责加入 BOOT 子目录和声明两个发布包。
+
 例如，选入 [MCUboot 功能包](features/mcuboot/pack.json) 时，`--pack support/mcuboot` 只启用功能，工具可独立选择。`--mcuboot` 的默认工具由[命令行](../docs/reference/cli.md)决定。Shell 示例 `support/mcuboot-shell` 直接依赖 MCUboot 和 J-Link。板卡通过 `board/mcuboot` 声明支持该示例，并在 `fly_board` 接口目标上用 `FLY_BOARD_MCUBOOT_PORT` 指定适配入口。签名工具的自动安装与密钥选择见[创建工程并准备开发密钥](../docs/guides/mcuboot-workflow.md#创建工程并准备开发密钥)。
 
 ### 生成应用 README
