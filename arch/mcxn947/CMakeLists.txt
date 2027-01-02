@@ -15,14 +15,6 @@ fly_fetch_git_project(nxp-mcu-sdk-cmsis
     SPARSE_PATHS "Core/Include"
 )
 
-# The FreeRTOS wrappers remain available as headers for applications.
-fly_fetch_git_project(nxp-mcux-freertos-drivers
-    GIT_REPOSITORY "https://github.com/nxp-mcuxpresso/mcux-freertos-drivers.git"
-    GIT_TAG "845ff93b52bbc1852c5b9911e74524f6baed2ba6"
-    SOURCE_DIR_VAR mcxn947_freertos_driver_source
-    SPARSE_PATHS "lpflexcomm"
-)
-
 # Select the exact IP variants used by this chip, even when NXP reuses filenames.
 set(mcxn947_core_driver_sources
     "cache/cache64/fsl_cache.c"
@@ -145,11 +137,21 @@ target_include_directories(arch-mcxn947-core0 PUBLIC
     "${mcxn947_device_dir}/drivers/romapi/mem_interface"
     "${mcxn947_device_dir}/drivers/romapi/flash"
     "${mcxn947_device_dir}/drivers/romapi/runbootloader"
-    "${mcxn947_freertos_driver_source}/lpflexcomm/lpi2c"
-    "${mcxn947_freertos_driver_source}/lpflexcomm/lpspi"
-    "${mcxn947_freertos_driver_source}/lpflexcomm/lpuart"
     ${mcxn947_core_driver_dirs}
 )
+if(CONFIG_PACKAGE_SCHEDULER_FREERTOS)
+    fly_fetch_git_project(nxp-mcux-freertos-drivers
+        GIT_REPOSITORY "https://github.com/nxp-mcuxpresso/mcux-freertos-drivers.git"
+        GIT_TAG "845ff93b52bbc1852c5b9911e74524f6baed2ba6"
+        SOURCE_DIR_VAR mcxn947_freertos_driver_source
+        SPARSE_PATHS "lpflexcomm"
+    )
+    target_include_directories(arch-mcxn947-core0 PUBLIC
+        "${mcxn947_freertos_driver_source}/lpflexcomm/lpi2c"
+        "${mcxn947_freertos_driver_source}/lpflexcomm/lpspi"
+        "${mcxn947_freertos_driver_source}/lpflexcomm/lpuart"
+    )
+endif()
 target_sources(arch-mcxn947-core0 PRIVATE
     "${mcxn947_device_dir}/gcc/startup_MCXN947_cm33_core0.S"
     "${mcxn947_device_dir}/system_MCXN947_cm33_core0.c"

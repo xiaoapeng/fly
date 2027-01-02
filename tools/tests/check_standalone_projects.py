@@ -760,6 +760,11 @@ def check_frdm_project(sdk, workspace, template, build_type):
         settings_path.write_text(previous, encoding="utf-8")
     run(entrypoint(project, "build", "build", build_type, "-j", "2"), project)
     check_build_outputs(sdk, project)
+    build = project / "build/cmake"
+    for artifact in ("package_build/all_package_info.txt", "compile_commands.json"):
+        drivers = "nxp-mcux-freertos-drivers" in (build / artifact).read_text(encoding="utf-8")
+        if drivers != (template == "freertos-nanosig"):
+            raise RuntimeError(f"{template}: unexpected NXP FreeRTOS drivers in {artifact}")
     check_frdm_board_api(project, template, rtt=True)
     if template == "baremetal":
         check_frdm_log_switch(project, build_type)
