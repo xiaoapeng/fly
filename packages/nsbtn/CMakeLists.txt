@@ -3,6 +3,7 @@ cmake_minimum_required(VERSION 3.10)
 if(CONFIG_PACKAGE_NSBTN)
 
 add_library(nsbtn src/nsbtn.c)
+fly_apply_project_warnings(nsbtn)
 
 target_include_directories(nsbtn PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/include"

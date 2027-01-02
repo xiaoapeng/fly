@@ -12,3 +12,4 @@ add_library(arch-max32652 OBJECT EXCLUDE_FROM_ALL
     "${vendor_max32650_source}/Libraries/CMSIS/Device/Maxim/MAX32650/Source/GCC/startup_max32650.S"
     system_max32650.c
 )
+fly_apply_project_warnings(arch-max32652 system_max32650.c)

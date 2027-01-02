@@ -1,5 +1,6 @@
 if(CONFIG_PACKAGE_MCUBOOT_SHELL)
     add_library(mcuboot-shell OBJECT fw.c)
+    fly_apply_project_warnings(mcuboot-shell)
     target_include_directories(mcuboot-shell PRIVATE "${FLY_WORKSPACE_DIR}/board/include")
     target_link_libraries(mcuboot-shell PUBLIC fly::nsshell)
     fly_register_package_library(mcuboot-shell)

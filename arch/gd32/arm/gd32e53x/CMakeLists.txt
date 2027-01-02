@@ -1,4 +1,5 @@
 add_library(arch-gd32e53x OBJECT EXCLUDE_FROM_ALL startup.c)
+fly_apply_project_warnings(arch-gd32e53x startup.c)
 target_include_directories(arch-gd32e53x PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_options(arch-gd32e53x PRIVATE -mgeneral-regs-only)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS

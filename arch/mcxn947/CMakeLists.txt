@@ -177,6 +177,7 @@ function(fly_link_mcxn947_flash target scope)
         set(k4_dir "${flash_source}/drivers/flash_k4")
         add_library(mcxn947-flash STATIC
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/mcx_flash.c" "${k4_dir}/fsl_k4_controller.c")
+        fly_apply_project_warnings(mcxn947-flash "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/mcx_flash.c")
         target_include_directories(mcxn947-flash PUBLIC
             "${CMAKE_CURRENT_FUNCTION_LIST_DIR}" "${k4_dir}"
             "$<TARGET_PROPERTY:arch-mcxn947-core0,INTERFACE_INCLUDE_DIRECTORIES>")
