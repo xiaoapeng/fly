@@ -9,6 +9,7 @@ if(NOT FLY_BOARD_CLOCK_HZ MATCHES "^[1-9][0-9]*$")
 endif()
 
 add_library(board-timebase STATIC "${CMAKE_CURRENT_LIST_DIR}/time.c")
+fly_apply_project_warnings(board-timebase)
 target_include_directories(board-timebase PRIVATE "${CMAKE_CURRENT_LIST_DIR}/include")
 target_compile_definitions(board-timebase PRIVATE FLY_BOARD_CLOCK_HZ=${FLY_BOARD_CLOCK_HZ})
 target_link_libraries(fly_board INTERFACE board-timebase)

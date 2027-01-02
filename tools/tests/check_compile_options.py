@@ -10,8 +10,8 @@ from check_standalone_projects import FRDM_BOARD, generate, get_cmake_cache_valu
 
 SDK = Path(__file__).resolve().parents[2]
 PROJECT_WARNINGS = {"-Wall", "-Wextra", "-Wconversion", "-Wsign-conversion", "-Wno-psabi"}
-PROJECT = {"main.c", "heartbeat.c", "board.c"}
-SOURCES = PROJECT | {"nanosig.c", "tasks.c", "freertos_assert.c"}
+PROJECT = {"main.c", "heartbeat.c", "board.c", "freertos_assert.c"}
+SOURCES = PROJECT | {"nanosig.c", "tasks.c"}
 DEFAULTS = {"Debug": "-O0 -g", "Release": "-O3 -g -DNDEBUG", "MinSizeRel": "-Os -g -DNDEBUG"}
 
 
@@ -20,8 +20,8 @@ def build_flags(args):
 
 
 def check_mcuboot_warnings(project):
-    owned = {"boot.c", "product.c", "trusted_key.c", "flash.c", "boot_log.c", "app_port.c", "boot_control.c"}
-    upstream = {"loader.c", "ecc.c", "asn1parse.c"}
+    owned = {"boot.c", "product.c", "trusted_key.c", "flash.c", "boot_log.c", "app_port.c", "boot_control.c", "mcx_flash.c"}
+    upstream = {"loader.c", "ecc.c", "asn1parse.c", "fsl_k4_controller.c"}
     files = owned | upstream
     checked = set()
     commands = project / "build/cmake/compile_commands.json"
@@ -69,6 +69,13 @@ def check(project, config, override=None, *, extra=(), warnings=PROJECT_WARNINGS
 
 if __name__ == "__main__":
     with TemporaryDirectory(prefix="fly-options-") as root:
+        plain = Path(root).resolve() / "timebase"
+        generate(SDK, plain, "timebase", "stm32f103x6", "baremetal")
+        run(["cmake", "-S", ".", "-B", "build/cmake", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"], plain)
+        entries = json.loads((plain / "build/cmake/compile_commands.json").read_text(encoding="utf-8"))
+        timebase = next(item for item in entries if Path(item["file"]) == plain / "board/time.c")
+        if not PROJECT_WARNINGS.issubset(shlex.split(timebase["command"])):
+            raise RuntimeError("board/time.c is missing project warnings")
         for board in ("stm32f103x6", FRDM_BOARD):
             app = Path(root).resolve() / board
             generate(SDK, app, board, board, "freertos-nanosig")

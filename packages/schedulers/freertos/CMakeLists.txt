@@ -107,6 +107,7 @@ add_library(freertos-kernel OBJECT ${FREERTOS_KERNEL_SOURCES})
 add_library(freertos-assert OBJECT
     "${CMAKE_CURRENT_SOURCE_DIR}/freertos_assert.c"
 )
+fly_apply_project_warnings(freertos-assert)
 
 # 4) port (OBJECT)
 list(TRANSFORM FREERTOS_PORT_SOURCES PREPEND "${FREERTOS_SRC_DIR}/${FREERTOS_PORT_DIR}/")

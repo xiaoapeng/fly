@@ -9,6 +9,7 @@ fly_fetch_git_project(arm-cmsis5-cortex-m4-startup
 )
 
 add_library(arch-npcx9m6f OBJECT EXCLUDE_FROM_ALL)
+fly_apply_project_warnings(arch-npcx9m6f system.c)
 target_sources(arch-npcx9m6f PRIVATE
     "${cmsis_dir}/Device/ARM/ARMCM4/Source/GCC/startup_ARMCM4.S"
     "${CMAKE_CURRENT_LIST_DIR}/system.c"

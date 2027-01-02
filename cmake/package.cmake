@@ -1,5 +1,18 @@
 include_guard(GLOBAL)
 
+# 自研目标直接使用工程警告。混编目标仅列出自研文件，避免改变上游编译参数。
+function(fly_apply_project_warnings target)
+    if(NOT PROJECT_WARNING_OPTIONS)
+        return()
+    endif()
+    set(options "$<$<COMPILE_LANGUAGE:C,CXX>:${PROJECT_WARNING_OPTIONS}>")
+    if(ARGN)
+        set_property(SOURCE ${ARGN} TARGET_DIRECTORY "${target}" APPEND PROPERTY COMPILE_OPTIONS "${options}")
+    else()
+        target_compile_options("${target}" PRIVATE "${options}")
+    endif()
+endfunction()
+
 # 每次配置都从当前创建的公开别名重新收集，移除的组件不会留在查询结果中。
 set(FLY_COMPONENTS "" CACHE INTERNAL "Linkable FLY targets")
 function(_fly_add_component_alias name target)

@@ -10,6 +10,7 @@ if(CONFIG_PACKAGE_NSSHELL)
 
     if(CONFIG_PACKAGE_NSSHELL_RTT)
         add_library(nsshell-rtt OBJECT rtt.c)
+        fly_apply_project_warnings(nsshell-rtt)
         target_include_directories(nsshell-rtt PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
         target_link_libraries(nsshell-rtt PUBLIC fly::rtt)
         list(APPEND shell_libraries nsshell-rtt)

@@ -34,6 +34,8 @@ endif()
 
 [组件辅助函数](../../cmake/package.cmake)提供单个组件目标 `fly::test-add`，并将它加入 `fly::packages`。组件由多个库组成时，写成 `fly_register_package_library(name lib1 lib2)`，供应用链接 `fly::name`。注册函数会转发 OBJECT 库的对象文件和公开编译要求。需要向调用者传递编译定义或头文件目录时，在组件自己的目标上使用 `target_compile_definitions(... PUBLIC ...)` 或 `target_include_directories(... PUBLIC ...)`。工程通过 `PROJECT_WARNING_OPTIONS` 统一设置自研源码的警告，第三方源码独立管理。组件额外需要的警告用 `target_compile_options(<目标> PRIVATE ...)` 声明。优化等级遵循用户选定的构建配置。
 
+新建自研库时使用[工程警告接口](../reference/template-api.md#cmake-扩展点)，例如 `fly_apply_project_warnings(test-add)`。
+
 在 `inc/add.h` 声明接口。
 
 ```c

@@ -75,6 +75,8 @@ FRDM-MCXN947 Core 0 的 [`storage`](../guides/application-workflow.md#配置应�
 
 ## CMake 扩展点
 
+自研库创建后调用 `fly_apply_project_warnings(target)`，只对该目标的 C/C++ 编译生效。混编库用 `fly_apply_project_warnings(target adapter.c)` 列出自研文件。源码属性作用于目标所在的 CMake 目录，同目录复用该文件的目标也会继承。
+
 在 [APP 子目录](../../templates/scaffold/app/CMakeLists.txt) 用 `add_executable()` 定义目标，添加源码后链接板卡和组件。以普通 MCU 工程为例，下面的 `sensor_app` 可以替换成自己的目标名。
 
 ```cmake
